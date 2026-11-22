@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 import unittest
@@ -196,6 +197,39 @@ class CatalogRunTest(unittest.TestCase):
         self.assertEqual((result["status"], result["passed"], result["skipped"], result["total"]),
                          ("incomplete", 0, 1, 1))
         self.assertEqual(result["cases"][0]["status"], "skipped")
+
+    def test_hard_process_isolation_rejects_non_readonly_safe_cases(self):
+        message = "hard process isolation is only allowed for explicitly readonly SAFE cases"
+        scenarios = (
+            ("iso-missing", [], {}),
+            ("iso-live", [{"id": "iso-live", "suite": "selected", "mode": "live"}], {}),
+            ("iso-scoped-write", [{
+                "id": "iso-scoped-write", "suite": "selected", "mode": "safe",
+                "requires_write_opt_in": True,
+            }], {"PLATFORM_ENABLE_WRITE_CASE": "iso-scoped-write"}),
+            ("iso-unscoped-write", [{
+                "id": "iso-unscoped-write", "suite": "selected", "mode": "safe",
+                "requires_unscoped_write_opt_in": True,
+            }], {"PLATFORM_ENABLE_UNSCOPED_WRITE_CASE": "iso-unscoped-write"}),
+        )
+        for case_id, cases, env in scenarios:
+            module = Mock()
+            with self.subTest(case_id=case_id), \
+                 patch.dict(os.environ, env, clear=True), \
+                 patch.object(catalog, "PACKS", [{
+                     "id": "demo_pack",
+                     "execution_policy": {"isolated_case_ids": [case_id]},
+                 }]), \
+                 patch.object(catalog, "_ALL", cases), \
+                 patch.object(catalog, "_EXEC", {case_id: module}), \
+                 patch.object(catalog, "MODULES", [module]), \
+                 patch("isolated_runner.run_isolated") as run_isolated:
+                self.assertIsNone(os.environ.get("PLATFORM_ISOLATED_WORKER"))
+                with self.assertRaises(ValueError) as caught:
+                    catalog.exec_case(case_id)
+                self.assertEqual(str(caught.exception), message)
+                run_isolated.assert_not_called()
+                module.exec_case.assert_not_called()
 
 
 if __name__ == "__main__":

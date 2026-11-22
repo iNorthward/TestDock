@@ -88,6 +88,52 @@ class AgentOnboardingTests(unittest.TestCase):
             path.write_text(json.dumps(value))
             with self.assertRaises(ValueError):create.http_contract(path)
 
+    def test_http_starter_rejects_equals_that_does_not_match_type(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path=Path(temp)/'contract.json'
+            value=json.loads((ROOT/'examples/http_pack_template/contract.example.json').read_text())
+            value['checks']=[{'path':['result','alive'],'type':'boolean','equals':'true'}]
+            path.write_text(json.dumps(value))
+            with self.assertRaises(ValueError) as caught:create.http_contract(path)
+            self.assertIn('boolean',str(caught.exception))
+            self.assertIn(str(['result','alive']),str(caught.exception))
+            value['checks']=[{'path':['result','alive'],'type':'boolean','equals':True}]
+            path.write_text(json.dumps(value))
+            create.http_contract(path)
+            value['checks']=[{'path':['count'],'type':'integer','equals':True}]
+            path.write_text(json.dumps(value))
+            with self.assertRaises(ValueError) as caught:create.http_contract(path)
+            self.assertIn('integer',str(caught.exception))
+            self.assertIn(str(['count']),str(caught.exception))
+            value['checks']=[{'path':['count'],'type':'number','equals':True}]
+            path.write_text(json.dumps(value))
+            with self.assertRaises(ValueError) as caught:create.http_contract(path)
+            self.assertIn('number',str(caught.exception))
+            self.assertIn(str(['count']),str(caught.exception))
+            value['checks']=[{'path':['result','alive'],'type':'boolean'}]
+            path.write_text(json.dumps(value))
+            create.http_contract(path)
+            create.http_contract(ROOT/'examples/http_pack_template/contract.example.json')
+
+    def test_http_starter_rejects_mock_that_disagrees_with_contract(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path=Path(temp)/'contract.json'
+            value=json.loads((ROOT/'examples/http_pack_template/contract.example.json').read_text())
+            value['expected_status']=200
+            value['mock_response']['status']=500
+            path.write_text(json.dumps(value))
+            with self.assertRaises(ValueError) as caught:create.http_contract(path)
+            self.assertIn('200',str(caught.exception))
+            self.assertIn('500',str(caught.exception))
+            value=json.loads((ROOT/'examples/http_pack_template/contract.example.json').read_text())
+            value['expected_status']=200
+            value['mock_response']['status']=200
+            value['checks']=[{'path':['result','alive'],'type':'boolean','equals':True}]
+            value['mock_response']['body']={'result':{'alive':False}}
+            path.write_text(json.dumps(value))
+            with self.assertRaises(ValueError) as caught:create.http_contract(path)
+            self.assertIn(str(['result','alive']),str(caught.exception))
+
     def test_pack_export_contains_only_owned_assets(self):
         with tempfile.TemporaryDirectory() as temp:
             output=Path(temp)/'release'

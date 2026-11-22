@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Generate an owned offline Pack; never overwrite an existing project."""
 from __future__ import annotations
-import argparse,json,keyword,re,shutil,tempfile
+import argparse,json,keyword,math,re,shutil,tempfile
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
 STARTUP_ENV_KEYS={'PLATFORM_PACKS','PLATFORM_ENV_FILE','PLATFORM_PANEL_PORT',
@@ -79,6 +79,10 @@ def http_contract(path):
             result[key]=value
         return result
     def invalid_constant(value):raise ValueError('契约 JSON 不能包含非有限值')
+    def matches(value,kind):
+        return {'string':isinstance(value,str),'boolean':type(value) is bool,'integer':type(value) is int,
+                'number':type(value) in (int,float) and (type(value) is int or math.isfinite(value)),
+                'object':isinstance(value,dict),'array':isinstance(value,list),'null':value is None}[kind]
     contract=json.loads(Path(path).read_text(),object_pairs_hook=pairs,parse_constant=invalid_constant)
     if not isinstance(contract,dict):raise ValueError('HTTP 契约必须是对象')
     if set(contract)-{'method','path','base_env','headers','expected_status','checks','mock_response'}:
@@ -96,6 +100,8 @@ def http_contract(path):
                 or not isinstance(check.get('path'),list) or not check['path']
                 or any(not isinstance(v,str) and (type(v) is not int or v<0) for v in check['path'])):
             raise ValueError('响应 check path/type 无效')
+        if 'equals' in check and not matches(check['equals'],check['type']):
+            raise ValueError('响应 check equals 不符合 type '+check['type']+': '+str(check['path']))
     headers=contract.get('headers',{})
     if not isinstance(headers,dict):raise ValueError('headers 须为对象')
     for key,spec in headers.items():
@@ -106,6 +112,17 @@ def http_contract(path):
         business_env_key(spec['env'])
     mock=contract.get('mock_response')
     if not isinstance(mock,dict) or type(mock.get('status')) is not int or 'body' not in mock:raise ValueError('须提供显式 mock_response')
+    if mock['status']!=contract['expected_status']:
+        raise ValueError('mock status 与 expected_status 不一致: '+str(contract['expected_status'])+' != '+str(mock['status']))
+    body=mock['body']
+    for check in checks:
+        value,ok=body,True
+        for part in check['path']:
+            if isinstance(part,str) and isinstance(value,dict) and part in value:value=value[part]
+            elif type(part) is int and isinstance(value,list) and 0<=part<len(value):value=value[part]
+            else:ok=False;break
+        if not ok or not matches(value,check['type']) or ('equals' in check and value!=check['equals']):
+            raise ValueError('mock body 不符合响应 check: '+str(check['path']))
     return contract
 
 def create(pack_id,name,port,*,root=ROOT,contract_file=None):
