@@ -187,6 +187,7 @@
         "scripts/openapi_contract.py",
         "scripts/gen_apifox_coverage_wiki.py",
         "scripts/run_apifox_inspection.py",
+        "scripts/sync_apifox_integrated.py",
         "scripts/migrate_api_entrypoints.py",
         "scripts/nightly_regression.py",
         "packs/*/data-cache/coverage.json",
