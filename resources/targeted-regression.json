@@ -247,7 +247,8 @@
       "sources": [
         "scripts/apifox_contract_audit.py",
         "scripts/gen_interface_profile.py",
-        "scripts/fetch_apifox_oas.py"
+        "scripts/fetch_apifox_oas.py",
+        "scripts/atomic_file.py"
       ],
       "python": [
         "test_contract_tools_pack_scope",
