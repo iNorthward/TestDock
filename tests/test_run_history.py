@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from contextlib import closing
 
+import os
 import subprocess
 import sys
 import tempfile
@@ -197,6 +198,31 @@ print("ok")
                     except subprocess.TimeoutExpired:
                         process.kill()
                         process.communicate()
+
+    def test_summary_day_uses_project_offset_when_process_tz_is_utc(self):
+        original_tz = os.environ.get("TZ")
+        try:
+            os.environ["TZ"] = "UTC"
+            time.tzset()
+            with tempfile.TemporaryDirectory() as td:
+                with patch.object(history, "DB_PATH", Path(td) / "history.db"), \
+                        patch.object(history.time, "time", return_value=1704126600):
+                    history.record_run({
+                        "mode": "safe", "suite": "demo", "passed": 1, "total": 1,
+                        "cases": [{
+                            "id": "K-R01", "ok": True,
+                            "subs": [{"label": "sample", "ok": True, "detail": "字段正确"}],
+                        }],
+                    })
+                    daily = history.summary(days=1)
+                    self.assertEqual(daily[0]["day"], "2024-01-02")
+                    self.assertEqual(os.environ["TZ"], "UTC")
+        finally:
+            if original_tz is None:
+                os.environ.pop("TZ", None)
+            else:
+                os.environ["TZ"] = original_tz
+            time.tzset()
 
 
 if __name__ == "__main__":

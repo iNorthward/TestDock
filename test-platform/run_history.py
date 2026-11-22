@@ -12,10 +12,13 @@
     flaky_cases(window) / case_history(case_id, limit)
 """
 import json
+import re
 import sqlite3
+import sys
 import threading
 import time
 from contextlib import closing, contextmanager
+from pathlib import Path
 from case_result_status import normalize_case_result, summarize_cases
 from project_paths import runtime_data_path
 from identity_pool import redact_secrets
@@ -374,16 +377,29 @@ def flaky_cases(window=10, min_samples=3):
     return out
 
 
+def _summary_timezone_offset():
+    root = Path(__file__).resolve().parent.parent
+    if str(root) not in sys.path:
+        sys.path.insert(0, str(root))
+    from timezone_config import mysql_session_time_zone
+
+    offset = mysql_session_time_zone()
+    if not isinstance(offset, str) or re.fullmatch(r"[+-]\d{2}:\d{2}", offset) is None:
+        raise ValueError("项目时区偏移必须是 ±HH:MM")
+    return offset
+
+
 def summary(days=30):
     """近 N 天每日汇总（趋势图数据源）。"""
     days = validate_history_parameter(days, name="days", maximum=MAX_SUMMARY_DAYS)
     since = int(time.time()) - days * 86400
+    offset = _summary_timezone_offset()
     with _conn() as conn:
         rows = conn.execute(
-            """SELECT date(ts, 'unixepoch', 'localtime') AS day,
+            """SELECT date(ts, 'unixepoch', ?) AS day,
                       COUNT(*) AS runs, SUM(passed) AS passed, SUM(failed) AS failed,
                       SUM(skipped) AS skipped, SUM(incomplete) AS incomplete, SUM(total) AS total
                FROM runs WHERE ts >= ? GROUP BY day ORDER BY day""",
-            (since,),
+            (offset, since),
         ).fetchall()
     return [dict(r) for r in rows]
