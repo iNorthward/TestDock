@@ -103,7 +103,7 @@
     "platform_protocol.py": "1b0e1072d3671087af8c7290c0ce989ac358811379e1ba26330b7bda64082b48",
     "requirements.txt": "01b2952144421eb5066a4506979e1e92df25d83ad3629358a787a5417bf71b43",
     "resources/platform-core-files.json": "f54e7ae65556620921167d6ddae37de6ae9b7d1217c1fc0bbead19fba6192af3",
-    "resources/targeted-regression.json": "96f598b77ea8cfc5b7c97c58a2ec9446e3bf765c2d59668eca09153a83d837c3",
+    "resources/targeted-regression.json": "73b4bc6cbbe34458f73030ea5588e4698158f124d79db06eb21150b3000a5292",
     "scripts/accept_foundation_extensions.py": "3624d6b471d2606d0bd9a7eed849046bef71bf81dbefa05ab3b5bd32f450260a",
     "scripts/accept_project_integration.py": "f79fedccf8f936e79a4ae18ec9a59f0f5c9d9ed6fa193462595d63ce3e871fbb",
     "scripts/accept_workbench_browser.py": "1d344baf36b0ce079c262335e033f44cf600729386b0b6dd076b11b74787f8ce",
