@@ -65,7 +65,7 @@ class ProjectHandoffTests(unittest.TestCase):
             with self.subTest(value=value),self.assertRaises(ValueError):self.tasks.status('sample',root=self.root)
     def test_doctor_checks_configuration_without_exposing_values(self):
         doctor=script('project_doctor')
-        pack=self.root/'packs/sample';(pack/'pack.json').write_text(json.dumps({'id':'sample','config_defaults':{'PLATFORM_PANEL_PORT':'8802','PLATFORM_PACK_DATA_DIR':'data/sample','PLATFORM_ARTIFACT_ROOT':'artifacts/sample'}}))
+        pack=self.root/'packs/sample';(pack/'pack.json').write_text(json.dumps({'id':'sample','required_environment':['SERVICE_URL'],'config_defaults':{'PLATFORM_PANEL_PORT':'8802','PLATFORM_PACK_DATA_DIR':'data/sample','PLATFORM_ARTIFACT_ROOT':'artifacts/sample'}}))
         (pack/'http-contract.json').write_text(json.dumps({'base_env':'SERVICE_URL','headers':{'Authorization':{'env':'ACCESS_TOKEN'}}}))
         (self.root/'.env.sample').write_text('PLATFORM_PACKS=sample\nSERVICE_URL=https://synthetic.invalid\nACCESS_TOKEN=synthetic-private-value\n')
         original=doctor.verify;doctor.verify=lambda *a,**k:{'cases':1}
@@ -73,8 +73,22 @@ class ProjectHandoffTests(unittest.TestCase):
         d=doctor.diagnose('sample',root=self.root,mock_case='R01')
         self.assertEqual(d['status'],'ready');self.assertFalse(d['realBusinessVerified'])
         self.assertNotIn('synthetic-private-value',json.dumps(d))
+        by={c['name']:c for c in d['checks']}
+        for name in ('environment','PLATFORM_PACK_DATA_DIR','PLATFORM_ARTIFACT_ROOT','business-configuration','declared-environment'):
+            self.assertEqual(by[name]['status'],'passed');self.assertEqual(by[name]['nextAction'],'')
+        self.assertEqual(by['capability-adoption']['status'],'passed')
+        self.assertEqual(by['capability-adoption']['nextAction'],'Declare missing choices and explicitly record scoped evidence; never probe business services automatically')
         (self.root/'.env.sample').write_text('PLATFORM_PACKS=sample\nSERVICE_URL=https://synthetic.invalid\n')
         self.assertEqual(doctor.diagnose('sample',root=self.root)['status'],'incomplete')
+        later=doctor.diagnose('sample',root=self.root)
+        self.assertEqual(later['status'],'incomplete')
+        business=next(c for c in later['checks'] if c['name']=='business-configuration')
+        self.assertEqual(business['status'],'incomplete');self.assertTrue(business['nextAction'])
+        (self.root/'.env.sample').write_text('PLATFORM_PACKS=sample\n')
+        missing_env=doctor.diagnose('sample',root=self.root)
+        declared=next(c for c in missing_env['checks'] if c['name']=='declared-environment')
+        self.assertEqual(missing_env['status'],'incomplete')
+        self.assertEqual(declared['status'],'incomplete');self.assertEqual(declared['nextAction'],'Configure only this project private environment')
 
     def test_malformed_manifest_settings_are_reported_without_crashing(self):
         doctor=script('project_doctor')

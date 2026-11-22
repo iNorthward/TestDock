@@ -54,7 +54,7 @@ def diagnose(pack_id,*,root=ROOT,env_file=None,mock_case=None,probe_port=False):
     values={}
     if env_path.is_file():
         values=environment(env_path)
-        add('environment','passed' if values.get('PLATFORM_PACKS')==pack_id else 'failed','Selected environment matches Pack' if values.get('PLATFORM_PACKS')==pack_id else 'Environment selects another Pack','Set PLATFORM_PACKS to '+pack_id)
+        add('environment','passed' if values.get('PLATFORM_PACKS')==pack_id else 'failed','Selected environment matches Pack' if values.get('PLATFORM_PACKS')==pack_id else 'Environment selects another Pack','' if values.get('PLATFORM_PACKS')==pack_id else 'Set PLATFORM_PACKS to '+pack_id)
     else:add('environment','warning','No project environment file','Create .env.'+pack_id+' with separate port/data/artifacts')
     defaults=manifest.get('config_defaults',{})
     if not isinstance(defaults,dict):
@@ -62,19 +62,19 @@ def diagnose(pack_id,*,root=ROOT,env_file=None,mock_case=None,probe_port=False):
         defaults={}
     for key in ('PLATFORM_PACK_DATA_DIR','PLATFORM_ARTIFACT_ROOT'):
         value=values.get(key,defaults.get(key,''))
-        add(key,'passed' if value else 'incomplete','Project path declared' if value else 'Missing project path','Declare '+key+' for this project')
+        add(key,'passed' if value else 'incomplete','Project path declared' if value else 'Missing project path','' if value else 'Declare '+key+' for this project')
     required=manifest.get('required_environment',[])
     if not isinstance(required,list) or any(not isinstance(k,str) or not re.fullmatch('[A-Z][A-Z0-9_]*',k) for k in required):
         add('manifest','failed','required_environment must be an array of uppercase key names','Fix selected Pack manifest')
         required=[]
     if required:
         missing=[key for key in required if not values.get(key,'').strip()]
-        add('declared-environment','incomplete' if missing else 'passed','Missing keys: '+', '.join(missing) if missing else 'Declared key names present; values hidden','Configure only this project private environment')
+        add('declared-environment','incomplete' if missing else 'passed','Missing keys: '+', '.join(missing) if missing else 'Declared key names present; values hidden','' if not missing else 'Configure only this project private environment')
     recipe=folder/'http-contract.json'
     if recipe.is_file():
         contract=json.loads(recipe.read_text());keys=list(dict.fromkeys([contract['base_env'],*(v['env'] for v in contract.get('headers',{}).values())]))
         missing=[key for key in keys if not values.get(key,'').strip()]
-        add('business-configuration','incomplete' if missing else 'passed','Missing keys: '+', '.join(missing) if missing else 'Required key names present; values hidden','Fill these keys in the selected private environment file; never in source')
+        add('business-configuration','incomplete' if missing else 'passed','Missing keys: '+', '.join(missing) if missing else 'Required key names present; values hidden','' if not missing else 'Fill these keys in the selected private environment file; never in source')
     port=str(values.get('PLATFORM_PANEL_PORT',defaults.get('PLATFORM_PANEL_PORT','')))
     if not port.isascii() or not port.isdecimal() or not 1<=int(port)<=65535:
         add('port','failed','Invalid project port','Set PLATFORM_PANEL_PORT to a decimal port from 1 to 65535')
