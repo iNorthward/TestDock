@@ -224,10 +224,12 @@
     "response-data": {
       "sources": [
         "test-platform/common/response_base_rules.py",
-        "test-platform/common/page_filter_helpers.py"
+        "test-platform/common/page_filter_helpers.py",
+        "test-platform/common/pagination_helpers.py"
       ],
       "python": [
-        "test_platform_distribution_runtime"
+        "test_platform_distribution_runtime",
+        "test_pagination_helpers"
       ],
       "javascript": []
     },
