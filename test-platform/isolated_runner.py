@@ -49,7 +49,7 @@ def run_isolated(case_id,options,timeout_seconds,*,pack_id,root=ROOT):
                 if process.returncode or not output_file.is_file():
                     return {'id':case_id,'ok':False,'status':'failed','subs':[{'label':'isolated runner','ok':False,'detail':'Worker exited without a valid case result; inspect owned Pack code.'}]}
                 result=json.loads(output_file.read_text())
-                if not isinstance(result,dict):raise ValueError('isolated worker result must be an object')
+                if not isinstance(result,dict):return {'id':case_id,'ok':False,'status':'failed','subs':[{'label':'isolated runner','ok':False,'detail':'Worker exited without a valid case result; inspect owned Pack code.'}]}
                 result['isolation']={'terminated':False};return result
             finally:
                 _terminate(process)

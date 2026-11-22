@@ -19,3 +19,13 @@ class IsolatedRunnerTests(unittest.TestCase):
     def test_invalid_timeout_rejected_before_spawn(self):
         for value in (True,0,float('nan'),4000):
             with self.assertRaises(ValueError):run_isolated('R01',{},value,pack_id='sample')
+    def test_non_object_worker_json_is_failed_case(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root=Path(temp);script=root/'scripts/isolated_case_worker.py';script.parent.mkdir()
+            script.write_text("import pathlib,sys\npathlib.Path(sys.argv[sys.argv.index('--output')+1]).write_text('[]')\nraise SystemExit(0)\n")
+            result=run_isolated('LIST-R01',{},3,pack_id='list_app',root=root)
+            failed={'id':'LIST-R01','ok':False,'status':'failed','subs':[{'label':'isolated runner','ok':False,'detail':'Worker exited without a valid case result; inspect owned Pack code.'}]}
+            self.assertEqual(result,failed)
+            self.assertIs(result['ok'],False);self.assertEqual(result['status'],'failed');self.assertNotEqual(result['status'],'passed')
+            script.write_text("import pathlib,sys\npathlib.Path(sys.argv[sys.argv.index('--output')+1]).write_text('{')\nraise SystemExit(0)\n")
+            with self.assertRaises(json.JSONDecodeError):run_isolated('LIST-R01',{},3,pack_id='list_app',root=root)

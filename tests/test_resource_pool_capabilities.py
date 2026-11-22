@@ -92,3 +92,39 @@ class ResourceCapabilitiesTests(unittest.TestCase):
         self.assertEqual(diagnostic_capabilities({'diagnostic_capabilities':['database']}),['database'])
         for values in (['database','database'],['foreign'],True):
             with self.assertRaises(ValueError):diagnostic_capabilities({'diagnostic_capabilities':values})
+
+    def test_multiple_active_role_matches_are_unavailable(self):
+        ambiguous = pool.empty_pool()
+        ambiguous['identities'] = [
+            {'id': 'one', 'category': 'device', 'role': 'probe', 'status': 'active',
+             'serial_number': 'SYNTHETIC', 'token': 'DO_NOT_EXPOSE'},
+            {'id': 'device-one', 'category': 'device', 'role': 'probe', 'status': 'active',
+             'uid': {'vendor': 'synthetic', 'value': [1, 2]}, 'parent_id': False},
+            {'id': 'two', 'category': 'device', 'role': 'probe', 'status': 'disabled'},
+            {'id': 'three', 'category': 'device', 'role': 'probe', 'status': 'inactive'},
+            {'id': 'four', 'category': 'device', 'role': 'probe', 'status': 'deleted'}]
+        pool.validate_pool(ambiguous)
+        self.assertEqual([row['id'] for row in ambiguous['identities'] if row['status'] == 'active'],
+                         ['one', 'device-one'])
+        with self.assertRaises(pool.IdentityUnavailable) as raised:
+            pool.select_role(ambiguous, 'device', 'probe')
+        self.assertEqual(raised.exception.category, 'device')
+        self.assertEqual(raised.exception.role, 'probe')
+        self.assertIn('不唯一', raised.exception.reason)
+
+        single = pool.empty_pool()
+        single['identities'] = [
+            {'id': 'two', 'category': 'device', 'role': 'probe', 'status': 'disabled'},
+            {'id': 'three', 'category': 'device', 'role': 'probe', 'status': 'inactive'},
+            {'id': 'four', 'category': 'device', 'role': 'probe', 'status': 'deleted'},
+            {'id': 'one', 'category': 'device', 'role': 'probe', 'status': 'active',
+             'serial_number': 'SYNTHETIC', 'token': 'DO_NOT_EXPOSE'}]
+        pool.validate_pool(single)
+        self.assertEqual([row['id'] for row in single['identities'] if row['status'] == 'active'], ['one'])
+        chosen = pool.select_role(single, 'device', 'probe')
+        self.assertEqual(chosen['id'], 'one')
+        self.assertEqual(chosen['status'], 'active')
+
+        with patch('identity_pool.load_pool') as loader:
+            self.assertIsNone(pool.find_identity())
+        loader.assert_not_called()

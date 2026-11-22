@@ -93,11 +93,13 @@
     "identity": {
       "sources": [
         "test-platform/identity_pool*.py",
-        "tests/identity_fixtures.py"
+        "tests/identity_fixtures.py",
+        "test-platform/common/totp_util.py"
       ],
       "python": [
         "test_identity_pool_audit",
-        "test_resource_pool_capabilities"
+        "test_resource_pool_capabilities",
+        "test_totp_util"
       ],
       "javascript": []
     },
