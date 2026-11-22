@@ -103,7 +103,7 @@
     "platform_protocol.py": "1b0e1072d3671087af8c7290c0ce989ac358811379e1ba26330b7bda64082b48",
     "requirements.txt": "01b2952144421eb5066a4506979e1e92df25d83ad3629358a787a5417bf71b43",
     "resources/platform-core-files.json": "f54e7ae65556620921167d6ddae37de6ae9b7d1217c1fc0bbead19fba6192af3",
-    "resources/targeted-regression.json": "e85216887399a2ebc8ce72f21c2bd724b4b4b23c7777c888f2509de4e5bff369",
+    "resources/targeted-regression.json": "67a13cea6a65a7f57b68e973b66b3c6ce241bc2bf1dd639f1510755917921f05",
     "scripts/accept_foundation_extensions.py": "3624d6b471d2606d0bd9a7eed849046bef71bf81dbefa05ab3b5bd32f450260a",
     "scripts/accept_project_integration.py": "f79fedccf8f936e79a4ae18ec9a59f0f5c9d9ed6fa193462595d63ce3e871fbb",
     "scripts/accept_workbench_browser.py": "1d344baf36b0ce079c262335e033f44cf600729386b0b6dd076b11b74787f8ce",
@@ -206,7 +206,7 @@
     "test-platform/ui-scenes.html": "717c55e36594a15d8e0a542e014c402180e77c2ac48e3b37e7720f73e9000ae9",
     "tests/identity_fixtures.py": "0b990decdcd78b511079140fa6629a95ce2a8a7a7a0d2209b6329410619ed488",
     "tests/test_adapter_recipes.py": "62dfcd5d95ed2a8d0a1c4096674dc0816ecb0a2c0128fc30a267c07a7ca71766",
-    "tests/test_agent_onboarding.py": "87767edf4bd801acf448b6be5fbe33ec5b49c474582b8dc0a60b1879af84927a",
+    "tests/test_agent_onboarding.py": "8045f976d6163cef20dd931a2cce789517ed34fc4d0e23bd43dffe962ff903df",
     "tests/test_apifox_baseline_report_state.py": "83a79d5a036bcdac809759c5ca684139fa4028a57a6d83e34f45c0b4301ce6bf",
     "tests/test_apifox_coverage_input_validation.py": "b5bda10ab3e08827f332d45e28f2102ae6984654293b1ba0d6553cf455675c03",
     "tests/test_apifox_oas_audit_input.py": "96bdbad858d8c6d29de48ad670815d224e5cd867a8842eaf11894d4a29e2d93d",
@@ -273,7 +273,7 @@
     "tests/test_theme_contract.js": "5122055ff411b41c92b250f3e94286f99b2a05a4f5295034e11831c66c8733b1",
     "tests/test_totp_util.py": "ec347253f808b1f39c9204f0effbc39663dbebeb0e2cf3c64f6d20f23b14f6c0",
     "tests/test_ui_scenes.js": "ca98e01f3296f1d06fb3f8baa6bef0340a4083739c78bd253aa9c8499b438b65",
-    "tests/test_wire_rule_registry.py": "64eab1f33e28484665887568ca21909b1de0fd7f7713d18bb98c68c626ee82d1",
+    "tests/test_wire_rule_registry.py": "899dc816a0f401a08c03b11c9c14b54c92daa241448bd834dcb4fee52d21e1e3",
     "tests/test_workbench_components.js": "f72f918d1ff9039b4e75e08151da15fa5ea7228c02eb1ed2d51a39940c69f631",
     "timezone_config.py": "d40cc09b0b9773fce06e85e7663319d9e6b1f4e10d6c30c5af058fb0695bf358"
   }

@@ -1,5 +1,5 @@
 """Integration contract for generated projects and neutral releases."""
-import importlib.util,json,shutil,shlex,tempfile,unittest
+import importlib.util,json,os,shutil,shlex,subprocess,sys,tempfile,textwrap,unittest
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
 def script(name):
@@ -118,3 +118,35 @@ class AgentOnboardingTests(unittest.TestCase):
                         create.create('collision_app','Collision',8802,root=root,contract_file=path)
                     self.assertFalse((root/'packs').exists())
                     self.assertFalse((root/'.env.collision_app').exists())
+
+    def test_demo_readonly_exec_case_passes_with_socket_sealed(self):
+        code=textwrap.dedent('''
+            import json, socket, sys
+            from pathlib import Path
+            root = Path.cwd()
+            sys.path[:0] = [str(root), str(root / "test-platform" / "common"), str(root / "test-platform")]
+            import examples.demo_pack
+            examples.demo_pack.install()
+            from examples.demo_pack.readonly_cases import exec_case
+            def blocked(*_args, **_kwargs):
+                raise AssertionError("socket opened")
+            original_connect = socket.socket.connect
+            original_connect_ex = socket.socket.connect_ex
+            socket.socket.connect = blocked
+            socket.socket.connect_ex = blocked
+            try:
+                result = exec_case("DEMO-R01")
+            finally:
+                socket.socket.connect = original_connect
+                socket.socket.connect_ex = original_connect_ex
+            assert result["status"] == "passed", result
+            assert result["ok"] is True, result
+            json.dump({"status": result["status"], "ok": result["ok"]}, sys.stdout)
+        ''').strip()
+        completed=subprocess.run([sys.executable,"-S","-c",code],cwd=ROOT,env={
+            "PATH":os.environ["PATH"],"PLATFORM_ENV_FILE":"/dev/null",
+            "PYTHONDONTWRITEBYTECODE":"1","TZ":"Asia/Shanghai"},capture_output=True,text=True,timeout=30)
+        self.assertEqual(completed.returncode,0,completed.stderr)
+        payload=json.loads(completed.stdout)
+        self.assertEqual(payload["status"],"passed")
+        self.assertIs(payload["ok"],True)

@@ -114,7 +114,8 @@
       ],
       "python": [
         "test_money_cmp",
-        "test_db_reconcile_helpers"
+        "test_db_reconcile_helpers",
+        "test_wire_rule_registry"
       ],
       "javascript": []
     },
@@ -306,6 +307,7 @@
         "scripts/verify_project_pack.py",
         "scripts/check_neutral_distribution.py",
         "examples/http_pack_template/*",
+        "examples/demo_pack/readonly_cases.py",
         "scripts/accept_project_integration.py",
         "scripts/accept_foundation_extensions.py",
         "scripts/accept_workbench_browser.py",
