@@ -1,4 +1,5 @@
 """Project taxonomy, optional resources and cross-project isolation contracts."""
+import os
 import sys
 import unittest
 from pathlib import Path
@@ -128,3 +129,28 @@ class ResourceCapabilitiesTests(unittest.TestCase):
         with patch('identity_pool.load_pool') as loader:
             self.assertIsNone(pool.find_identity())
         loader.assert_not_called()
+
+    def test_unset_password_reference_does_not_use_adjacent_plaintext(self):
+        record_secret = 'SYNTHETIC_RECORD_PLAINTEXT'
+        default_secret = 'SYNTHETIC_DEFAULT_PLAINTEXT'
+        data = pool.empty_pool()
+        data['identities'] = [{
+            'id': 'one', 'category': 'device', 'role': 'probe', 'status': 'active',
+            'password_ref': 'env:TESTDOCK_UNUSED_PW', 'password': record_secret,
+        }]
+        data['settings'] = {
+            'default_password_ref': 'env:TESTDOCK_UNUSED_PW',
+            'default_password': default_secret,
+        }
+        pool.validate_pool(data)
+        with patch('identity_pool.load_pool', return_value=data), patch.dict(os.environ):
+            os.environ.pop('TESTDOCK_UNUSED_PW', None)
+            self.assertNotIn('TESTDOCK_UNUSED_PW', os.environ)
+            with self.assertRaises(pool.IdentityUnavailable) as raised:
+                pool.identity_with_password(data['identities'][0])
+            self.assertEqual(raised.exception.reason, '密码引用未配置')
+            self.assertNotIn(record_secret, str(raised.exception))
+            with self.assertRaises(pool.IdentityUnavailable) as raised_default:
+                pool.default_password()
+            self.assertEqual(raised_default.exception.reason, '密码引用未配置')
+            self.assertNotIn(default_secret, str(raised_default.exception))

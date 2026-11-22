@@ -293,6 +293,43 @@ print("demo isolated")
                 catalog._assign_modules([first, second])
             self.assertIs(catalog._CAT, original)
 
+    def test_module_catalog_ids_must_equal_cat_keys(self):
+        catalog = importlib.import_module('catalog')
+        snapshot = (catalog.MODULES, catalog.SUITES, catalog.GROUPS, catalog._ALL, catalog._CAT, catalog._EXEC)
+        try:
+            original_cat, original_exec = catalog._CAT, catalog._EXEC
+            rejected = (
+                ('cross-module', [
+                    SimpleNamespace(SUITES=[{'id': 'suite-left'}], CATALOG=[{'id': 'shared'}], CAT={'other': {}}),
+                    SimpleNamespace(SUITES=[{'id': 'suite-right'}], CATALOG=[{'id': 'other'}], CAT={'shared': {}}),
+                ], r'CAT 必须由当前 CATALOG 构建: CATALOG 未进入 CAT: shared; CAT 不在 CATALOG: other'),
+                ('catalog-only', [
+                    SimpleNamespace(SUITES=[{'id': 'suite-catalog'}], CATALOG=[{'id': 'catalog-only'}], CAT={}),
+                ], r'CAT 必须由当前 CATALOG 构建: CATALOG 未进入 CAT: catalog-only'),
+                ('cat-only', [
+                    SimpleNamespace(SUITES=[{'id': 'suite-runner'}], CATALOG=[], CAT={'runner-only': {}}),
+                ], r'CAT 必须由当前 CATALOG 构建: CAT 不在 CATALOG: runner-only'),
+            )
+            for name, modules, pattern in rejected:
+                with self.subTest(case=name):
+                    with self.assertRaisesRegex(RuntimeError, pattern):
+                        catalog._assign_modules(modules)
+                    self.assertIs(catalog._CAT, original_cat)
+                    self.assertIs(catalog._EXEC, original_exec)
+            matched = [
+                SimpleNamespace(SUITES=[{'id': 'suite-ok-a'}], CATALOG=[{'id': 'case-a'}, {'id': 'case-b'}],
+                                CAT={'case-b': {}, 'case-a': {}}),
+                SimpleNamespace(SUITES=[{'id': 'suite-ok-b'}], CATALOG=[{'id': 'case-c'}], CAT={'case-c': {}}),
+            ]
+            catalog._assign_modules(matched)
+            self.assertEqual([case['id'] for case in catalog._ALL], ['case-a', 'case-b', 'case-c'])
+            self.assertIs(catalog._EXEC['case-a'], matched[0])
+            self.assertIs(catalog._EXEC['case-b'], matched[0])
+            self.assertIs(catalog._EXEC['case-c'], matched[1])
+            self.assertEqual(set(catalog._CAT), {'case-a', 'case-b', 'case-c'})
+        finally:
+            catalog.MODULES, catalog.SUITES, catalog.GROUPS, catalog._ALL, catalog._CAT, catalog._EXEC = snapshot
+
     def test_catalog_does_not_reuse_an_unowned_cached_module(self):
         catalog = importlib.import_module('catalog')
         source = ROOT / 'examples/demo_pack/readonly_cases.py'

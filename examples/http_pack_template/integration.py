@@ -31,8 +31,11 @@ def matches_type(value,kind):
             'object':isinstance(value,dict),'array':isinstance(value,list),'null':value is None}[kind]
 
 def inspect_response(status,body):
+    if isinstance(body,dict) and body.get('_transport_error') is True:
+        detail=body.get('_error')
+        return [detail if isinstance(detail,str) and detail else 'HTTP 请求失败']
+    if status!=CONTRACT['expected_status']:return ['HTTP 状态不匹配: '+str(status)]
     failures=[]
-    if status!=CONTRACT['expected_status']:failures.append('HTTP 状态不匹配')
     for check in CONTRACT['checks']:
         try:
             value=value_at(body,check['path'])

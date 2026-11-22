@@ -318,7 +318,8 @@
         "test_agent_onboarding",
         "test_project_handoff",
         "test_adapter_recipes",
-        "test_capability_adoption"
+        "test_capability_adoption",
+        "test_http_contract_inspect"
       ],
       "javascript": []
     },

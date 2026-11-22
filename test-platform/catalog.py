@@ -203,6 +203,19 @@ def _assign_modules(modules):
         duplicates = sorted(key for key, count in Counter(ids).items() if count > 1)
         if duplicates:
             raise RuntimeError(f"CATALOG {label} id 重复: " + ", ".join(duplicates))
+    for mod in modules:
+        catalog_ids = {case["id"] for case in mod.CATALOG}
+        cat_ids = set(mod.CAT)
+        if catalog_ids == cat_ids:
+            continue
+        only_catalog = sorted(catalog_ids - cat_ids)
+        only_cat = sorted(cat_ids - catalog_ids)
+        parts = []
+        if only_catalog:
+            parts.append("CATALOG 未进入 CAT: " + ", ".join(only_catalog))
+        if only_cat:
+            parts.append("CAT 不在 CATALOG: " + ", ".join(only_cat))
+        raise RuntimeError("案例模块 CAT 必须由当前 CATALOG 构建: " + "; ".join(parts))
     # Build completely before publishing so a rejected reload preserves indexes.
     groups = _build_groups(suites)
     executors = {cid: mod for mod in modules for cid in mod.CAT}
