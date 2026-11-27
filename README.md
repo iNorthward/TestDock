@@ -49,7 +49,7 @@ PLATFORM_ENV_FILE=/dev/null python3 scripts/targeted_regression.py --group onboa
 
 ## 当前限制
 
-Pack 目前只能从平台仓库内的 `packs/<id>` 装载，尚不支持外部目录直接装载及原子升级。默认时区固定为 `Asia/Shanghai`。Core 内置契约拉取和数据库巡检分别面向 Apifox 与 MySQL；其他来源须由 Pack 自行适配，目前没有统一的多供应商插件接口。
+Pack 默认从平台仓库内的 `packs/<id>` 装载；设置 `PLATFORM_PACKS_ROOT` 可改为业务仓库中名为 `packs` 的目录，生成时用 `create_project_pack.py --packs-root <目录>`，规则见[平台与项目隔离规范](docs/architecture/平台与项目隔离规范.md)。尚不支持原子升级。默认时区固定为 `Asia/Shanghai`。Core 内置契约拉取和数据库巡检分别面向 Apifox 与 MySQL；其他来源须由 Pack 自行适配，目前没有统一的多供应商插件接口。
 
 本项目按本机 macOS 定向验收，不配置远端 CI。用例文件变更会在执行空闲时自动重载；长批次期间目录仍可读取，界面显示待重载提示，正在执行的案例保持当前注册表；手动重载忙时返回 409，稍后重试。认证 token 的过期与跨线程登录复用由 Pack 的 TokenProvider 管理，Core 不假设 token 的有效期。
 

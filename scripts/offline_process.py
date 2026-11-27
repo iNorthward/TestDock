@@ -33,6 +33,8 @@ def clean_environment(directory, pack_id, fixtures):
             "PLATFORM_NODE_API_BASE": "https://offline.invalid",
         }
     )
+    if platform_paths.packs_relocated(CODE_ROOT):
+        environment[platform_paths.PACKS_ROOT_KEY] = str(platform_paths.packs_root(CODE_ROOT))
     environment.update(fixtures)
     return environment
 
@@ -63,7 +65,11 @@ def execute(root, plan, *, fixtures=None, inputs=None):
     from timezone_config import configured_env_file
 
     pack = load_packs()[0]
-    roots = sorted({str(Path(root).resolve()), str(CODE_ROOT.resolve())})
+    roots = {str(Path(root).resolve()), str(CODE_ROOT.resolve())}
+    if platform_paths.packs_relocated(CODE_ROOT):
+        # Pack sources outside the repository get the same write protection as the checkout.
+        roots.add(str(platform_paths.packs_root(CODE_ROOT)))
+    roots = sorted(roots)
     pool = (pack["root"] / str(pack.get("identity_pool_file") or "data/identity_pool.json")).resolve()
     protected_reads = sorted(
         {str(pool), str((CODE_ROOT / ".env.local").resolve()), str(configured_env_file().resolve())} - {"/dev/null"}

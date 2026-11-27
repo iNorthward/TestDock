@@ -12,6 +12,7 @@ import json
 import re
 from pathlib import Path, PurePosixPath
 
+import platform_paths
 import platform_protocol
 
 ROOT = Path(__file__).resolve().parent
@@ -184,9 +185,9 @@ def _declaration_digest(manifest):
 
 def _manifest(manifest, root, pack_id):
     """Registered Packs include Path objects; bind the saved portable declaration."""
-    path = root / "packs" / pack_id / "pack.json"
+    owner = platform_paths.pack_directory(pack_id, root)
+    path = owner / "pack.json"
     if path.is_file():
-        owner = root / "packs" / pack_id
         if owner.resolve() != owner or not path.resolve().is_relative_to(owner):
             raise ValueError("capability manifest escapes selected Pack")
         raw = json.loads(path.read_bytes())
@@ -198,8 +199,8 @@ def _manifest(manifest, root, pack_id):
 
 def _owned_source(root, pack_id, relative):
     _source("adapter:" + relative, pack_id)
-    path = root / relative
-    owner = root / "packs" / pack_id
+    path = platform_paths.resolve(relative, root)
+    owner = platform_paths.pack_directory(pack_id, root)
     if owner.resolve() != owner or not path.resolve().is_relative_to(owner):
         raise ValueError("adapter source escapes selected Pack")
     return path
@@ -213,7 +214,7 @@ def _module_source(root, pack_id, target):
     if len(parts) < 2 or parts[:2] != ["packs", pack_id] or any(not part.isidentifier() for part in parts):
         return None
     path = "/".join(parts)
-    if (root / (path + ".py")).is_file():
+    if platform_paths.resolve(path + ".py", root).is_file():
         return path + ".py"
     return path + "/__init__.py"
 

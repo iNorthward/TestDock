@@ -7,6 +7,7 @@ import re
 from pathlib import Path
 from typing import Mapping
 
+import platform_paths
 from timezone_config import configured_env_file, configure_timezone, parse_env_value
 
 
@@ -61,6 +62,8 @@ def project_setting(key: str, *, aliases=(), default=None):
 def project_path(key: str, *, aliases=(), default=None) -> Path | None:
     """Resolve a configured project path relative to the repository root.
 
+    A relative ``packs/...`` value follows the packs directory, wherever it is configured to live.
+
     Blank environment values fall through to pack defaults (same as project_setting),
     so a copied `.env.example` with empty KEY= slots does not disable pack paths.
     """
@@ -75,7 +78,7 @@ def project_path(key: str, *, aliases=(), default=None) -> Path | None:
     if not str(value or "").strip():
         return None
     path = Path(str(value)).expanduser()
-    return path if path.is_absolute() else PROJECT_ROOT / path
+    return path if path.is_absolute() else platform_paths.resolve(path, PROJECT_ROOT)
 
 
 def path_under_root(root: Path, *parts) -> Path:

@@ -9,13 +9,13 @@ import json
 import os
 import re
 import sys
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 import _platform_paths
 import platform_paths
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-PACKS_ROOT = REPO_ROOT / "packs"
+PACKS_ROOT = REPO_ROOT / "packs"  # kept for callers; discovery uses _packs_root()
 CORE_FILES = tuple(json.loads((REPO_ROOT / "resources/platform-core-files.json").read_text(encoding="utf-8")))
 # Extensions receive other shared capabilities through their explicit core context.
 SHARED_SERVICE_MODULES = {"run_history", "identity_pool", "platform_config", "timezone_config"}
@@ -24,6 +24,47 @@ _CANDIDATES = None
 _INITIALIZING = False
 _BOOTSTRAP_FAILED = False
 _PACK_SELECTOR = None
+
+
+def _repository_packs():
+    return REPO_ROOT / platform_paths.PACKS_DIRECTORY
+
+
+def _packs_root():
+    """Where ``<id>/pack.json`` lives: PLATFORM_PACKS_ROOT when set, else this copy's packs directory."""
+    if not os.environ.get(platform_paths.PACKS_ROOT_KEY, "").strip():
+        return _repository_packs()
+    try:
+        return platform_paths.packs_root(REPO_ROOT)
+    except ValueError as exc:
+        raise RuntimeError(str(exc)) from exc
+
+
+def _packs_relocated():
+    return _packs_root().resolve() != _repository_packs().resolve()
+
+
+def resolve_path(configured):
+    """Location of a manifest path: ``packs/...`` follows the packs directory, the rest the repository."""
+    parts = PurePosixPath(str(configured).replace(os.sep, "/")).parts
+    if parts[:1] == (platform_paths.PACKS_DIRECTORY,):
+        return _packs_root().joinpath(*parts[1:])
+    return REPO_ROOT / configured
+
+
+def logical_path(path, *, follow=True):
+    """Inverse of ``resolve_path``; None for a path outside both the packs directory and the repository.
+
+    With ``follow=False`` the path itself is taken as written, so a symlink is named by where it
+    sits and the caller's ownership check still sees where it points.
+    """
+    resolved = Path(path).resolve() if follow else Path(path).absolute()
+    packs_root, root = _packs_root().resolve(), REPO_ROOT.resolve()
+    if resolved == packs_root or packs_root in resolved.parents:
+        return (PurePosixPath(platform_paths.PACKS_DIRECTORY) / resolved.relative_to(packs_root).as_posix()).as_posix()
+    if resolved == root or root in resolved.parents:
+        return resolved.relative_to(root).as_posix()
+    return None
 
 
 def _string_list(pack, field):
@@ -36,13 +77,14 @@ def _string_list(pack, field):
 def _repo_path(pack, configured, field):
     if not isinstance(configured, str) or not configured.strip() or Path(configured).is_absolute():
         raise RuntimeError(f"pack {pack['id']} {field} 必须是仓库内的相对路径")
-    path = (REPO_ROOT / configured).resolve()
+    path = resolve_path(configured).resolve()
     root = REPO_ROOT.resolve()
-    if path != root and root not in path.parents:
+    inside_pack = path == pack["root"] or pack["root"] in path.parents
+    for packs_root in {_packs_root().resolve(), _repository_packs().resolve()}:
+        if packs_root in path.parents and not inside_pack:
+            raise RuntimeError(f"pack {pack['id']} {field} 不得引用其他 pack 的资源")
+    if path != root and root not in path.parents and not inside_pack:
         raise RuntimeError(f"pack {pack['id']} {field} 必须位于仓库目录内")
-    packs_root = PACKS_ROOT.resolve()
-    if packs_root in path.parents and path != pack["root"] and pack["root"] not in path.parents:
-        raise RuntimeError(f"pack {pack['id']} {field} 不得引用其他 pack 的资源")
     return path
 
 
@@ -56,13 +98,12 @@ def _validate_target(pack, target, field):
 
 
 def _owned_paths(pack):
-    paths = [Path(pack.get("root") or PACKS_ROOT / pack["id"]).resolve()]
+    paths = [Path(pack.get("root") or _packs_root() / pack["id"]).resolve()]
     for relative in pack.get("case_dirs", []):
         if isinstance(relative, Path):
-            try:
-                relative = relative.relative_to(REPO_ROOT.resolve()).as_posix()
-            except ValueError as exc:
-                raise RuntimeError(f"pack {pack['id']} case_dir 必须位于仓库目录内") from exc
+            relative = logical_path(relative)
+            if relative is None:
+                raise RuntimeError(f"pack {pack['id']} case_dir 必须位于仓库目录内")
         paths.append(_repo_path(pack, relative, "case_dir"))
     for relative in pack.get("adapter_files", []):
         source = _repo_path(pack, relative, "adapter_files")
@@ -117,6 +158,8 @@ def _module_sources(pack, module_name, *, shared=False, optional=False):
         raise RuntimeError(f"pack {pack['id']} 扩展入口不得引用其他 Pack: {module_name}")
     case_dirs = [str(p) for p in _owned_paths(pack)[1:] if p.is_dir()]
     search = [*case_dirs, str(REPO_ROOT), str(REPO_ROOT / "test-platform")]
+    if _packs_relocated():
+        search.append(str(_packs_root().resolve().parent))
     parts, sources = module_name.split("."), []
     for index in range(len(parts)):
         prefix = ".".join(parts[: index + 1])
@@ -165,7 +208,7 @@ def _manifest_identity(manifest, manifest_path):
     if not isinstance(pack_id, str) or pack_id in {".", ".."} or not re.fullmatch(r"[A-Za-z0-9_.-]+", pack_id):
         raise RuntimeError(f"pack manifest id 无效: {manifest_path}")
     pack.update(id=pack_id, manifest_path=manifest_path, root=manifest_path.parent.resolve())
-    if PACKS_ROOT.resolve() not in pack["root"].parents:
+    if _packs_root().resolve() not in pack["root"].parents:
         raise RuntimeError(f"pack {pack_id} manifest 必须位于 packs 目录内")
     if pack_id != manifest_path.parent.name:
         raise RuntimeError(f"pack {pack_id} id 必须与所在目录名一致")
@@ -374,7 +417,7 @@ def _validate_manifest(manifest, manifest_path):
         if not path.is_dir():
             raise RuntimeError(f"pack {pack_id} 的 case_dir 不存在: {relative}")
         for source in sorted(path.glob("*_cases.py")):
-            _repo_path(pack, str(source.relative_to(REPO_ROOT.resolve())), "case module")
+            _repo_path(pack, logical_path(source, follow=False) or str(source), "case module")
             if source.stem in module_sources:
                 raise RuntimeError(f"pack {pack_id} case module 重复: {source.stem}")
             module_sources[source.stem] = source
@@ -464,9 +507,10 @@ def load_pack_tool_module(alias):
 
 def _read_candidates(pack_id=None):
     candidates = []
-    if not PACKS_ROOT.is_dir():
+    packs_root = _packs_root()
+    if not packs_root.is_dir():
         return candidates
-    paths = sorted(PACKS_ROOT.glob("*/pack.json")) if pack_id is None else [PACKS_ROOT / pack_id / "pack.json"]
+    paths = sorted(packs_root.glob("*/pack.json")) if pack_id is None else [packs_root / pack_id / "pack.json"]
     for manifest_path in paths:
         if not manifest_path.is_file():
             continue
@@ -475,6 +519,10 @@ def _read_candidates(pack_id=None):
         except (OSError, json.JSONDecodeError) as exc:
             raise RuntimeError(f"无法读取 pack manifest {manifest_path}: {exc}") from exc
         pack = _manifest_identity(manifest, manifest_path)
+        if _packs_relocated() and (_repository_packs() / pack["id"]).exists():
+            raise RuntimeError(
+                f"pack {pack['id']} 同时存在于仓库 packs 目录与 {platform_paths.PACKS_ROOT_KEY}；请只保留一处"
+            )
         if any(other["id"] == pack["id"] for other in candidates):
             raise RuntimeError(f"pack manifest id 重复: {pack['id']}")
         candidates.append(pack)
@@ -577,6 +625,11 @@ def load_packs():
     from platform_config import load_project_env
 
     load_project_env()
+    if _packs_relocated():
+        # Only the packs namespace is wanted from that directory, so it goes last.
+        parent = str(_packs_root().resolve().parent)
+        if parent not in sys.path:
+            sys.path.append(parent)
     _PACK_SELECTOR = _configured_pack_id()
     _CANDIDATES = _read_candidates(_PACK_SELECTOR)
     selected = [_validate_manifest(pack, pack["manifest_path"]) for pack in _select(_CANDIDATES)]
@@ -714,7 +767,7 @@ def panel_html_path(packs=None):
         if not configured:
             continue
         path = _repo_path(pack, configured, "panel_html")
-        if path != REPO_ROOT and REPO_ROOT not in path.parents:
+        if logical_path(path) is None:
             raise RuntimeError(f"pack {pack['id']} panel_html 必须位于仓库目录内")
         if not path.is_file():
             raise RuntimeError(f"pack {pack['id']} panel_html 不存在: {configured}")
@@ -729,17 +782,20 @@ def case_source_files(packs=None):
     for pack in packs:
         for folder in pack["case_dirs"]:
             folder = Path(folder)
-            relative = str(folder.relative_to(REPO_ROOT.resolve())) if folder.is_absolute() else str(folder)
+            relative = (logical_path(folder, follow=False) or str(folder)) if folder.is_absolute() else str(folder)
             folder = _repo_path(pack, relative, "case_dir")
             for source in sorted(folder.glob("*_cases.py")):
-                _repo_path(pack, str(source.relative_to(REPO_ROOT.resolve())), "case module")
+                _repo_path(pack, logical_path(source, follow=False) or str(source), "case module")
                 files.append(source)
     return tuple(files)
 
 
 def case_module_name(source):
     """Use a Pack package name when its source has a valid Python namespace."""
-    relative = Path(source).resolve().relative_to(REPO_ROOT.resolve()).with_suffix("")
+    logical = logical_path(source)
+    if logical is None:
+        return Path(source).stem
+    relative = Path(logical).with_suffix("")
     if relative.parts[0] == "packs" and all(part.isidentifier() for part in relative.parts):
         return ".".join(relative.parts)
     return Path(source).stem

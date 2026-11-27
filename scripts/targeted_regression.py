@@ -80,17 +80,17 @@ def read_groups(path, root=ROOT, *, pack_id=None):
                 and re.fullmatch(r"[a-zA-Z_][a-zA-Z0-9_]*(?:\.[a-zA-Z_][a-zA-Z0-9_]*)*", module)
                 and re.fullmatch(r"test_[a-zA-Z0-9_]+", module.rsplit(".", 1)[-1])
             ):
-                path = root.joinpath(*module.split(".")).with_suffix(".py").resolve()
-                owner = root.resolve() / "packs" / pack_id / "tests"
+                path = platform_paths.resolve("/".join(module.split(".")) + ".py", root).resolve()
+                owner = platform_paths.pack_directory(pack_id, root).resolve() / "tests"
             else:
                 raise ValueError(f"回归测试模块无效或不属于当前 Pack: {module}")
             if owner not in path.parents or not path.is_file():
                 raise ValueError(f"回归测试模块无效或缺失: {module}")
         for relative in group.get("javascript", []):
-            path = (root / relative).resolve()
+            path = platform_paths.resolve(relative, root).resolve()
             owners = [root.resolve() / "tests"]
             if pack_id:
-                owners.append(root.resolve() / "packs" / pack_id / "tests")
+                owners.append(platform_paths.pack_directory(pack_id, root).resolve() / "tests")
             if (
                 not any(owner in path.parents for owner in owners)
                 or path.suffix not in (".js", ".cjs", ".mjs")
@@ -108,7 +108,7 @@ def load_groups():
     for pack in load_packs():
         groups.pack_id = pack["id"]
         if pack.get("regression_manifest"):
-            extra = read_groups(ROOT / pack["regression_manifest"], pack_id=pack["id"])
+            extra = read_groups(platform_paths.resolve(pack["regression_manifest"], ROOT), pack_id=pack["id"])
             if any(not name.startswith(pack["id"] + ".") for name in extra):
                 raise ValueError("Pack 回归组须以当前 Pack id 为前缀")
             if groups.keys() & extra.keys():
@@ -165,7 +165,7 @@ def build_plan(groups, files, selected=(), root=ROOT):
         ]
         mapping[relative] = matches
         chosen.update(matches)
-        path = root / relative
+        path = platform_paths.resolve(relative, root)
         if relative.startswith("tests/test_") and path.suffix == ".py":
             if path.is_file():
                 python.add(path.stem)
@@ -176,7 +176,7 @@ def build_plan(groups, files, selected=(), root=ROOT):
             and path.suffix == ".py"
         ):
             if path.is_file():
-                python.add(".".join(path.relative_to(root).with_suffix("").parts))
+                python.add(".".join(Path(relative).with_suffix("").parts))
         elif relative.startswith("tests/test_") and path.suffix in (".js", ".cjs", ".mjs"):
             if path.is_file():
                 javascript.add(relative)

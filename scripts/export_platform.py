@@ -217,6 +217,8 @@ def _copy_pack(source, platform, staging, pack, api):
     bundle = staging / ("pack-" + pack_id)
     bundle.mkdir()
     root = pack["root"]
+    if not root.is_relative_to(source):
+        raise ValueError("位于外部 packs 目录的 Pack 由其所在仓库发行，平台不为它打包")
     folders = [root.relative_to(source).as_posix(), *pack.get("case_dirs", [])]
     files = {*pack.get("adapter_files", []), *pack.get("compatibility_files", [])}
     exclusions = pack.get("distribution_excludes", [])

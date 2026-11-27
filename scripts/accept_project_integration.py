@@ -276,6 +276,35 @@ def run_acceptance():
                 (root / "data/service_alpha/run_history.db").is_file()
                 and (root / "data/service_beta/run_history.db").is_file(),
             )
+            external_packs = Path(temporary).resolve() / "business" / "packs"
+            gamma_port = free_port()
+            gamma_folder = create("service_gamma", "Service Gamma", gamma_port, root=root, packs_root=external_packs)
+            check(
+                "Pack generated outside the platform checkout",
+                gamma_folder.parent == external_packs and root not in gamma_folder.parents,
+            )
+            gamma_doctor = diagnose("service_gamma", root=root, mock_case="SERVICE_GAMMA-R01")
+            check("doctor locates the external Pack from its environment file", gamma_doctor["status"] == "ready")
+            gamma_regression = subprocess.run(
+                [sys.executable, "scripts/targeted_regression.py", "--group", "service_gamma.adapter"],
+                cwd=root,
+                env={**regression_env, "PLATFORM_PACKS": "service_gamma", "PLATFORM_PACKS_ROOT": str(external_packs)},
+                capture_output=True,
+                text=True,
+                timeout=90,
+            )
+            check("external Pack targeted regression passes in the offline sandbox", gamma_regression.returncode == 0)
+            gamma, g = start("service_gamma", gamma_port, "")
+            outside = api(g, "/api/run-case", {"id": "SERVICE_GAMMA-R01", "requestId": "acceptance-gamma"})
+            check("external Pack runs through the panel", outside.get("status") == "passed")
+            check(
+                "external Pack keeps runtime data in the platform data root",
+                (root / "data/service_gamma/run_history.db").is_file() and not (gamma_folder / "data").exists(),
+            )
+            check(
+                "in-repository projects are unaffected by the external one",
+                api(b, "/api/platform")["pack"] == "service_beta" and len(api(g, "/api/catalog")["cases"]) == 1,
+            )
             alpha.terminate()
             alpha.wait(timeout=6)
             alpha, a = start("service_alpha", ports[0], "wrong-synthetic-token")

@@ -36,7 +36,7 @@ flowchart LR
     Runner --> Result[案例四态与历史证据]
 ```
 
-PLATFORM_ENV_FILE 选择环境文件，PLATFORM_PACKS 选择单个 Pack。每个进程只装载一个项目；不同项目用独立环境文件、端口、数据根和证据目录。默认离线面板端口为 8801，生成新项目时显式指定其端口。
+PLATFORM_ENV_FILE 选择环境文件，PLATFORM_PACKS 选择单个 Pack，可选的 PLATFORM_PACKS_ROOT 把 packs 目录指向业务仓库。每个进程只装载一个项目；不同项目用独立环境文件、端口、数据根和证据目录。默认离线面板端口为 8801，生成新项目时显式指定其端口。
 
 案例模块必须导出 SUITES、CATALOG、CAT、RUNNERS、RUNNER_API、exec_case。CAT 由当前 CATALOG 构建；唯一 ID、suite 归属、expect runner、mode 和 API 映射须一致。manifest 或注册机制变更后重启，不能把案例热重载当完整运行时升级。
 

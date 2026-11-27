@@ -8,7 +8,7 @@ import threading
 from pathlib import Path
 
 from identity_pool import pool_path, redact_secrets
-from pack_registry import REPO_ROOT, case_source_files, load_packs
+from pack_registry import REPO_ROOT, case_source_files, load_packs, logical_path, resolve_path
 from platform_config import project_path
 
 
@@ -31,8 +31,11 @@ def _project_sources(pack):
     """Hash selected project code using the same declared ownership boundaries."""
     root = REPO_ROOT.resolve()
     directories = [Path(pack["root"]), root / "adapters" / pack["id"]]
-    directories.extend(root / Path(value) for value in pack.get("case_dirs", []))
-    sources = {root / Path(value) for value in pack.get("adapter_files", [])}
+    directories.extend(
+        value if isinstance(value, Path) and value.is_absolute() else resolve_path(value)
+        for value in pack.get("case_dirs", [])
+    )
+    sources = {resolve_path(value) for value in pack.get("adapter_files", [])}
     for directory in directories:
         for path in directory.rglob("*"):
             if (
@@ -41,7 +44,7 @@ def _project_sources(pack):
             ):
                 sources.add(path)
     for path in sources:
-        if not path.resolve().is_relative_to(root):
+        if logical_path(path) is None:
             raise ValueError("执行版本指纹的项目源码须位于仓库内")
     return {path.resolve() for path in sources}
 
@@ -69,13 +72,12 @@ def _fingerprint(sources):
 
 
 def _source_names(paths):
-    root = REPO_ROOT.resolve()
     names = set()
     for path in paths:
-        resolved = Path(path).resolve()
-        if not resolved.is_relative_to(root):
+        name = logical_path(path)
+        if name is None:
             raise ValueError("执行版本指纹的项目源码须位于仓库内")
-        names.add(str(resolved.relative_to(root)))
+        names.add(name)
     return names
 
 
@@ -91,7 +93,7 @@ def capture_code_snapshot():
     sources.update(_project_sources(pack))
     sources.add(pack["manifest_path"])
     sources.update((REPO_ROOT / "assets").glob("*.js"))
-    values = {name: file_fingerprint(REPO_ROOT / name) for name in _source_names(sources)}
+    values = {name: file_fingerprint(resolve_path(name)) for name in _source_names(sources)}
     cases = case_source_files([{**pack, "case_dirs": pack.get("case_dirs", [])}])
     return {"key": _snapshot_key(pack), "sources": values, "revision": _revision(), "caseSources": _source_names(cases)}
 

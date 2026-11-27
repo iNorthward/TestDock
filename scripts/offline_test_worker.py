@@ -11,6 +11,9 @@ install()
 context = read_context()
 plan = json.loads(Path(sys.argv[1]).read_text())
 sys.path[:0] = [str(Path(context["root"]) / "tests"), context["root"]]
+import platform_paths  # noqa: E402 - importable once the offline runtime installed the code root
+
+platform_paths.install_packs(context["root"])
 suite = unittest.defaultTestLoader.loadTestsFromNames(plan["python"])
 result = unittest.TextTestRunner(verbosity=1).run(suite)
 summary = {

@@ -10,6 +10,9 @@ import re
 from collections import Counter, defaultdict
 from pathlib import Path
 
+import _platform_paths
+import platform_paths
+
 ISOLATED_ROLE_RE = re.compile(r"(?:^|_)(?:isolated|isolation)(?:_|$)|isolated", re.I)
 
 
@@ -643,7 +646,7 @@ def audit_pack(pack_id: str | None = None, *, pool: dict | None = None) -> dict:
 def audit_root(repo_root: Path, pack_id: str, *, pool: dict | None = None) -> tuple[dict, dict, dict, dict]:
     """Filesystem-backed entry point used by tests and the CLI wrapper."""
     repo_root = Path(repo_root)
-    pack_root = repo_root / "packs" / pack_id
+    pack_root = platform_paths.pack_directory(pack_id, repo_root)
     pack = json.loads((pack_root / "pack.json").read_text(encoding="utf-8"))
     pool_path = pack_root / str(pack.get("identity_pool_file") or "data/identity_pool.json")
     if pool is None:

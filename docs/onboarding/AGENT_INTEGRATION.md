@@ -47,6 +47,8 @@ packs/sample_app/
  artifacts/sample_app/# 执行证据，忽略
 ```
 
+Pack 也可以放在业务仓库：`create_project_pack.py --packs-root <业务仓库>/packs` 把上面这棵目录生成到该处，`.env.sample_app` 仍在平台根目录并记录 `PLATFORM_PACKS_ROOT`，`data/` 与 `artifacts/` 仍在平台侧。运行 verify、doctor、targeted_regression 前在 shell 中导出同一个 `PLATFORM_PACKS_ROOT`（doctor 也能从项目环境文件读取）；Pack 自带的 `launch.sh` 需要 `PLATFORM_HOME` 指向平台目录。manifest 中的 `packs/sample_app/...` 写法不变。目录约束与归属规则见平台与项目隔离规范。
+
 全部业务模块以 `packs.sample_app.*` 完整路径导入；不要把业务 helper 放 common。无初始化需求的父命名空间保持空或 docstring。新 Core 文件才登记 platform-core-files；Pack 文件不登记为 Core。
 
 ## 5. Manifest 合同

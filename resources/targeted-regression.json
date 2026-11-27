@@ -72,7 +72,8 @@
         "test_resource_pool_capabilities",
         "test_platform_protocol",
         "test_execution_shutdown",
-        "test_platform_paths"
+        "test_platform_paths",
+        "test_external_packs_root"
       ],
       "javascript": []
     },

@@ -16,6 +16,7 @@ if __name__ == "__main__":
     # A preflight from the current checkout must not populate its bytecode cache.
     sys.dont_write_bytecode = True
 import _platform_paths  # noqa: E402 - after the bytecode switch above
+import platform_paths  # noqa: E402
 
 from platform_protocol import compatibility  # noqa: E402
 from platform_release import (  # noqa: E402
@@ -178,7 +179,11 @@ def build_report(current, target, pack_id, *, baseline=None):
     current, target = Path(current).resolve(), Path(target).resolve()
     if not isinstance(pack_id, str) or pack_id in {".", ".."} or not re.fullmatch(r"[A-Za-z0-9_.-]+", pack_id):
         raise ValueError("请选择合法的 Pack ID")
-    pack_path = declared_file(current, "/".join(("packs", pack_id, "pack.json")))
+    if platform_paths.packs_relocated(current):
+        candidate = platform_paths.pack_directory(pack_id, current) / "pack.json"
+        pack_path = candidate if candidate.is_file() and candidate.resolve() == candidate else None
+    else:
+        pack_path = declared_file(current, "/".join(("packs", pack_id, "pack.json")))
     if pack_path is None:
         raise ValueError("当前副本缺少所选 Pack manifest")
     manifest = read_json(pack_path)

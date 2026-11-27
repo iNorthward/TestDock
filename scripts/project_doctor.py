@@ -3,12 +3,15 @@
 
 from __future__ import annotations
 import argparse
+import contextlib
 import json
+import os
 import re
 import socket
 import shlex
 from pathlib import Path
 import _platform_paths
+import platform_paths
 from platform_protocol import compatibility
 from platform_capabilities import adoption_report
 from timezone_config import parse_env_value
@@ -30,16 +33,43 @@ def environment(path):
     return result
 
 
+@contextlib.contextmanager
+def _packs_location(root, pack_id, env_file):
+    """Apply PLATFORM_PACKS_ROOT from the project's environment file when the shell has not set it."""
+    key = platform_paths.PACKS_ROOT_KEY
+    candidate = Path(env_file) if env_file else root / (".env." + pack_id)
+    if not candidate.is_absolute():
+        candidate = root / candidate
+    value = "" if os.environ.get(key, "").strip() or not candidate.is_file() else environment(candidate).get(key, "")
+    if not value.strip():
+        yield
+        return
+    os.environ[key] = value
+    try:
+        yield
+    finally:
+        os.environ.pop(key, None)
+
+
 def diagnose(pack_id, *, root=ROOT, env_file=None, mock_case=None, probe_port=False):
     root = Path(root).resolve()
     if not re.fullmatch("[a-z][a-z0-9_]*", pack_id):
         raise ValueError("invalid pack id")
+    with _packs_location(root, pack_id, env_file):
+        return _diagnose(pack_id, root=root, env_file=env_file, mock_case=mock_case, probe_port=probe_port)
+
+
+def _diagnose(pack_id, *, root, env_file, mock_case, probe_port):
     checks = []
 
     def add(name, status, detail, action=""):
         checks.append({"name": name, "status": status, "detail": detail, "nextAction": action})
 
-    folder = root / "packs" / pack_id
+    try:
+        folder = platform_paths.pack_directory(pack_id, root)
+    except ValueError as exc:
+        add("manifest", "failed", str(exc), "Point PLATFORM_PACKS_ROOT at a directory named packs")
+        return {"pack": pack_id, "ok": False, "status": "failed", "checks": checks, "realBusinessVerified": False}
     manifest_path = folder / "pack.json"
     if not manifest_path.is_file() or folder.resolve() != folder or not manifest_path.resolve().is_relative_to(folder):
         add(

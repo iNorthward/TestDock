@@ -11,6 +11,9 @@ import shutil
 import tempfile
 from pathlib import Path
 
+import _platform_paths
+import platform_paths
+
 ROOT = Path(__file__).resolve().parents[1]
 STARTUP_ENV_KEYS = {
     "PLATFORM_PACKS",
@@ -78,11 +81,16 @@ def capability_declarations(pack_id, contract):
     }
 
 
-def pack_readme(pack_id, port, contract):
+def pack_readme(pack_id, port, contract, relocated=False):
     smoke = "HTTP-MOCK-R01" if contract else pack_id.upper() + "-R01"
-    text = (
-        f"# {pack_id} 接入说明\n\n"
-        "所有命令从测试平台根目录运行。当前目录仅归所属业务项目所有；不修改 Core。\n\n"
+    text = f"# {pack_id} 接入说明\n\n所有命令从测试平台根目录运行。当前目录仅归所属业务项目所有；不修改 Core。\n\n"
+    if relocated:
+        text += (
+            "本 Pack 位于测试平台仓库之外。运行下列命令前先在 shell 中执行 "
+            "`export PLATFORM_PACKS_ROOT=<本 Pack 所在的 packs 目录>`；"
+            f"平台根目录的 `.env.{pack_id}` 已写入同一位置，供启动入口使用。\n\n"
+        )
+    text += (
         "## 离线验收\n\n```sh\n"
         f"python3 scripts/verify_project_pack.py --pack {pack_id} --mock-smoke --case-id {smoke}\n"
         f"PLATFORM_PACKS={pack_id} PLATFORM_ENV_FILE=/dev/null python3 scripts/targeted_regression.py --group {pack_id}.adapter\n"
@@ -109,10 +117,15 @@ def pack_readme(pack_id, port, contract):
     text += (
         "## 独立启动与停止\n\n"
         "HTTP 项目先填写上面的配置；离线项目可直接启动。\n\n```sh\n"
-        f"./packs/{pack_id}/launch.sh start\n"
-        f"./packs/{pack_id}/launch.sh status\n"
-        f"./packs/{pack_id}/launch.sh stop\n"
-        f"```\n\n访问 http://localhost:{port}；历史和数据在 data/{pack_id}，证据在 artifacts/{pack_id}。"
+        + "".join(
+            (
+                f"PLATFORM_HOME=<测试平台目录> <本 Pack 目录>/launch.sh {verb}\n"
+                if relocated
+                else f"./packs/{pack_id}/launch.sh {verb}\n"
+            )
+            for verb in ("start", "status", "stop")
+        )
+        + f"```\n\n访问 http://localhost:{port}；历史和数据在 data/{pack_id}，证据在 artifacts/{pack_id}。"
         "端口冲突时只调整自己的环境文件，不停止其他项目。\n\n"
         "项目入口默认读取所属环境。可用 PLATFORM_ENV_FILE 指定本 Pack 的另一份配置。"
         f"也可在平台根目录运行 `PLATFORM_ENV_FILE=.env.{pack_id} ./start.sh start`。\n\n"
@@ -222,7 +235,7 @@ def http_contract(path):
     return contract
 
 
-def create(pack_id, name, port, *, root=ROOT, contract_file=None):
+def create(pack_id, name, port, *, root=ROOT, contract_file=None, packs_root=None):
     contract = http_contract(contract_file) if contract_file else None
     root = Path(root).resolve()
     if not re.fullmatch(r"[a-z][a-z0-9_]*", pack_id) or pack_id == "demo_pack" or keyword.iskeyword(pack_id):
@@ -231,9 +244,12 @@ def create(pack_id, name, port, *, root=ROOT, contract_file=None):
         raise ValueError("name 不能为空")
     if type(port) is not int or not 1 <= port <= 65535:
         raise ValueError("port 必须为 1–65535 的整数")
-    target = root / "packs" / pack_id
+    # An explicit packs_root wins; otherwise PLATFORM_PACKS_ROOT from the shell, else <root>/packs.
+    location = {platform_paths.PACKS_ROOT_KEY: str(packs_root)} if packs_root else None
+    relocated = platform_paths.packs_relocated(root, location)
+    target = platform_paths.pack_directory(pack_id, root, location)
     env = root / (".env." + pack_id)
-    if target.exists() or env.exists():
+    if target.exists() or env.exists() or (root / "packs" / pack_id).exists():
         raise ValueError("Pack 或环境文件已存在；拒绝覆盖")
     target.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix=".new-pack-", dir=target.parent) as tmp:
@@ -245,8 +261,12 @@ def create(pack_id, name, port, *, root=ROOT, contract_file=None):
         launcher.write_text(
             "#!/usr/bin/env bash\n"
             "set -euo pipefail\n"
-            'ROOT="$(cd "$(dirname "$0")/../.." && pwd)"\n'
-            'if [[ -z "${PLATFORM_ENV_FILE+x}" ]]; then\n'
+            + (
+                'ROOT="${PLATFORM_HOME:?请先将 PLATFORM_HOME 设为测试平台所在目录}"\n'
+                if relocated
+                else 'ROOT="$(cd "$(dirname "$0")/../.." && pwd)"\n'
+            )
+            + 'if [[ -z "${PLATFORM_ENV_FILE+x}" ]]; then\n'
             f'  export PLATFORM_ENV_FILE=".env.{pack_id}"\n'
             "fi\n"
             f'PLATFORM_EXPECTED_PACK={pack_id} exec "$ROOT/start.sh" "$@"\n',
@@ -328,7 +348,7 @@ def create(pack_id, name, port, *, root=ROOT, contract_file=None):
             },
         }
         (stage / "regression.json").write_text(json.dumps(regression, ensure_ascii=False, indent=2) + "\n")
-        (stage / "README.md").write_text(pack_readme(pack_id, port, contract))
+        (stage / "README.md").write_text(pack_readme(pack_id, port, contract, relocated))
         if contract:
             template = root / "examples/http_pack_template"
             for filename in ("__init__.py", "integration.py"):
@@ -366,6 +386,7 @@ def create(pack_id, name, port, *, root=ROOT, contract_file=None):
                 + "\nPLATFORM_ARTIFACT_ROOT=artifacts/"
                 + pack_id
                 + "\nTZ=Asia/Shanghai\n"
+                + (platform_paths.PACKS_ROOT_KEY + "=" + str(target.parent) + "\n" if relocated else "")
             )
         if contract:
             with env.open("a") as f:
@@ -386,10 +407,15 @@ if __name__ == "__main__":
     p.add_argument("--name", required=True)
     p.add_argument("--port", type=int, required=True)
     p.add_argument("--http-contract")
+    p.add_argument("--packs-root", help="业务仓库中名为 packs 的目录；缺省为平台仓库内的 packs/")
     a = p.parse_args()
     try:
-        target = create(a.id, a.name, a.port, contract_file=a.http_contract)
-        print("Created:", target.relative_to(ROOT))
+        target = create(a.id, a.name, a.port, contract_file=a.http_contract, packs_root=a.packs_root)
+        if target.is_relative_to(ROOT):
+            print("Created:", target.relative_to(ROOT))
+        else:
+            print("Created:", target)
+            print("Before the next commands: export " + platform_paths.PACKS_ROOT_KEY + "=" + str(target.parent))
         print(
             "Verify: python3 scripts/verify_project_pack.py --pack "
             + a.id

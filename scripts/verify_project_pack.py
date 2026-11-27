@@ -61,7 +61,10 @@ def verify(pack_id, *, smoke=None, root=ROOT):
     if not pack_id or any(c not in "abcdefghijklmnopqrstuvwxyz0123456789_" for c in pack_id):
         raise ValueError("Invalid pack id")
     with tempfile.TemporaryDirectory(prefix="pack-acceptance-") as tmp:
-        env = {k: os.environ[k] for k in ("PATH", "SYSTEMROOT", "TMPDIR", "LANG") if k in os.environ}
+        # The packs location is part of selecting the Pack, so it is the one project key passed through.
+        env = {
+            k: os.environ[k] for k in ("PATH", "SYSTEMROOT", "TMPDIR", "LANG", "PLATFORM_PACKS_ROOT") if k in os.environ
+        }
         env.update(
             {
                 "PLATFORM_ENV_FILE": "/dev/null",

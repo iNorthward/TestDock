@@ -13,6 +13,8 @@ PLATFORM_ENV_FILE=.env.my_app ./start.sh start
 
 打开 http://localhost:8802，运行 MY_APP-R01（新生成离线 Pack 的 ID 为 `<PACK_ID大写>-R01`）。目录、进程、数据、测试已独立，接下来替换本 Pack Adapter 与案例。
 
+想把 Pack 放在业务仓库里而不是平台仓库里，给生成命令加 `--packs-root /path/to/business-repo/packs`，之后在同一个 shell 里 `export PLATFORM_PACKS_ROOT=/path/to/business-repo/packs` 再运行上面的验证和回归命令；启动用 `PLATFORM_ENV_FILE=.env.my_app ./start.sh start`，环境文件里已写入该位置。
+
 ## 路线 B：已经有只读 HTTP 契约
 
 用项目证据编辑 examples/http_pack_template/contract.example.json 的副本：path、状态、响应类型、header 环境键以及合成 mock。不可填入真实密码或 token。

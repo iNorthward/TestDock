@@ -9,6 +9,7 @@ import re
 import time
 from pathlib import Path
 import _platform_paths
+import platform_paths
 from platform_capabilities import CAPABILITIES, adoption_report, build_binding, prepare_evidence
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -27,8 +28,8 @@ def state_path(pack_id, root=ROOT):
     root = Path(root).resolve()
     if not re.fullmatch("[a-z][a-z0-9_]*", pack_id):
         raise ValueError("invalid pack id")
-    manifest = root / "packs" / pack_id / "pack.json"
-    owner = root / "packs" / pack_id
+    owner = platform_paths.pack_directory(pack_id, root)
+    manifest = owner / "pack.json"
     if not manifest.is_file() or owner.resolve() != owner or not manifest.resolve().is_relative_to(owner):
         raise ValueError("owned Pack manifest required")
     destination = root / "data" / pack_id / "onboarding-tasks.json"
@@ -175,7 +176,7 @@ def record(pack_id, task, evidence, *, root=ROOT):
 def _manifest(pack_id, root):
     # state_path already enforces selected-Pack ownership; do not import bootstrap.
     state_path(pack_id, root)
-    path = Path(root).resolve() / "packs" / pack_id / "pack.json"
+    path = platform_paths.pack_directory(pack_id, Path(root).resolve()) / "pack.json"
     return json.loads(path.read_bytes())
 
 

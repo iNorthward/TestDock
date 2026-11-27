@@ -185,7 +185,7 @@ def build_report(*, with_demo=False):
             if path.stem != "__init__" and path.resolve() not in core_paths
         )
         for relative in pack.get("case_dirs", []):
-            folder = (ROOT / relative).resolve()
+            folder = pack_registry.resolve_path(relative).resolve()
             business_modules.update(
                 path.stem
                 for path in folder.glob("*.py")
