@@ -53,7 +53,7 @@ Pack 也可以放在业务仓库：`create_project_pack.py --packs-root <业务�
 
 ## 5. Manifest 合同
 
-最小已运行骨架由生成器给出。以下字段按需扩展，不要复制其他项目的默认值：
+最小已运行骨架由生成器给出。以下字段按需扩展，不要复制其他项目的默认值。全部字段的类型与约束见[Pack 清单字段参考](../guides/Pack清单字段参考.md)，它由 `resources/pack.schema.json` 生成；生成的 manifest 带有 `$schema` 指针，编辑器可据此补全，`project_doctor.py` 的 manifest-fields 检查会指出拼错的字段名：
 
 | 字段 | 用途与约束 |
 | --- | --- |

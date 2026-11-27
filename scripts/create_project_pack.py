@@ -295,6 +295,8 @@ def create(pack_id, name, port, *, root=ROOT, contract_file=None, packs_root=Non
         )
         (stage / "cases/readonly_cases.py").write_text(text)
         manifest = {
+            # Editors resolve this relative to the manifest; a Pack outside the checkout has no stable path to it.
+            **({} if relocated else {"$schema": "../../resources/pack.schema.json"}),
             "platform_api": {"min": "1.1", "max_exclusive": "2.0", "features": ["request_id", "capability_adoption"]},
             "id": pack_id,
             "display_name": name,

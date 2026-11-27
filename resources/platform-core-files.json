@@ -95,5 +95,7 @@
   "scripts/pack_tool.py",
   "test-platform/_platform_paths.py",
   "test-platform/common/_platform_paths.py",
-  "scripts/_platform_paths.py"
+  "scripts/_platform_paths.py",
+  "test-platform/manifest_schema.py",
+  "scripts/gen_pack_manifest_reference.py"
 ]

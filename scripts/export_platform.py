@@ -57,6 +57,7 @@ SUPPORT_FILES = (
 )
 # Shipped with the maintained source, but not required of an older original release.
 STYLE_GATE_FILES = ("scripts/check_style.sh", "pyproject.toml", "requirements-dev.txt")
+MANIFEST_SCHEMA = "resources/pack.schema.json"
 
 
 def _copy(source, destination, relative):
@@ -98,6 +99,7 @@ def _source_inputs(source):
                 *read_json(source / CORE_INVENTORY),
                 *SUPPORT_FILES,
                 *STYLE_GATE_FILES,
+                MANIFEST_SCHEMA,
                 *tests,
                 "test-platform/ui-scenes.html",
                 "test-platform/ui-scenes-demo.html",

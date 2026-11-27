@@ -1,4 +1,5 @@
 {
+  "$schema": "../../resources/pack.schema.json",
   "id": "demo_pack",
   "display_name": "demo",
   "default": true,

@@ -1,0 +1,109 @@
+# Pack 清单字段参考
+
+> 本页由 `python3 scripts/gen_pack_manifest_reference.py` 从 `resources/pack.schema.json` 生成，请勿手改。
+
+`pack.json` 的全部顶层字段。装载时以 `pack_registry` 的校验为准；schema 描述同一份约定，用于编辑器补全、`project_doctor.py` 的字段检查和本页。未列出的顶层字段会被平台忽略，体检会把它们列为可能的拼写错误。路径类字段写逻辑路径，`packs/<id>/...` 始终指向当前生效的 packs 目录。
+
+在 manifest 顶部加入 `"$schema": "../../resources/pack.schema.json"`（位于平台仓库内的 Pack），多数编辑器即可提供补全与即时校验。
+
+## 顶层字段
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `id` | 字符串 | Pack 标识，必须与所在目录名一致。缺省取目录名。 |
+| `display_name` | 字符串 | 界面展示名。缺省为 id。 |
+| `default` | 布尔 | 未设置 PLATFORM_PACKS 时是否作为默认项目；同一 packs 目录下最多一个。 |
+| `platform_api` | 对象 | 本 Pack 要求的平台协议范围与能力；不兼容时在 bootstrap 之前拒绝装载。未声明的旧 Pack 按现有协议兼容。 |
+| `bootstrap` | 字符串 | 启动注册入口 module:function；只注册 Adapter，不联网、不查库。 |
+| `case_dirs` | 字符串数组 | 案例目录（逻辑路径，如 packs/&lt;id&gt;/cases），其中的 *_cases.py 会被发现。 |
+| `module_order_hint` | 字符串数组 | 案例模块的展示顺序提示；不改变归属。 |
+| `navigation` | 对象数组 | 导航树；节点 id 在 Pack 内唯一，案例 suite.parent 须对应其中的节点。 |
+| `config_defaults` | 对象 | 非秘密的项目默认配置，键为环境变量名、值为字符串；不得声明 PLATFORM_PACKS 或 PLATFORM_ENV_FILE。 |
+| `config_aliases` | 对象 | PLATFORM_* 键到本项目兼容键名的显式映射；新接入不需要。 |
+| `required_environment` | 字符串数组 | 本项目必需的环境键名（只写名称，值留在私有环境文件）。 |
+| `optional_environment_checks` | 对象数组 | 可选配置检查，只展示键名。 |
+| `execution_contract_sources` | 对象 | 契约名称到项目路径配置键的映射，用于执行版本指纹。 |
+| `execution_policy` | 对象 | 只读案例的进程隔离策略；不是写操作回滚策略。 |
+| `catalog_policy` | 对象 | 可选的目录规范；缺省不强制业务命名。 |
+| `case_doc_exceptions` | 对象 | 案例编号到保留差异原因的映射；不是跳过错误的通用通道。 |
+| `regression_manifest` | 字符串 | 本 Pack 的定向回归清单（逻辑路径），须位于 Pack 目录内。 |
+| `panel_html` | 字符串 | 可选的项目自有面板页面（逻辑路径）；缺省使用共享工作台。 |
+| `panel_services` | 对象 | 面板扩展可用的服务：名称到模块的映射。 |
+| `optional_panel_services` | 字符串数组 | 允许缺失的 panel_services 名称；模块内部异常不会被隐藏。 |
+| `shared_core_services` | 字符串数组 | 引用平台通用服务的 panel_services 名称；其模块须为 run_history、identity_pool、platform_config 或 timezone_config。 |
+| `panel_extension` | 字符串 或 字符串数组 | 面板扩展工厂 module:factory，可为数组。 |
+| `catalog_extension` | 字符串 或 字符串数组 | 目录扩展工厂 module:factory，可为数组。 |
+| `cli_tools` | 对象 | 通用命令别名到本 Pack 实现模块的映射；缺少时对应工具报告 incomplete。 |
+| `diagnostic_capabilities` | 枚举数组 | 启用的可选诊断入口。 |
+| `adapter_files` | 字符串数组 | 位于 Pack 目录之外、归本项目所有的源码文件（逻辑路径）；不能声明 Core 文件。 |
+| `compatibility_files` | 字符串数组 | 旧裸名导入的兼容入口文件；不得是 Core 文件或凭据。 |
+| `distribution_excludes` | 字符串数组 | 打包发行时排除的文件模式（相对 Pack 目录）。 |
+| `resource_pool` | 对象 | 可选资源池；缺省关闭，关闭时不得声明分类。 |
+| `identity_pool_file` | 字符串 | 资源池数据文件，相对 Pack 目录且不得逃出。缺省 data/identity_pool.json。 |
+| `identity_requirements` | 对象 | 各分类所需的角色与场景声明；结构由资源池分类决定。 |
+| `identity_registration_policy` | 对象 | 登记限制。 |
+| `identity_alias_policy` | 对象 | 别名来源策略；为空对象表示不使用。 |
+| `identity_password_policy` | 对象 | 密码策略。 |
+| `module_metadata` | 对象 | 案例模块名到展示元数据（如 label）的映射。 |
+| `e_series_role_map` | 对象数组 | 异常候选生成用的路径前缀到端角色映射；未声明时跨端候选保持未确认。 |
+| `e_series_public_path_segments` | 字符串数组 | 视为公开接口的路径片段。 |
+| `capability_adoption` | 对象 | 平台能力的采用方式声明；声明不等于运行验证。 |
+
+## `platform_api` 的字段
+
+| 字段 | 说明 |
+| --- | --- |
+| `min` | 最低平台 API 版本，major.minor。 |
+| `max_exclusive` | 不兼容的首个平台 API 版本，major.minor，须大于 min。 |
+| `features` | 必须由平台提供的能力名称，不得重复。 |
+
+## `execution_policy` 的字段
+
+| 字段 | 说明 |
+| --- | --- |
+| `isolated_case_ids` | 已确认无业务写副作用、允许在独立进程执行并可被强制终止的 SAFE 案例 ID。 |
+| `case_timeout_seconds` | 隔离进程的执行时限（秒），缺省 30。 |
+
+## `catalog_policy` 的字段
+
+| 字段 | 说明 |
+| --- | --- |
+| `group_tokens` | 案例 group 标签必须包含的标记之一。 |
+| `require_readonly_baseline` | 是否建议每个接口先有 R 只读基线。 |
+
+## `resource_pool` 的字段
+
+| 字段 | 说明 |
+| --- | --- |
+| `enabled` | 是否启用资源入口。 |
+| `title` | 入口标题。 |
+| `description` | 入口说明。 |
+| `categories` | 资源分类。 |
+| `relationship_fields` | 表示资源间关系的字段名。 |
+
+## `identity_registration_policy` 的字段
+
+| 字段 | 说明 |
+| --- | --- |
+| `existing_only` | 只能登记既有身份的分类。 |
+
+## `identity_alias_policy` 的字段
+
+| 字段 | 说明 |
+| --- | --- |
+| `category` |  |
+| `role` |  |
+| `source_kind` |  |
+
+## `identity_password_policy` 的字段
+
+| 字段 | 说明 |
+| --- | --- |
+| `default_categories` | 使用默认密码引用的分类。 |
+
+## `capability_adoption` 的字段
+
+| 字段 | 说明 |
+| --- | --- |
+| `version` | 声明格式版本。 |
+| `items` | 能力标识到采用声明的映射。 |

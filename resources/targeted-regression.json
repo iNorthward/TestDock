@@ -73,7 +73,8 @@
         "test_platform_protocol",
         "test_execution_shutdown",
         "test_platform_paths",
-        "test_external_packs_root"
+        "test_external_packs_root",
+        "test_manifest_schema"
       ],
       "javascript": []
     },
@@ -325,14 +326,19 @@
         "platform_capabilities.py",
         "scripts/project_doctor.py",
         "scripts/project_tasks.py",
-        "examples/adapter_recipes/*"
+        "examples/adapter_recipes/*",
+        "test-platform/manifest_schema.py",
+        "scripts/gen_pack_manifest_reference.py",
+        "resources/pack.schema.json",
+        "docs/guides/Pack清单字段参考.md"
       ],
       "python": [
         "test_agent_onboarding",
         "test_project_handoff",
         "test_adapter_recipes",
         "test_capability_adoption",
-        "test_http_contract_inspect"
+        "test_http_contract_inspect",
+        "test_manifest_schema"
       ],
       "javascript": []
     },

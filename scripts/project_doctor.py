@@ -12,6 +12,7 @@ import shlex
 from pathlib import Path
 import _platform_paths
 import platform_paths
+from manifest_schema import unknown_fields, validate
 from platform_protocol import compatibility
 from platform_capabilities import adoption_report
 from timezone_config import parse_env_value
@@ -80,6 +81,14 @@ def _diagnose(pack_id, *, root, env_file, mock_case, probe_port):
         )
         return {"pack": pack_id, "ok": False, "status": "failed", "checks": checks, "realBusinessVerified": False}
     manifest = json.loads(manifest_path.read_text())
+    # Advisory only: the registry decides at load time, in the catalog-adapter check below.
+    notes = validate(manifest) + ["未知字段 " + name for name in unknown_fields(manifest)]
+    add(
+        "manifest-fields",
+        "warning" if notes else "passed",
+        "; ".join(notes[:8]) if notes else "Fields match resources/pack.schema.json",
+        "Compare with docs/guides/Pack清单字段参考.md; an unknown field is usually a misspelled name" if notes else "",
+    )
     try:
         protocol = compatibility(manifest)
         add(

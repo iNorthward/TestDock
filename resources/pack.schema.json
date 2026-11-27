@@ -1,0 +1,635 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "pack.schema.json",
+  "title": "TestDock Pack manifest (pack.json)",
+  "description": "项目 Pack 的声明文件。平台装载时由 pack_registry 校验；本 schema 描述同一份字段约定，供编辑器、体检与文档使用。未列出的顶层字段会被平台忽略。",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "description": "本文件所遵循的 schema 位置，供编辑器补全与校验；平台装载时忽略。",
+      "type": "string"
+    },
+    "id": {
+      "description": "Pack 标识，必须与所在目录名一致。缺省取目录名。",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_.-]+$"
+    },
+    "display_name": {
+      "description": "界面展示名。缺省为 id。",
+      "type": "string",
+      "pattern": "\\S"
+    },
+    "default": {
+      "description": "未设置 PLATFORM_PACKS 时是否作为默认项目；同一 packs 目录下最多一个。",
+      "type": "boolean"
+    },
+    "platform_api": {
+      "description": "本 Pack 要求的平台协议范围与能力；不兼容时在 bootstrap 之前拒绝装载。未声明的旧 Pack 按现有协议兼容。",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "min",
+        "max_exclusive"
+      ],
+      "properties": {
+        "min": {
+          "description": "最低平台 API 版本，major.minor。",
+          "type": "string",
+          "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$"
+        },
+        "max_exclusive": {
+          "description": "不兼容的首个平台 API 版本，major.minor，须大于 min。",
+          "type": "string",
+          "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$"
+        },
+        "features": {
+          "description": "必须由平台提供的能力名称，不得重复。",
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "uniqueItems": true
+        }
+      }
+    },
+    "bootstrap": {
+      "description": "启动注册入口 module:function；只注册 Adapter，不联网、不查库。",
+      "type": "string",
+      "pattern": "^$|[A-Za-z_]\\w*(?:\\.[A-Za-z_]\\w*)*:[A-Za-z_]\\w*$"
+    },
+    "case_dirs": {
+      "description": "案例目录（逻辑路径，如 packs/<id>/cases），其中的 *_cases.py 会被发现。",
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "\\S"
+      }
+    },
+    "module_order_hint": {
+      "description": "案例模块的展示顺序提示；不改变归属。",
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "\\S"
+      }
+    },
+    "navigation": {
+      "description": "导航树；节点 id 在 Pack 内唯一，案例 suite.parent 须对应其中的节点。",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/navigationNode"
+      }
+    },
+    "config_defaults": {
+      "description": "非秘密的项目默认配置，键为环境变量名、值为字符串；不得声明 PLATFORM_PACKS 或 PLATFORM_ENV_FILE。",
+      "type": "object",
+      "propertyNames": {
+        "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+        "not": {
+          "enum": [
+            "PLATFORM_PACKS",
+            "PLATFORM_ENV_FILE"
+          ]
+        }
+      },
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "config_aliases": {
+      "description": "PLATFORM_* 键到本项目兼容键名的显式映射；新接入不需要。",
+      "type": "object",
+      "propertyNames": {
+        "pattern": "^[A-Z][A-Z0-9_]*$",
+        "not": {
+          "enum": [
+            "PLATFORM_PACKS",
+            "PLATFORM_ENV_FILE"
+          ]
+        }
+      },
+      "additionalProperties": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "pattern": "^[A-Z][A-Z0-9_]*$",
+          "not": {
+            "enum": [
+              "PLATFORM_PACKS",
+              "PLATFORM_ENV_FILE"
+            ]
+          }
+        }
+      }
+    },
+    "required_environment": {
+      "description": "本项目必需的环境键名（只写名称，值留在私有环境文件）。",
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[A-Z][A-Z0-9_]*$"
+      }
+    },
+    "optional_environment_checks": {
+      "description": "可选配置检查，只展示键名。",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "name",
+          "variables"
+        ],
+        "properties": {
+          "name": {
+            "description": "检查项名称。",
+            "type": "string",
+            "pattern": "\\S"
+          },
+          "variables": {
+            "description": "涉及的环境键名。",
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+            }
+          },
+          "any_is_enough": {
+            "description": "任一键存在即视为满足。",
+            "type": "boolean"
+          }
+        }
+      }
+    },
+    "execution_contract_sources": {
+      "description": "契约名称到项目路径配置键的映射，用于执行版本指纹。",
+      "type": "object",
+      "propertyNames": {
+        "pattern": "\\S"
+      },
+      "additionalProperties": {
+        "type": "string",
+        "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+      }
+    },
+    "execution_policy": {
+      "description": "只读案例的进程隔离策略；不是写操作回滚策略。",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "isolated_case_ids": {
+          "description": "已确认无业务写副作用、允许在独立进程执行并可被强制终止的 SAFE 案例 ID。",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "uniqueItems": true
+        },
+        "case_timeout_seconds": {
+          "description": "隔离进程的执行时限（秒），缺省 30。",
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 3600
+        }
+      }
+    },
+    "catalog_policy": {
+      "description": "可选的目录规范；缺省不强制业务命名。",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "group_tokens": {
+          "description": "案例 group 标签必须包含的标记之一。",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "\\S"
+          }
+        },
+        "require_readonly_baseline": {
+          "description": "是否建议每个接口先有 R 只读基线。",
+          "type": "boolean"
+        }
+      }
+    },
+    "case_doc_exceptions": {
+      "description": "案例编号到保留差异原因的映射；不是跳过错误的通用通道。",
+      "type": "object",
+      "propertyNames": {
+        "pattern": "\\S"
+      },
+      "additionalProperties": {
+        "type": "string",
+        "pattern": "\\S"
+      }
+    },
+    "regression_manifest": {
+      "description": "本 Pack 的定向回归清单（逻辑路径），须位于 Pack 目录内。",
+      "type": "string",
+      "pattern": "\\S"
+    },
+    "panel_html": {
+      "description": "可选的项目自有面板页面（逻辑路径）；缺省使用共享工作台。",
+      "type": "string"
+    },
+    "panel_services": {
+      "description": "面板扩展可用的服务：名称到模块的映射。",
+      "type": "object",
+      "propertyNames": {
+        "pattern": "^[A-Za-z_]\\w*$"
+      },
+      "additionalProperties": {
+        "type": "string",
+        "pattern": "^[A-Za-z_]\\w*(?:\\.[A-Za-z_]\\w*)*$"
+      }
+    },
+    "optional_panel_services": {
+      "description": "允许缺失的 panel_services 名称；模块内部异常不会被隐藏。",
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "\\S"
+      }
+    },
+    "shared_core_services": {
+      "description": "引用平台通用服务的 panel_services 名称；其模块须为 run_history、identity_pool、platform_config 或 timezone_config。",
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "\\S"
+      }
+    },
+    "panel_extension": {
+      "description": "面板扩展工厂 module:factory，可为数组。",
+      "oneOf": [
+        {
+          "type": "string",
+          "pattern": "^[A-Za-z_]\\w*(?:\\.[A-Za-z_]\\w*)*:[A-Za-z_]\\w*$"
+        },
+        {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z_]\\w*(?:\\.[A-Za-z_]\\w*)*:[A-Za-z_]\\w*$"
+          }
+        }
+      ]
+    },
+    "catalog_extension": {
+      "description": "目录扩展工厂 module:factory，可为数组。",
+      "oneOf": [
+        {
+          "type": "string",
+          "pattern": "^[A-Za-z_]\\w*(?:\\.[A-Za-z_]\\w*)*:[A-Za-z_]\\w*$"
+        },
+        {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z_]\\w*(?:\\.[A-Za-z_]\\w*)*:[A-Za-z_]\\w*$"
+          }
+        }
+      ]
+    },
+    "cli_tools": {
+      "description": "通用命令别名到本 Pack 实现模块的映射；缺少时对应工具报告 incomplete。",
+      "type": "object",
+      "propertyNames": {
+        "pattern": "^[A-Za-z_]\\w*$"
+      },
+      "additionalProperties": {
+        "type": "string",
+        "pattern": "^[A-Za-z_]\\w*(?:\\.[A-Za-z_]\\w*)*$"
+      }
+    },
+    "diagnostic_capabilities": {
+      "description": "启用的可选诊断入口。",
+      "type": "array",
+      "items": {
+        "enum": [
+          "contract",
+          "database",
+          "error_log"
+        ]
+      },
+      "uniqueItems": true
+    },
+    "adapter_files": {
+      "description": "位于 Pack 目录之外、归本项目所有的源码文件（逻辑路径）；不能声明 Core 文件。",
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "\\S"
+      }
+    },
+    "compatibility_files": {
+      "description": "旧裸名导入的兼容入口文件；不得是 Core 文件或凭据。",
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "\\S"
+      }
+    },
+    "distribution_excludes": {
+      "description": "打包发行时排除的文件模式（相对 Pack 目录）。",
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "\\S"
+      }
+    },
+    "resource_pool": {
+      "description": "可选资源池；缺省关闭，关闭时不得声明分类。",
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "description": "是否启用资源入口。",
+          "type": "boolean"
+        },
+        "title": {
+          "description": "入口标题。",
+          "type": "string"
+        },
+        "description": {
+          "description": "入口说明。",
+          "type": "string"
+        },
+        "categories": {
+          "description": "资源分类。",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "id"
+            ],
+            "properties": {
+              "id": {
+                "description": "分类标识，Pack 内唯一。",
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_]*$"
+              },
+              "label": {
+                "description": "展示名，缺省为 id。",
+                "type": "string",
+                "pattern": "\\S"
+              },
+              "storage": {
+                "description": "存储集合；scenarios 与 fixtures 各至多一个分类。",
+                "enum": [
+                  "identities",
+                  "scenarios",
+                  "fixtures"
+                ]
+              },
+              "display_fields": {
+                "description": "列表展示的字段。",
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "\\S"
+                }
+              }
+            }
+          }
+        },
+        "relationship_fields": {
+          "description": "表示资源间关系的字段名。",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "\\S"
+          }
+        }
+      }
+    },
+    "identity_pool_file": {
+      "description": "资源池数据文件，相对 Pack 目录且不得逃出。缺省 data/identity_pool.json。",
+      "type": "string",
+      "pattern": "\\S"
+    },
+    "identity_requirements": {
+      "description": "各分类所需的角色与场景声明；结构由资源池分类决定。",
+      "type": "object"
+    },
+    "identity_registration_policy": {
+      "description": "登记限制。",
+      "type": "object",
+      "properties": {
+        "existing_only": {
+          "description": "只能登记既有身份的分类。",
+          "type": "object",
+          "propertyNames": {
+            "pattern": "^[a-z][a-z0-9_]*$"
+          },
+          "additionalProperties": {
+            "type": "object",
+            "required": [
+              "role"
+            ],
+            "properties": {
+              "role": {
+                "type": "string",
+                "pattern": "\\S"
+              },
+              "unique": {
+                "type": "boolean"
+              },
+              "message": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    },
+    "identity_alias_policy": {
+      "description": "别名来源策略；为空对象表示不使用。",
+      "type": "object",
+      "properties": {
+        "category": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*$"
+        },
+        "role": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "source_kind": {
+          "type": "string",
+          "pattern": "\\S"
+        }
+      }
+    },
+    "identity_password_policy": {
+      "description": "密码策略。",
+      "type": "object",
+      "properties": {
+        "default_categories": {
+          "description": "使用默认密码引用的分类。",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]*$"
+          }
+        }
+      }
+    },
+    "module_metadata": {
+      "description": "案例模块名到展示元数据（如 label）的映射。",
+      "type": "object"
+    },
+    "e_series_role_map": {
+      "description": "异常候选生成用的路径前缀到端角色映射；未声明时跨端候选保持未确认。",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "prefix": {
+            "description": "接口路径前缀，以 / 开头。",
+            "type": "string"
+          },
+          "role": {
+            "description": "该前缀所属的端角色。",
+            "type": "string"
+          },
+          "cross_side_desc": {
+            "description": "跨端越权候选的说明。",
+            "type": "string"
+          },
+          "auth_confirmed": {
+            "description": "该端的认证行为是否已确认。",
+            "type": "boolean"
+          }
+        }
+      }
+    },
+    "e_series_public_path_segments": {
+      "description": "视为公开接口的路径片段。",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "capability_adoption": {
+      "description": "平台能力的采用方式声明；声明不等于运行验证。",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "version",
+        "items"
+      ],
+      "properties": {
+        "version": {
+          "description": "声明格式版本。",
+          "const": 1
+        },
+        "items": {
+          "description": "能力标识到采用声明的映射。",
+          "type": "object",
+          "propertyNames": {
+            "enum": [
+              "http",
+              "resource_pool",
+              "database_pool",
+              "background_tasks",
+              "request_deduplication",
+              "resource_mutex",
+              "ui_components",
+              "evidence_handoff",
+              "diagnostics"
+            ]
+          },
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "required"
+            ],
+            "properties": {
+              "mode": {
+                "description": "采用方式；pack、disabled、unconfigured、unavailable 须写明 reason。",
+                "enum": [
+                  "core",
+                  "disabled",
+                  "pack",
+                  "unavailable",
+                  "unconfigured"
+                ]
+              },
+              "required": {
+                "description": "本项目是否必须具备该能力的有效证据。",
+                "type": "boolean"
+              },
+              "sources": {
+                "description": "声明依据：manifest:<字段>、config:<环境键> 或 adapter:packs/<id>/<源码>。",
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "uniqueItems": true
+              },
+              "reason": {
+                "description": "公开的单行说明，最长 1000 字符。",
+                "type": "string",
+                "maxLength": 1000
+              },
+              "required_scope": {
+                "description": "证据须达到的验证范围。",
+                "enum": [
+                  "manual_review",
+                  "mock",
+                  "real_readonly",
+                  "synthetic"
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "navigationNode": {
+      "type": "object",
+      "required": [
+        "id",
+        "name"
+      ],
+      "properties": {
+        "id": {
+          "description": "节点标识。",
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "name": {
+          "description": "节点名称。",
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "suites": {
+          "description": "直接挂在该节点下的 suite id。",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "\\S"
+          }
+        },
+        "parents": {
+          "description": "归入该节点的 suite.parent 值。",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "\\S"
+          }
+        },
+        "children": {
+          "description": "子节点。",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/navigationNode"
+          }
+        }
+      }
+    }
+  }
+}
