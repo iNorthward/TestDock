@@ -41,6 +41,8 @@ import sys
 from collections import Counter
 from pathlib import Path
 
+import _platform_paths
+
 if __package__:
     from .openapi_contract import HTTP_METHODS
 else:
@@ -48,9 +50,6 @@ else:
 
 ROOT = Path(__file__).resolve().parents[1]
 TP = ROOT / "test-platform"
-for sub in ("common",):
-    sys.path.insert(0, str(TP / sub))
-sys.path.insert(0, str(TP))
 
 REQUIRED_FIELDS = ("id", "suite", "group", "desc", "mode", "expected")
 VALID_MODES = {"safe", "live"}
@@ -168,7 +167,7 @@ def _series_of(case_id: str) -> str:
 
 def check_structure():
     """返回 (errors, warnings, stats)。基于 catalog.py 已聚合的注册表。"""
-    import catalog as cat  # noqa: E402  导入即完成所有 *_cases.py 加载
+    import catalog as cat
 
     errors: list[str] = []
     warnings: list[str] = []

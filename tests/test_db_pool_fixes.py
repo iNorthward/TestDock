@@ -1,19 +1,17 @@
 """连接池配套修复（G1/G3/G4/G5/G6）：无需安装 SQLAlchemy/PyMySQL 也能运行。"""
 
 from __future__ import annotations
-
 import re
-import sys
 import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
-
-ROOT = Path(__file__).resolve().parents[1]
-sys.path[:0] = [str(ROOT), str(ROOT / "test-platform"), str(ROOT / "test-platform/common"), str(ROOT / "scripts")]
+import _platform_paths
 import catalog
 import check_env
 import db_conn
 import timezone_config
+
+ROOT = Path(__file__).resolve().parents[1]
 
 
 class PoolExhaustedIsIncompleteTests(unittest.TestCase):

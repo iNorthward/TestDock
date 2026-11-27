@@ -6,14 +6,12 @@ import argparse
 import hashlib
 import json
 import re
-import sys
 import time
 from pathlib import Path
+import _platform_paths
+from platform_capabilities import CAPABILITIES, adoption_report, build_binding, prepare_evidence
 
 ROOT = Path(__file__).resolve().parents[1]
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
-from platform_capabilities import CAPABILITIES, adoption_report, build_binding, prepare_evidence
 
 TASKS = {
     "scope": "Record authorized read-only case IDs and project evidence",

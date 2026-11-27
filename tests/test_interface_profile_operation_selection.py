@@ -1,5 +1,4 @@
 from __future__ import annotations
-
 import contextlib
 import io
 import json
@@ -8,12 +7,11 @@ import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
+import _platform_paths
+import gen_interface_profile as profile
+import atomic_file
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "scripts"))
-
-import gen_interface_profile as profile  # noqa: E402
-import atomic_file  # noqa: E402
 
 
 class InterfaceProfileOperationSelectionTests(unittest.TestCase):

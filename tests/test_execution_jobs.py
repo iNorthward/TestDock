@@ -1,5 +1,4 @@
 import sqlite3
-import sys
 import tempfile
 import threading
 import time
@@ -7,10 +6,10 @@ import unittest
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from unittest.mock import Mock, patch
+import _platform_paths
+import execution_jobs as jobs
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "test-platform"))
-import execution_jobs as jobs
 
 
 class ExecutionJobsTests(unittest.TestCase):

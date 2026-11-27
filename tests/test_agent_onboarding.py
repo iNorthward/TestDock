@@ -36,6 +36,7 @@ class AgentOnboardingTests(unittest.TestCase):
                 shutil.copytree(ROOT / folder, root / folder, ignore=shutil.ignore_patterns("__pycache__"))
             for filename in (
                 "platform_config.py",
+                "platform_paths.py",
                 "timezone_config.py",
                 "platform_protocol.py",
                 "platform_capabilities.py",
@@ -106,6 +107,7 @@ class AgentOnboardingTests(unittest.TestCase):
                 shutil.copytree(ROOT / folder, root / folder, ignore=shutil.ignore_patterns("__pycache__"))
             for name in (
                 "platform_config.py",
+                "platform_paths.py",
                 "timezone_config.py",
                 "platform_protocol.py",
                 "platform_capabilities.py",

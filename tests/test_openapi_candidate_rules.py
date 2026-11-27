@@ -1,5 +1,4 @@
 from __future__ import annotations
-
 import contextlib
 import io
 import json
@@ -10,9 +9,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
-
-ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "scripts"))
+import _platform_paths
 from openapi_contract import resolve_schema, schema_issues
 from candidate_inputs import iter_openapi_operations
 import gen_r_series_candidates as r
@@ -21,6 +18,8 @@ import gen_f_series_candidates as f
 import gen_d_series_candidates as d
 import coverage_scorecard as score
 import check_e_coverage_gap as gap
+
+ROOT = Path(__file__).resolve().parents[1]
 
 
 def response(data, status="200"):

@@ -9,11 +9,11 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
-
-ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "scripts"))
+import _platform_paths
 import targeted_regression as gate
 import check_case_doc_sync as docs
+
+ROOT = Path(__file__).resolve().parents[1]
 
 
 class TargetedRegressionTests(unittest.TestCase):

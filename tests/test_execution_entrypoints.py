@@ -1,4 +1,3 @@
-import sys
 import tempfile
 import threading
 import unittest
@@ -6,14 +5,14 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
-
-ROOT = Path(__file__).resolve().parents[1]
-sys.path[:0] = [str(ROOT / "test-platform"), str(ROOT / "test-platform/common")]
+import _platform_paths
 import catalog
 import execution_guard
 import execution_jobs
 import server
 from test_server_duration_clock import FakePostHandler
+
+ROOT = Path(__file__).resolve().parents[1]
 
 
 class ExecutionEntrypointsTests(unittest.TestCase):

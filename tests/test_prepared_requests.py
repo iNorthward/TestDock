@@ -8,16 +8,15 @@ import importlib.util
 import io
 import json
 from pathlib import Path
-import sys
 import tempfile
 import unittest
 import urllib.error
 from unittest.mock import Mock, patch
-
-ROOT = Path(__file__).resolve().parents[1]
-sys.path[:0] = [str(ROOT), str(ROOT / "test-platform"), str(ROOT / "test-platform/common")]
+import _platform_paths
 import api_client as api
 import execution_jobs
+
+ROOT = Path(__file__).resolve().parents[1]
 
 spec = importlib.util.spec_from_file_location("prepared_signing_recipe", ROOT / "examples/adapter_recipes/signing.py")
 recipe = importlib.util.module_from_spec(spec)

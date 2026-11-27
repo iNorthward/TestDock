@@ -13,17 +13,13 @@
 """
 
 from __future__ import annotations
-
 import argparse
 import json
-import sys
 from pathlib import Path
+import _platform_paths
+from candidate_inputs import load_openapi_snapshot, iter_openapi_operations
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "test-platform"))
-sys.path.insert(0, str(ROOT / "scripts"))
-
-from candidate_inputs import load_openapi_snapshot, iter_openapi_operations
 
 
 def load_candidates(prefix: str = "", covered_only: bool = False) -> dict:
@@ -53,7 +49,6 @@ def load_existing_e_cases() -> dict:
     """返回 {endpoint: [case_dict]}（按接口聚合已有 E 用例）。"""
     import catalog
 
-    sys.path.insert(0, str(ROOT / "scripts"))
     from validate_catalog import case_apis
 
     by_endpoint = {}

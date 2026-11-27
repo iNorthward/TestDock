@@ -1,15 +1,14 @@
 import json
-import sys
 import tempfile
 import time
 import unittest
 from pathlib import Path
-
-ROOT = Path(__file__).resolve().parents[1]
-sys.path[:0] = [str(ROOT / "test-platform"), str(ROOT / "scripts")]
+import _platform_paths
 from export_platform import build
 from create_project_pack import create
 from isolated_runner import run_isolated
+
+ROOT = Path(__file__).resolve().parents[1]
 
 
 class IsolatedRunnerTests(unittest.TestCase):

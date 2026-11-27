@@ -6,16 +6,15 @@ import argparse
 import json
 import re
 import socket
-import sys
 import shlex
 from pathlib import Path
-
-ROOT = Path(__file__).resolve().parents[1]
-sys.path[:0] = [str(ROOT), str(ROOT / "scripts")]
+import _platform_paths
 from platform_protocol import compatibility
 from platform_capabilities import adoption_report
 from timezone_config import parse_env_value
 from verify_project_pack import SmokeCaseUnavailable, verify
+
+ROOT = Path(__file__).resolve().parents[1]
 
 
 def environment(path):

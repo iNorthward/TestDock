@@ -6,7 +6,6 @@ reads business configuration, starts business clients or calls external services
 """
 
 from __future__ import annotations
-
 import argparse
 from contextlib import ExitStack
 import hashlib
@@ -24,11 +23,11 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit
 import urllib.request
-
-ROOT = Path(__file__).resolve().parents[1]
-sys.path[:0] = [str(ROOT), str(ROOT / "scripts")]
+import _platform_paths
 from create_project_pack import create
 from export_platform import build
+
+ROOT = Path(__file__).resolve().parents[1]
 
 OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 SYNTHETIC_KEY = b"public-synthetic-acceptance-key"

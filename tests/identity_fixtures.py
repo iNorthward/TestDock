@@ -1,6 +1,5 @@
 """Temporary, synthetic pools for tests; never read the developer's local pool."""
 
-import sys
 import tempfile
 import unittest
 from contextlib import contextmanager
@@ -8,7 +7,7 @@ from copy import deepcopy
 from pathlib import Path
 from unittest.mock import patch
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "test-platform"))
+import _platform_paths
 import identity_pool
 
 

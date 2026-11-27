@@ -3,15 +3,14 @@
 """静态校验 SQL 表引用是否与所选 pack 的 schema 文件一致。"""
 
 from __future__ import annotations
-
 import json
 import re
 import sys
 from pathlib import Path
+import _platform_paths
+from project_inputs import init_project_pack
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "scripts"))
-from project_inputs import init_project_pack  # noqa: E402
 
 PACKS = init_project_pack(ROOT)
 

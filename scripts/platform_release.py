@@ -20,6 +20,7 @@ ROOT_FILES = {
     "AGENTS.md",
     "README.md",
     "platform_config.py",
+    "platform_paths.py",
     "platform_protocol.py",
     "platform_capabilities.py",
     "timezone_config.py",

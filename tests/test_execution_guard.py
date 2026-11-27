@@ -6,12 +6,11 @@ import unittest
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from unittest.mock import patch
-
-ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "test-platform"))
-sys.path.insert(0, str(ROOT / "test-platform/common"))
+import _platform_paths
 import execution_guard as guard
 from execution_context import context_callable
+
+ROOT = Path(__file__).resolve().parents[1]
 
 
 class ExecutionGuardTests(unittest.TestCase):

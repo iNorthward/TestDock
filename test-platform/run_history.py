@@ -15,11 +15,11 @@
 import json
 import re
 import sqlite3
-import sys
 import threading
 import time
 from contextlib import closing, contextmanager
-from pathlib import Path
+
+import _platform_paths
 from case_result_status import normalize_case_result, summarize_cases
 from project_paths import runtime_data_path
 from identity_pool import redact_secrets
@@ -428,9 +428,6 @@ def flaky_cases(window=10, min_samples=3):
 
 
 def _summary_timezone_offset():
-    root = Path(__file__).resolve().parent.parent
-    if str(root) not in sys.path:
-        sys.path.insert(0, str(root))
     from timezone_config import mysql_session_time_zone
 
     offset = mysql_session_time_zone()

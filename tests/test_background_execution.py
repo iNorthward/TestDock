@@ -1,15 +1,14 @@
-import sys
 import tempfile
 import threading
 import time
 import unittest
 from pathlib import Path
 from unittest.mock import patch
-
-ROOT = Path(__file__).resolve().parents[1]
-sys.path[:0] = [str(ROOT / "test-platform"), str(ROOT / "test-platform/common")]
+import _platform_paths
 import execution_guard as guard
 import execution_jobs as jobs
+
+ROOT = Path(__file__).resolve().parents[1]
 
 
 class BackgroundExecutionTests(unittest.TestCase):

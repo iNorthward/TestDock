@@ -1,7 +1,6 @@
 """Selected Pack contract previews describe coverage gaps without executing runners."""
 
 from __future__ import annotations
-
 import json
 import os
 import sqlite3
@@ -13,12 +12,12 @@ from contextlib import closing
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
+import _platform_paths
+from contract_case_impact import build_report
+from validate_catalog import case_apis, case_contract_bindings, check_structure
+import run_history
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "scripts"))
-from contract_case_impact import build_report  # noqa: E402
-from validate_catalog import case_apis, case_contract_bindings, check_structure  # noqa: E402
-import run_history  # noqa: E402
 
 
 class ContractCaseImpactTest(unittest.TestCase):

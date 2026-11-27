@@ -11,14 +11,11 @@
     import env_config as ec  # ec.API 始终按当前环境/默认值解析
 """
 
-import sys
 from pathlib import Path
+import _platform_paths
+from platform_config import load_project_env, project_setting
 
 _ROOT = Path(__file__).resolve().parents[2]
-if str(_ROOT) not in sys.path:
-    sys.path.insert(0, str(_ROOT))
-
-from platform_config import load_project_env, project_setting  # noqa: E402
 
 load_project_env()
 

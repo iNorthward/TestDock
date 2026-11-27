@@ -1,16 +1,15 @@
 """HTTP 契约检查应把传输失败和状态不符说清楚，并停止字段检查。"""
 
 from __future__ import annotations
-
 import importlib.util
 import shutil
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+import _platform_paths
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "test-platform" / "common"))
 TEMPLATE = ROOT / "examples" / "http_pack_template"
 
 

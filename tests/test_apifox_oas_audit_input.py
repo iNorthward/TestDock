@@ -1,5 +1,4 @@
 from __future__ import annotations
-
 import contextlib
 import io
 import json
@@ -8,12 +7,11 @@ import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
+import _platform_paths
+import apifox_contract_audit as contract_audit
+import run_apifox_inspection as inspection
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "scripts"))
-
-import apifox_contract_audit as contract_audit  # noqa: E402
-import run_apifox_inspection as inspection  # noqa: E402
 
 
 class ApifoxOasAuditInputTests(unittest.TestCase):

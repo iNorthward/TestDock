@@ -2,9 +2,8 @@
 """Compatibility entry for a selected Pack tool capability."""
 
 import sys
-from pathlib import Path
 
-sys.path[:0] = [str(Path(__file__).resolve().parents[1]), str(Path(__file__).resolve().parents[1] / "test-platform")]
+import _platform_paths
 from pack_registry import load_pack_tool_module
 
 try:

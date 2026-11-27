@@ -13,15 +13,15 @@ from pathlib import Path
 from types import ModuleType
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
-
-ROOT = Path(__file__).resolve().parents[1]
-sys.path[:0] = [str(ROOT / "test-platform"), str(ROOT / "test-platform/common")]
+import _platform_paths
 import catalog
 import execution_guard
 import execution_jobs as jobs
 from execution_queue import BoundedExecutor
 import run_history as history
 import server
+
+ROOT = Path(__file__).resolve().parents[1]
 
 
 class ExecutionSafetyFixes(unittest.TestCase):

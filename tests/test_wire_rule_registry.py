@@ -1,15 +1,14 @@
 """Core validators accept only explicit project extensions."""
 
 import json
-import sys
 from decimal import Decimal
 from pathlib import Path
 import unittest
 from unittest.mock import patch
+import _platform_paths
+import json_wire_types as wire
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "test-platform/common"))
-import json_wire_types as wire
 
 
 class WireRuleRegistryTests(unittest.TestCase):

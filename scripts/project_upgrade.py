@@ -15,10 +15,10 @@ ROOT = Path(__file__).resolve().parents[1]
 if __name__ == "__main__":
     # A preflight from the current checkout must not populate its bytecode cache.
     sys.dont_write_bytecode = True
-sys.path.insert(0, str(ROOT))
+import _platform_paths  # noqa: E402 - after the bytecode switch above
 
-from platform_protocol import compatibility
-from platform_release import (
+from platform_protocol import compatibility  # noqa: E402
+from platform_release import (  # noqa: E402
     PRIVATE_PARTS,
     RECEIPT,
     SOURCE_INVENTORY,

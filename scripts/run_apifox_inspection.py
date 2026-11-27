@@ -14,7 +14,6 @@
 """
 
 from __future__ import annotations
-
 import argparse
 import ast
 import json
@@ -24,11 +23,8 @@ import time
 from collections import defaultdict
 from datetime import date
 from pathlib import Path
-
-ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT))
-sys.path.insert(0, str(ROOT / "scripts"))
-from timezone_config import configure_timezone, now_project_iso  # noqa: E402
+import _platform_paths
+from timezone_config import configure_timezone, now_project_iso
 from project_inputs import (
     business_knowledge_path,
     business_knowledge_subpath,
@@ -36,7 +32,9 @@ from project_inputs import (
     pack_data_path,
     project_input_path,
     project_input_setting,
-)  # noqa: E402
+)
+
+ROOT = Path(__file__).resolve().parents[1]
 
 init_project_pack(ROOT)
 configure_timezone()
@@ -52,9 +50,6 @@ APIFOX_INDEX = project_input_path("PLATFORM_APIFOX_INDEX", required=False)
 LOCAL_OAS = project_input_path("PLATFORM_OAS_BASELINE", required=False)
 FETCH_SCRIPT = ROOT / "scripts" / "fetch_apifox_oas.py"
 
-sys.path.insert(0, str(TP / "common"))
-sys.path.insert(0, str(TP))
-sys.path.insert(0, str(ROOT / "scripts"))
 
 from atomic_file import atomic_write_text  # noqa: E402
 from apifox_contract_audit import audit, removed_from_apifox  # noqa: E402
@@ -180,8 +175,8 @@ def step_b_audit() -> dict:
         raise RuntimeError("OpenAPI 快照文件不存在；请检查 PLATFORM_OAS_BASELINE 和 PLATFORM_APIFOX_INDEX")
     local = load_openapi_snapshot(LOCAL_OAS)
     apifox = load_openapi_snapshot(APIFOX_INDEX)
-    from apifox_contract_audit import covered_ops  # noqa: E402
-    from gen_apifox_coverage_wiki import collect  # noqa: E402
+    from apifox_contract_audit import covered_ops
+    from gen_apifox_coverage_wiki import collect
 
     _rows, path_index, _unresolved = collect()
     audit_result = audit(local, apifox, covered_ops())
@@ -243,8 +238,8 @@ def step_b_audit() -> dict:
 def step_c_safe(skip: bool, reason: str = "cli") -> dict:
     if skip:
         return {"skipped": True, "skippedReason": reason}
-    import catalog as cat  # noqa: E402
-    import run_history as rh  # noqa: E402
+    import catalog as cat
+    import run_history as rh
 
     t0 = time.monotonic()
     result = cat.run_all(mode="safe")
@@ -732,7 +727,7 @@ def main():
 
         # diff 已捕获进报告 → 基线推进为本次在线契约，下轮 diff 从本轮起算
         if advance:
-            from fetch_apifox_oas import sync_local_snapshot  # noqa: E402
+            from fetch_apifox_oas import sync_local_snapshot
 
             sync_local_snapshot()
             b["baselineAdvanced"] = True

@@ -12,7 +12,6 @@
 """
 
 from __future__ import annotations
-
 import argparse
 import ast
 import json
@@ -21,11 +20,12 @@ import hashlib
 import sys
 from datetime import date
 from pathlib import Path
+import _platform_paths
+from atomic_file import atomic_write_text
+from project_inputs import business_knowledge_subpath, init_project_pack, pack_data_path, project_input_path
+from report_hand_section import preserve_hand_section, wrap_hand_section
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT))
-sys.path.insert(0, str(ROOT / "scripts"))
-from project_inputs import business_knowledge_subpath, init_project_pack, pack_data_path, project_input_path  # noqa: E402
 
 PACKS = init_project_pack(ROOT)
 
@@ -37,9 +37,6 @@ REPORT_DIR = business_knowledge_subpath("PLATFORM_SCHEMA_REPORT_SUBDIR")
 PATROL_CACHE = pack_data_path("db_schema_patrol_cache.json")
 SCHEMA_CACHE = project_path("PLATFORM_SCHEMA_JSON")
 APIFOX_INDEX = project_input_path("PLATFORM_APIFOX_INDEX", required=False)
-sys.path.insert(0, str(ROOT / "scripts"))
-from atomic_file import atomic_write_text  # noqa: E402
-from report_hand_section import preserve_hand_section, wrap_hand_section
 
 
 def _source_label(path):
@@ -827,8 +824,7 @@ def main():
 
     patrol = None
     if args.dry_run:
-        sys.path.insert(0, str(ROOT / "scripts"))
-        import sync_db_schema as sds  # noqa: E402
+        import sync_db_schema as sds
 
         result = sds.sync_schema(dry_run=True, json_output=False)
         patrol = {

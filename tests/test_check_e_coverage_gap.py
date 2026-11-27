@@ -1,11 +1,9 @@
-import sys
 import unittest
 from pathlib import Path
+import _platform_paths
+from check_e_coverage_gap import analyze_gap
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "scripts"))
-
-from check_e_coverage_gap import analyze_gap  # noqa: E402
 
 
 class CheckECoverageGapTests(unittest.TestCase):

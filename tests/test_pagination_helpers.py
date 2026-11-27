@@ -1,12 +1,7 @@
 from __future__ import annotations
-
-import sys
 from pathlib import Path
 import unittest
-
-ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "test-platform" / "common"))
-
+import _platform_paths
 from pagination_helpers import (
     DEFAULT_PAGE_SIZE,
     MAX_PAGE_SIZE,
@@ -14,6 +9,8 @@ from pagination_helpers import (
     parse_page,
     parse_page_size,
 )
+
+ROOT = Path(__file__).resolve().parents[1]
 
 
 class PaginationHelpersTest(unittest.TestCase):

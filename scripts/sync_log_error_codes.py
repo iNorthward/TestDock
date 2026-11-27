@@ -7,24 +7,21 @@
 """
 
 from __future__ import annotations
-
 import argparse
 import json
 import re
-import sys
 from pathlib import Path
-
 from atomic_file import atomic_write_text
-
-ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT))
-from platform_config import load_project_env, project_path  # noqa: E402
-from project_inputs import (  # noqa: E402
+import _platform_paths
+from platform_config import load_project_env, project_path
+from project_inputs import (
     pack_data_path,
     project_code_root,
     project_input_setting,
 )
-from timezone_config import now_project_iso  # noqa: E402
+from timezone_config import now_project_iso
+
+ROOT = Path(__file__).resolve().parents[1]
 
 load_project_env()
 OUT_FILE = pack_data_path("log_error_codes.json")

@@ -1,18 +1,15 @@
 from __future__ import annotations
 
 import os
-import sys
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-ROOT = Path(__file__).resolve().parents[1]
-for entry in (ROOT, ROOT / "test-platform", ROOT / "test-platform" / "common"):
-    if str(entry) not in sys.path:
-        sys.path.insert(0, str(entry))
+import _platform_paths
+import db_conn
+import platform_config
 
-import db_conn  # noqa: E402
-import platform_config  # noqa: E402
+ROOT = Path(__file__).resolve().parents[1]
 
 
 class DatabaseConfigTests(unittest.TestCase):

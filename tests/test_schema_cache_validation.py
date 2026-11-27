@@ -1,16 +1,13 @@
 from __future__ import annotations
-
 import json
-import sys
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
+import _platform_paths
+import sync_db_schema as schema_sync
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "scripts"))
-
-import sync_db_schema as schema_sync  # noqa: E402
 
 
 def _cache(database="test_sample_project"):

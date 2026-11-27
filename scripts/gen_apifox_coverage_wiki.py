@@ -10,7 +10,6 @@
 """
 
 from __future__ import annotations
-
 import argparse
 import importlib
 import json
@@ -20,14 +19,13 @@ import sys
 from collections import defaultdict
 from datetime import date
 from pathlib import Path
-
 from atomic_file import atomic_write_text
 from candidate_inputs import load_openapi_snapshot
+import _platform_paths
+from timezone_config import configure_timezone
+from project_inputs import business_knowledge_path, business_knowledge_subpath, pack_data_path, project_input_path
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT))
-from timezone_config import configure_timezone  # noqa: E402
-from project_inputs import business_knowledge_path, business_knowledge_subpath, pack_data_path, project_input_path  # noqa: E402
 
 configure_timezone()
 TP = ROOT / "test-platform"
@@ -95,10 +93,6 @@ def load_apifox_summaries() -> dict[tuple[str, str], str]:
     _apifox_ops = apifox_ops
     return apifox_ops
 
-
-sys.path.insert(0, str(TP / "common"))
-sys.path.insert(0, str(TP))
-sys.path.insert(0, str(ROOT / "scripts"))
 
 from validate_catalog import case_apis  # noqa: E402  统一的 case.api / RUNNER_API 解析
 

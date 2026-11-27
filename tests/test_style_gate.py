@@ -1,7 +1,6 @@
 """The style gate reports clean, findings and not-executed as three distinct outcomes."""
 
 from __future__ import annotations
-
 import importlib.util
 import os
 import re
@@ -11,12 +10,11 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+import _platform_paths
+import export_platform
+import platform_release
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "scripts"))
-
-import export_platform  # noqa: E402
-import platform_release  # noqa: E402
 
 RUFF_AVAILABLE = importlib.util.find_spec("ruff") is not None
 STYLE_FILES = ("pyproject.toml", "requirements-dev.txt", "scripts/check_style.sh")

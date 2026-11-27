@@ -1,14 +1,13 @@
 """Schema impact scanning follows the selected Pack's migrated sources."""
 
-import sys
 from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
+import _platform_paths
+import db_schema_impact_audit as audit
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "scripts"))
-import db_schema_impact_audit as audit
 
 
 class SchemaImpactPackScopeTests(unittest.TestCase):

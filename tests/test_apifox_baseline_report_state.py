@@ -1,5 +1,4 @@
 from __future__ import annotations
-
 import io
 import json
 import sys
@@ -9,12 +8,11 @@ import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import Mock, patch
+import _platform_paths
+import fetch_apifox_oas
+import run_apifox_inspection as inspection
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "scripts"))
-
-import fetch_apifox_oas  # noqa: E402
-import run_apifox_inspection as inspection  # noqa: E402
 
 
 class ApifoxBaselineReportStateTests(unittest.TestCase):

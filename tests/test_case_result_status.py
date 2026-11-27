@@ -1,14 +1,8 @@
 from __future__ import annotations
-
-import sys
 from pathlib import Path
 import unittest
-
-ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "test-platform"))
-sys.path.insert(0, str(ROOT / "test-platform" / "common"))
-
-from case_result_status import (  # noqa: E402
+import _platform_paths
+from case_result_status import (
     format_run_summary,
     format_sub_status,
     normalize_case_result,
@@ -16,6 +10,8 @@ from case_result_status import (  # noqa: E402
     summarize_cases,
     summarize_run,
 )
+
+ROOT = Path(__file__).resolve().parents[1]
 
 
 def case(*subs, ok=True):

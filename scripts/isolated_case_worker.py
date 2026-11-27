@@ -3,11 +3,10 @@
 
 import argparse
 import json
-import sys
 from pathlib import Path
+import _platform_paths
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path[:0] = [str(ROOT), str(ROOT / "test-platform"), str(ROOT / "scripts")]
 
 
 def main():

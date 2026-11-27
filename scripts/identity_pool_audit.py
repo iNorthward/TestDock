@@ -3,18 +3,16 @@
 """审计账号池静态缺口；apply-safe 默认仅预览，写入须 --apply --confirm。"""
 
 from __future__ import annotations
-
 import argparse
 import json
 import sys
 from pathlib import Path
+import _platform_paths
+import identity_pool
+import identity_pool_audit_core as auditlib
 
 ROOT = Path(__file__).resolve().parents[1]
 TP = ROOT / "test-platform"
-sys.path.insert(0, str(TP))
-
-import identity_pool
-import identity_pool_audit_core as auditlib
 
 
 def _print_audit(report: dict) -> None:

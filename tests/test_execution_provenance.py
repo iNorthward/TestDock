@@ -1,16 +1,15 @@
 from contextlib import closing
-import sys
 import tempfile
 import unittest
 from contextlib import ExitStack
 from pathlib import Path
 from unittest.mock import patch
-
-ROOT = Path(__file__).resolve().parents[1]
-sys.path[:0] = [str(ROOT / "test-platform"), str(ROOT / "test-platform/common")]
+import _platform_paths
 import execution_provenance as provenance
 import pack_registry
 import run_history as history
+
+ROOT = Path(__file__).resolve().parents[1]
 
 
 class ExecutionProvenanceTests(unittest.TestCase):

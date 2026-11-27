@@ -1,13 +1,10 @@
 from __future__ import annotations
-
-import sys
 import unittest
 from pathlib import Path
+import _platform_paths
+from insights_actions import build_action_sections
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "test-platform"))
-
-from insights_actions import build_action_sections  # noqa: E402
 
 
 class InsightsActionsTest(unittest.TestCase):

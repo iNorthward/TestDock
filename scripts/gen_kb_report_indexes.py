@@ -3,17 +3,15 @@
 """Refresh indexes for the selected pack's optional knowledge documents."""
 
 from __future__ import annotations
-
 import json
 import os
 import re
-import sys
 from datetime import datetime
 from pathlib import Path
+import _platform_paths
+from project_inputs import business_knowledge_path, business_knowledge_subpath, pack_data_path, project_input_setting
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "scripts"))
-from project_inputs import business_knowledge_path, business_knowledge_subpath, pack_data_path, project_input_setting  # noqa: E402
 
 KB = business_knowledge_path()
 APIFOX_DIR = business_knowledge_subpath("PLATFORM_APIFOX_REPORT_SUBDIR")

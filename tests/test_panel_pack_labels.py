@@ -1,11 +1,9 @@
-import sys
 import unittest
 from pathlib import Path
+import _platform_paths
+from pack_registry import _read_candidates, panel_pack_summaries
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "test-platform"))
-
-from pack_registry import _read_candidates, panel_pack_summaries  # noqa: E402
 
 
 class PanelPackLabelTests(unittest.TestCase):

@@ -17,7 +17,6 @@
 """
 
 from __future__ import annotations
-
 import argparse
 import json
 import re
@@ -28,13 +27,12 @@ import tempfile
 import urllib.error
 import urllib.request
 from pathlib import Path
-
 from atomic_file import atomic_write_text
+import _platform_paths
+from timezone_config import configure_timezone, now_project_iso
+from project_inputs import project_input_path, project_input_setting
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT))
-from timezone_config import configure_timezone, now_project_iso  # noqa: E402
-from project_inputs import project_input_path, project_input_setting  # noqa: E402
 
 configure_timezone()
 APIFOX_INDEX = project_input_path("PLATFORM_APIFOX_INDEX", required=False)

@@ -4,7 +4,6 @@ import contextvars
 import gc
 import importlib.util
 import shutil
-import sys
 import tempfile
 import threading
 import unittest
@@ -12,12 +11,12 @@ import weakref
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from unittest.mock import Mock, patch
-
-ROOT = Path(__file__).resolve().parents[1]
-sys.path[:0] = [str(ROOT), str(ROOT / "test-platform"), str(ROOT / "test-platform/common"), str(ROOT / "scripts")]
+import _platform_paths
 import api_client
 import catalog
 import server
+
+ROOT = Path(__file__).resolve().parents[1]
 
 
 class RecheckTests(unittest.TestCase):
@@ -38,6 +37,7 @@ class RecheckTests(unittest.TestCase):
                 shutil.copytree(ROOT / folder, root / folder, ignore=shutil.ignore_patterns("__pycache__"))
             for name in (
                 "platform_config.py",
+                "platform_paths.py",
                 "timezone_config.py",
                 "platform_protocol.py",
                 "platform_capabilities.py",

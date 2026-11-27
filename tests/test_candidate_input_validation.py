@@ -1,5 +1,4 @@
 from __future__ import annotations
-
 import contextlib
 import io
 import json
@@ -8,17 +7,16 @@ import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
+import _platform_paths
+import candidate_inputs
+import check_e_coverage_gap
+import coverage_scorecard
+import gen_d_series_candidates
+import gen_e_series_candidates
+import gen_f_series_candidates
+import gen_r_series_candidates
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "scripts"))
-
-import candidate_inputs  # noqa: E402
-import check_e_coverage_gap  # noqa: E402
-import coverage_scorecard  # noqa: E402
-import gen_d_series_candidates  # noqa: E402
-import gen_e_series_candidates  # noqa: E402
-import gen_f_series_candidates  # noqa: E402
-import gen_r_series_candidates  # noqa: E402
 
 
 GENERATORS = (

@@ -14,9 +14,7 @@ import unittest
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from unittest.mock import Mock, patch
-
-ROOT = Path(__file__).resolve().parents[1]
-sys.path[:0] = [str(ROOT), str(ROOT / "test-platform"), str(ROOT / "test-platform/common"), str(ROOT / "scripts")]
+import _platform_paths
 import api_client
 import catalog
 import execution_jobs as jobs
@@ -25,6 +23,8 @@ import identity_pool
 import run_history
 import server
 import offline_process
+
+ROOT = Path(__file__).resolve().parents[1]
 
 
 class PolicyTests(unittest.TestCase):

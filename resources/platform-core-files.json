@@ -1,6 +1,7 @@
 [
   "platform_config.py",
   "timezone_config.py",
+  "platform_paths.py",
   "test-platform/server.py",
   "test-platform/catalog.py",
   "test-platform/execution_context.py",
@@ -91,5 +92,8 @@
   "scripts/isolated_case_worker.py",
   "test-platform/isolated_runner.py",
   "test-platform/http_security.py",
-  "scripts/pack_tool.py"
+  "scripts/pack_tool.py",
+  "test-platform/_platform_paths.py",
+  "test-platform/common/_platform_paths.py",
+  "scripts/_platform_paths.py"
 ]

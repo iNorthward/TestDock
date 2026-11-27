@@ -5,17 +5,15 @@ import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
-
 import sys
-
-ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "scripts"))
-
+import _platform_paths
 import apifox_contract_audit as aca
 import db_schema_impact_audit as dsia
 import run_apifox_inspection as rai
 import sync_db_schema as sds
 from report_hand_section import extract_hand_sections, preserve_hand_section, wrap_hand_section
+
+ROOT = Path(__file__).resolve().parents[1]
 
 
 class InspectionQualityTests(unittest.TestCase):

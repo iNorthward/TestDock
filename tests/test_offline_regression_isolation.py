@@ -6,10 +6,10 @@ import sys
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
+import _platform_paths
+import targeted_regression as gate
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "scripts"))
-import targeted_regression as gate
 
 
 class OfflineRegressionIsolationTests(unittest.TestCase):

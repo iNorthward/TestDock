@@ -12,21 +12,17 @@
 """
 
 from __future__ import annotations
-
 import argparse
 import re
 import sys
 from pathlib import Path
+import _platform_paths
+import importlib
+from gen_apifox_coverage_wiki import discover_modules
+from project_inputs import business_knowledge_subpath
 
 ROOT = Path(__file__).resolve().parents[1]
 TP = ROOT / "test-platform"
-sys.path.insert(0, str(TP / "common"))
-sys.path.insert(0, str(ROOT / "scripts"))
-
-import importlib  # noqa: E402
-
-from gen_apifox_coverage_wiki import discover_modules  # noqa: E402
-from project_inputs import business_knowledge_subpath  # noqa: E402
 
 DOC_DIR = business_knowledge_subpath("PLATFORM_CASE_DOC_SUBDIR")
 

@@ -10,6 +10,8 @@ from pathlib import Path
 
 from atomic_file import atomic_write_text
 
+import _platform_paths
+
 try:
     import pymysql
 except ImportError:
@@ -18,14 +20,12 @@ except ImportError:
 MYSQL_OPERATIONAL_ERROR = pymysql.err.OperationalError if pymysql else ()
 
 REPO = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(REPO))
 from project_inputs import init_project_pack  # noqa: E402
 
 init_project_pack(REPO)
 
 from platform_config import project_path, project_setting  # noqa: E402
 
-sys.path.insert(0, str(REPO / "test-platform" / "common"))
 from db_conn import db as open_db  # noqa: E402
 
 SCHEMA_CACHE_FILE = project_path("PLATFORM_SCHEMA_JSON")

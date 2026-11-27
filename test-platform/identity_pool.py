@@ -18,8 +18,9 @@ from copy import deepcopy
 from pathlib import Path
 from threading import RLock
 
-POOL_VERSION = 1
 from resource_pool_config import valid_category, selected_definition
+
+POOL_VERSION = 1
 
 _LOCK = RLock()
 

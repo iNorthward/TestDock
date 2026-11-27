@@ -2,16 +2,15 @@
 
 from pathlib import Path
 import shutil
-import sys
 import tempfile
 import unittest
-
-ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "scripts"))
+import _platform_paths
 from export_platform import build, _tree_files
 from create_project_pack import create
 from platform_release import verify_release
 from verify_project_pack import verify
+
+ROOT = Path(__file__).resolve().parents[1]
 
 
 class PlatformExportTests(unittest.TestCase):

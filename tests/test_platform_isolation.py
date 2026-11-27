@@ -1,5 +1,4 @@
 from __future__ import annotations
-
 import importlib
 import json
 import os
@@ -10,12 +9,10 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
+import _platform_paths
+import pack_registry as registry
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT))
-sys.path.insert(0, str(ROOT / "test-platform"))
-
-import pack_registry as registry
 
 
 class PackIsolationTest(unittest.TestCase):
@@ -232,7 +229,6 @@ class RuntimeIsolationTest(unittest.TestCase):
             hooks.assert_not_called()
 
     def test_boundary_checker_catches_project_dependencies_and_paths(self):
-        sys.path.insert(0, str(ROOT / "scripts"))
         checker = importlib.import_module("check_platform_isolation")
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
@@ -257,7 +253,6 @@ class RuntimeIsolationTest(unittest.TestCase):
         self.assertNotIn("订单交易", str(scene))
 
     def test_boundary_checker_rejects_unregistered_local_core_dependency(self):
-        sys.path.insert(0, str(ROOT / "scripts"))
         checker = importlib.import_module("check_platform_isolation")
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)

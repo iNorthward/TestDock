@@ -1,5 +1,4 @@
 from __future__ import annotations
-
 import contextlib
 import io
 import json
@@ -8,11 +7,10 @@ import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
+import _platform_paths
+import gen_apifox_coverage_wiki as coverage_wiki
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "scripts"))
-
-import gen_apifox_coverage_wiki as coverage_wiki  # noqa: E402
 
 
 class ApifoxCoverageInputValidationTests(unittest.TestCase):

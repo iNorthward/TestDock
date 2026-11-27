@@ -18,7 +18,6 @@
 """
 
 from __future__ import annotations
-
 import argparse
 import json
 import os
@@ -27,17 +26,14 @@ import time
 import urllib.request
 from datetime import datetime
 from pathlib import Path
+import _platform_paths
+from timezone_config import configure_timezone
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT))
-from timezone_config import configure_timezone  # noqa: E402
 
 configure_timezone()
-TP = ROOT / "test-platform"
-for sub in ("", "common"):
-    sys.path.insert(0, str(TP / sub))
 
-from case_result_status import normalize_case_result, summarize_cases
+from case_result_status import normalize_case_result, summarize_cases  # noqa: E402 - after the time zone is set
 
 
 def _post_json(url: str, payload: dict):

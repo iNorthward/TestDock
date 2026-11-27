@@ -1,17 +1,15 @@
 from __future__ import annotations
-
 import os
-import sys
 import threading
 import time
 import unittest
 from pathlib import Path
 from unittest.mock import patch
-
-ROOT = Path(__file__).resolve().parents[1]
-sys.path[:0] = [str(ROOT), str(ROOT / "test-platform/common")]
+import _platform_paths
 import db_conn
 import platform_config
+
+ROOT = Path(__file__).resolve().parents[1]
 
 # SQLAlchemy / PyMySQL 是 requirements.txt 声明的数据库依赖；未安装时整组跳过而不是 ImportError。
 pymysql = db_conn.pymysql

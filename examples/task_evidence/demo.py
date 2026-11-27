@@ -12,10 +12,13 @@ import sys
 import uuid
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path[:0] = [str(ROOT), str(ROOT / "scripts"), str(ROOT / "test-platform"), str(ROOT / "test-platform/common")]
+sys.path.insert(0, str(ROOT))
+import platform_paths  # noqa: E402 - the repository root must be importable first
 
-from atomic_file import atomic_write_text
-from execution_jobs import JobCancelled, JobStore, checkpoint, control_context, request_fingerprint
+platform_paths.install()
+
+from atomic_file import atomic_write_text  # noqa: E402
+from execution_jobs import JobCancelled, JobStore, checkpoint, control_context, request_fingerprint  # noqa: E402
 
 KIND = "synthetic-import"
 INPUT = '{"items":["one","two"]}\n'

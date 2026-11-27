@@ -11,6 +11,9 @@ import subprocess
 import sys
 from pathlib import Path
 
+import _platform_paths
+import platform_paths
+
 ROOT = Path(__file__).resolve().parents[1]
 POLICY_ROOT = ROOT
 
@@ -98,7 +101,7 @@ def read_groups(path, root=ROOT, *, pack_id=None):
 
 
 def load_groups():
-    sys.path[:0] = [str(ROOT), str(ROOT / "test-platform")]
+    platform_paths.install(ROOT)
     from pack_registry import load_packs
 
     groups = read_groups(ROOT / "resources/targeted-regression.json")

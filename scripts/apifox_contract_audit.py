@@ -11,16 +11,14 @@ Apifox 最新索引通过 ``scripts/fetch_apifox_oas.py`` 获取；脚本在保�
 """
 
 from __future__ import annotations
-
 import argparse
 import json
 import sys
 from pathlib import Path
+import _platform_paths
+from project_inputs import init_project_pack, project_input_path, project_input_setting
 
 ROOT = Path(__file__).resolve().parents[1]
-
-sys.path.insert(0, str(ROOT / "scripts"))
-from project_inputs import init_project_pack, project_input_path, project_input_setting  # noqa: E402
 
 init_project_pack(ROOT)
 LOCAL_OAS = project_input_path("PLATFORM_OAS_BASELINE", required=False)

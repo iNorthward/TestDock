@@ -11,6 +11,9 @@ import subprocess
 import sys
 from pathlib import Path
 
+import _platform_paths
+import platform_paths
+
 ROOT = Path(__file__).resolve().parents[1]
 CORE_FILES = tuple(json.loads((ROOT / "resources/platform-core-files.json").read_text(encoding="utf-8")))
 BUSINESS_PATHS = ("packs", "adapters")
@@ -20,7 +23,7 @@ def core_findings(root, *, core_files=CORE_FILES, business_modules=()):
     findings = []
     declared = {(root / relative).resolve() for relative in core_files}
     core_module_names = {Path(relative).stem for relative in core_files}
-    search_roots = (root, root / "scripts", root / "test-platform", root / "test-platform/common")
+    search_roots = tuple(root / relative for relative in platform_paths.IMPORT_DIRECTORIES)
     for relative in core_files:
         path = root / relative
         if not path.is_file():
@@ -160,7 +163,7 @@ print(json.dumps({"case": "DEMO-R01", "status": "passed", "external_connections"
 
 
 def build_report(*, with_demo=False):
-    sys.path[:0] = [str(ROOT), str(ROOT / "test-platform")]
+    platform_paths.install(ROOT)
     import pack_registry
 
     findings, packs, business_modules, owners, data_roots = [], [], set(), {}, {}

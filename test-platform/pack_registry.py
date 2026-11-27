@@ -11,6 +11,9 @@ import re
 import sys
 from pathlib import Path
 
+import _platform_paths
+import platform_paths
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 PACKS_ROOT = REPO_ROOT / "packs"
 CORE_FILES = tuple(json.loads((REPO_ROOT / "resources/platform-core-files.json").read_text(encoding="utf-8")))
@@ -542,9 +545,7 @@ def _prepare_pack(pack):
     register_project_aliases(pack.get("config_aliases", {}))
 
     # Core APIs must be importable before a Pack registers its adapters.
-    for core_path in reversed([REPO_ROOT / "test-platform" / "common", REPO_ROOT / "test-platform", REPO_ROOT]):
-        if str(core_path) not in sys.path:
-            sys.path.insert(0, str(core_path))
+    platform_paths.install(REPO_ROOT)
 
     bootstrap = str(pack.get("bootstrap") or "").strip()
     if bootstrap:
@@ -572,8 +573,7 @@ def load_packs():
         return tuple(_PACKS)
     if _INITIALIZING:
         raise RuntimeError("Pack bootstrap 不得递归加载项目上下文")
-    if str(REPO_ROOT) not in sys.path:
-        sys.path.insert(0, str(REPO_ROOT))
+    platform_paths.install(REPO_ROOT)
     from platform_config import load_project_env
 
     load_project_env()

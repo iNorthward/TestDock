@@ -22,21 +22,17 @@
 """
 
 from __future__ import annotations
-
 import argparse
 import json
 import re
 from itertools import combinations
 from pathlib import Path
-
 from candidate_inputs import load_coverage as _load_coverage
 from candidate_inputs import load_openapi_snapshot, iter_openapi_operations
+import _platform_paths
+from project_inputs import pack_data_path, project_input_path
 
 ROOT = Path(__file__).resolve().parents[1]
-import sys
-
-sys.path.insert(0, str(ROOT / "scripts"))
-from project_inputs import pack_data_path, project_input_path
 
 LOCAL_OAS = project_input_path("PLATFORM_OAS_BASELINE", required=False)
 COVERAGE_JSON = pack_data_path("coverage.json")

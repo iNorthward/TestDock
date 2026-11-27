@@ -24,23 +24,24 @@ from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse, unquote
+import _platform_paths
+import platform_paths
+from timezone_config import configure_timezone
+from platform_config import panel_port
 
 ROOT = Path(__file__).resolve().parent
 REPO = ROOT.parent
-sys.path.insert(0, str(REPO))
-from timezone_config import configure_timezone  # noqa: E402
-from platform_config import panel_port  # noqa: E402
 
 configure_timezone()
 
 import catalog as cat  # noqa: E402
-from pack_registry import (
+from pack_registry import (  # noqa: E402
     dispatch_panel_extensions,
     load_panel_extensions,
     load_panel_services,
     panel_html_path,
     panel_pack_summaries,
-)  # noqa: E402
+)
 from project_paths import business_knowledge_subpath, pack_data_path  # noqa: E402
 
 PACK_SERVICES = load_panel_services(cat.PACKS)
@@ -52,7 +53,7 @@ import execution_jobs as jobs  # noqa: E402
 from execution_provenance import execution_metadata  # noqa: E402
 from identity_pool import redact_secrets  # noqa: E402
 
-from http_security import authorize, RequestRejected
+from http_security import authorize, RequestRejected  # noqa: E402
 
 PORT = panel_port()
 CATALOG_REVISION = 0
@@ -158,11 +159,9 @@ def _enrich_schema_patrol_result(result, *, write_report=False):
     """补全 Schema 巡检的影响分析与 Agent 提示。"""
     if not isinstance(result, dict):
         return result
-    scripts_dir = REPO / "scripts"
-    if str(scripts_dir) not in sys.path:
-        sys.path.insert(0, str(scripts_dir))
+    platform_paths.install(REPO)
     try:
-        import db_schema_impact_audit as dsia  # noqa: E402
+        import db_schema_impact_audit as dsia
 
         impact_out = dsia.run_audit(result, write_report=write_report and bool(result.get("has_changes")))
         result["impact"] = impact_out.get("impact")
@@ -243,9 +242,7 @@ def catalog_revision_payload():
 
 def run_catalog_validation():
     """调用 scripts/validate_catalog.py 的静态体检（不执行用例）。"""
-    scripts_dir = REPO / "scripts"
-    if str(scripts_dir) not in sys.path:
-        sys.path.insert(0, str(scripts_dir))
+    platform_paths.install(REPO)
     import validate_catalog as vc
 
     errors, warnings, stats = vc.check_structure()
@@ -322,9 +319,7 @@ def _save_schema_patrol_result(result):
 
 def _schema_patrol_sse(handler, max_workers=16):
     """SSE 流式 schema 巡检：读库结构并与本地缓存 diff。"""
-    scripts_dir = REPO / "scripts"
-    if str(scripts_dir) not in sys.path:
-        sys.path.insert(0, str(scripts_dir))
+    platform_paths.install(REPO)
     import sync_db_schema as sds
 
     handler.send_response(200)
@@ -361,9 +356,7 @@ def _schema_patrol_sse(handler, max_workers=16):
 
 def _schema_sync_sse(handler, max_workers=16):
     """SSE 流式更新 schema 本地缓存。"""
-    scripts_dir = REPO / "scripts"
-    if str(scripts_dir) not in sys.path:
-        sys.path.insert(0, str(scripts_dir))
+    platform_paths.install(REPO)
     import sync_db_schema as sds
 
     handler.send_response(200)
@@ -896,9 +889,7 @@ class H(BaseHTTPRequestHandler):
                 )
         elif p.path == "/api/env-preflight":
             try:
-                scripts_dir = REPO / "scripts"
-                if str(scripts_dir) not in sys.path:
-                    sys.path.insert(0, str(scripts_dir))
+                platform_paths.install(REPO)
                 from check_env import build_preflight_report
 
                 self._json(200, {"ok": True, "data": build_preflight_report()})
@@ -923,9 +914,7 @@ class H(BaseHTTPRequestHandler):
                     )
 
                 scorecard = {}
-                scripts_dir = REPO / "scripts"
-                if str(scripts_dir) not in sys.path:
-                    sys.path.insert(0, str(scripts_dir))
+                platform_paths.install(REPO)
                 try:
                     from coverage_scorecard import build_scorecard
 
@@ -1098,9 +1087,7 @@ class H(BaseHTTPRequestHandler):
                     self.close_connection = True
             elif path == "/api/db-schema/sync":
                 try:
-                    scripts_dir = REPO / "scripts"
-                    if str(scripts_dir) not in sys.path:
-                        sys.path.insert(0, str(scripts_dir))
+                    platform_paths.install(REPO)
                     import sync_db_schema as sds
 
                     result = sds.sync_schema(dry_run=False, json_output=False)

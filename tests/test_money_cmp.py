@@ -1,14 +1,11 @@
 from __future__ import annotations
-
-import sys
 from decimal import Decimal
 from pathlib import Path
 import unittest
+import _platform_paths
+from money_cmp import money_diff, money_eq, to_decimal
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "test-platform" / "common"))
-
-from money_cmp import money_diff, money_eq, to_decimal  # noqa: E402
 
 
 class MoneyCmpTest(unittest.TestCase):

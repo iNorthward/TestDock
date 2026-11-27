@@ -1,13 +1,10 @@
 from __future__ import annotations
-
-import sys
 from pathlib import Path
 import unittest
+import _platform_paths
+from db_reconcile_helpers import compare_totals, reconcile_aggregate
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "test-platform" / "common"))
-
-from db_reconcile_helpers import compare_totals, reconcile_aggregate  # noqa: E402
 
 
 class DbReconcileHelpersTest(unittest.TestCase):

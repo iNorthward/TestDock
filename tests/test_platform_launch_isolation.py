@@ -1,5 +1,4 @@
 from __future__ import annotations
-
 import os
 import json
 import shutil
@@ -10,13 +9,12 @@ import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
-
-ROOT = Path(__file__).resolve().parents[1]
-sys.path[:0] = [str(ROOT), str(ROOT / "scripts")]
-
+import _platform_paths
 from platform_config import panel_port
 from create_project_pack import create
 from export_platform import build
+
+ROOT = Path(__file__).resolve().parents[1]
 
 
 class PlatformLaunchIsolationTest(unittest.TestCase):

@@ -1,14 +1,13 @@
 """Contract tools use Pack policy instead of assuming Example Project routes and fields."""
 
-import sys
 from pathlib import Path
 import unittest
 from unittest.mock import patch
-
-ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "scripts"))
+import _platform_paths
 import apifox_contract_audit as audit
 import gen_interface_profile as profile
+
+ROOT = Path(__file__).resolve().parents[1]
 
 
 class ContractToolsPackScopeTests(unittest.TestCase):

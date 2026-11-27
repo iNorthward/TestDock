@@ -1,15 +1,12 @@
 """RFC 6238 HMAC-SHA1 TOTP：30 秒步长、6 位，使用附录 B 公开测试向量。"""
 
 from __future__ import annotations
-
-import sys
 import unittest
 from pathlib import Path
+import _platform_paths
+import totp_util
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "test-platform" / "common"))
-
-import totp_util
 
 # 公开种子 ASCII "12345678901234567890" 的 base32，不是业务凭据。
 RFC6238_SHA1_SECRET = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"

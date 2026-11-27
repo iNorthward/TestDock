@@ -14,12 +14,12 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 from unittest.mock import Mock, patch
-
-ROOT = Path(__file__).resolve().parents[1]
-sys.path[:0] = [str(ROOT / "test-platform"), str(ROOT / "test-platform/common")]
+import _platform_paths
 import execution_jobs as jobs
 from execution_queue import BoundedExecutor, QueueFull
 import server
+
+ROOT = Path(__file__).resolve().parents[1]
 
 
 class ExecutionShutdownTests(unittest.TestCase):
@@ -308,7 +308,6 @@ class ShutdownLoopbackTests(unittest.TestCase):
         self.assertEqual(payload["status"], "incomplete")
 
     def test_sigterm_waits_for_owned_pack_cleanup_and_persists_cancelled_job(self):
-        sys.path.insert(0, str(ROOT / "scripts"))
         from create_project_pack import create
         from export_platform import build
 

@@ -1,17 +1,13 @@
 from __future__ import annotations
-
-import sys
 import types
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
+import _platform_paths
+import server
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "test-platform"))
-sys.path.insert(0, str(ROOT / "test-platform" / "common"))
-
-import server  # noqa: E402
 
 
 class FakePostHandler:

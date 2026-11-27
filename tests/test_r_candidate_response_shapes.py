@@ -1,13 +1,10 @@
 from __future__ import annotations
-
-import sys
 import unittest
 from pathlib import Path
+import _platform_paths
+import gen_r_series_candidates as gen_r
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "scripts"))
-
-import gen_r_series_candidates as gen_r  # noqa: E402
 
 
 def _response(schema: dict, media_type: str = "application/json") -> dict:

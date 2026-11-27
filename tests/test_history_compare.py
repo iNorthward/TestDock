@@ -1,8 +1,6 @@
-import sys
 import unittest
-from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "test-platform"))
+import _platform_paths
 from history_compare import compare_runs
 
 

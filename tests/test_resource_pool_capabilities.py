@@ -1,16 +1,15 @@
 """Project taxonomy, optional resources and cross-project isolation contracts."""
 
 import os
-import sys
 import unittest
 from pathlib import Path
 from unittest.mock import patch
-
-ROOT = Path(__file__).resolve().parents[1]
-sys.path[:0] = [str(ROOT / "test-platform")]
+import _platform_paths
 import identity_pool as pool
 from resource_pool_config import resource_pool_definition
 from identity_pool_audit_core import build_audit, plan_safe_changes
+
+ROOT = Path(__file__).resolve().parents[1]
 
 
 class ResourceCapabilitiesTests(unittest.TestCase):

@@ -1,17 +1,13 @@
 from __future__ import annotations
-
 import json
-import sys
 import tempfile
 import unittest
 from pathlib import Path
+import _platform_paths
+import identity_pool_audit_core as auditlib
+import identity_pool_audit as auditcli
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "scripts"))
-sys.path.insert(0, str(ROOT / "test-platform"))
-
-import identity_pool_audit_core as auditlib  # noqa: E402
-import identity_pool_audit as auditcli  # noqa: E402
 
 
 class IdentityPoolAuditTests(unittest.TestCase):

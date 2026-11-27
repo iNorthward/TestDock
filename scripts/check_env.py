@@ -8,9 +8,10 @@ import argparse
 import importlib.util
 import json
 import os
-import sys
 from pathlib import Path
 from typing import Mapping
+
+import _platform_paths
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -91,9 +92,6 @@ def _case_files(root: Path, case_dirs=None) -> list[Path]:
     if case_dirs is None:
         if root.resolve() != REPO_ROOT:
             return []
-        platform_dir = root / "test-platform"
-        if str(platform_dir) not in sys.path:
-            sys.path.insert(0, str(platform_dir))
         from pack_registry import load_packs
 
         case_dirs = [path for pack in load_packs() for path in pack.get("case_dirs") or []]
@@ -110,9 +108,6 @@ def _case_files(root: Path, case_dirs=None) -> list[Path]:
 def _pool_status(root: Path) -> dict:
     if root.resolve() != REPO_ROOT:
         return {}
-    platform_dir = root / "test-platform"
-    if str(platform_dir) not in sys.path:
-        sys.path.insert(0, str(platform_dir))
     from identity_pool import panel_snapshot
 
     categories = panel_snapshot().get("categories") or {}
@@ -147,7 +142,6 @@ def _optional_section(env: Mapping[str, object], name: str, names, *, any_is_eno
 def _pack_optional_checks(root):
     if root.resolve() != REPO_ROOT:
         return []
-    sys.path.insert(0, str(root / "test-platform"))
     from pack_registry import load_packs
 
     return [check for pack in load_packs() for check in pack.get("optional_environment_checks", [])]
@@ -276,9 +270,6 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args()
-    root = REPO_ROOT
-    if str(root) not in sys.path:
-        sys.path.insert(0, str(root))
     from platform_config import load_project_env
 
     load_project_env()

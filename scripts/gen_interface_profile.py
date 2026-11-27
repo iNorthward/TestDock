@@ -13,7 +13,6 @@ Agent/人工补全业务口径后确认，再据此写 R/F/D/E/LIVE 用例。接
 """
 
 from __future__ import annotations
-
 import argparse
 import json
 import os
@@ -21,12 +20,9 @@ import re
 import sys
 from datetime import date
 from pathlib import Path
-
 from atomic_file import atomic_write_text
 from candidate_inputs import HTTP_METHODS, load_openapi_snapshot, iter_openapi_operations
-
-ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT))
+import _platform_paths
 from project_inputs import (
     business_knowledge_path,
     business_knowledge_subpath,
@@ -34,7 +30,9 @@ from project_inputs import (
     pack_data_path,
     project_input_path,
     project_input_setting,
-)  # noqa: E402
+)
+
+ROOT = Path(__file__).resolve().parents[1]
 
 init_project_pack(ROOT)
 

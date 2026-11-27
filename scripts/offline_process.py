@@ -11,7 +11,9 @@ import subprocess
 import sys
 import tempfile
 
+import _platform_paths
 import offline_runtime
+import platform_paths
 
 CODE_ROOT = Path(__file__).resolve().parents[1]
 
@@ -56,7 +58,7 @@ def system_command(command, profile):
 
 
 def execute(root, plan, *, fixtures=None, inputs=None):
-    sys.path[:0] = [str(CODE_ROOT), str(CODE_ROOT / "test-platform")]
+    platform_paths.install(CODE_ROOT)
     from pack_registry import load_packs
     from timezone_config import configured_env_file
 

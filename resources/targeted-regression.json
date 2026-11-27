@@ -54,7 +54,12 @@
         "scripts/load_env.sh",
         "stop.sh",
         "platform_protocol.py",
-        "platform_capabilities.py"
+        "platform_capabilities.py",
+        "platform_paths.py",
+        "scripts/_platform_paths.py",
+        "test-platform/_platform_paths.py",
+        "test-platform/common/_platform_paths.py",
+        "tests/_platform_paths.py"
       ],
       "python": [
         "test_platform_isolation",
@@ -66,7 +71,8 @@
         "test_platform_portability",
         "test_resource_pool_capabilities",
         "test_platform_protocol",
-        "test_execution_shutdown"
+        "test_execution_shutdown",
+        "test_platform_paths"
       ],
       "javascript": []
     },

@@ -2,17 +2,14 @@
 """Resolve a launch context without installing adapters or importing cases."""
 
 from __future__ import annotations
-
-import sys
 import os
 import argparse
 from pathlib import Path
-
-ROOT = Path(__file__).resolve().parents[1]
-sys.path[:0] = [str(ROOT), str(ROOT / "test-platform")]
-
+import _platform_paths
 from platform_config import load_project_env, panel_port
 from pack_registry import _configured_pack_id, _read_candidates, _select
+
+ROOT = Path(__file__).resolve().parents[1]
 
 
 def _launch_pack():

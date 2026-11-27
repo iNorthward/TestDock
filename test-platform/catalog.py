@@ -11,14 +11,13 @@ import threading
 from functools import wraps
 from collections import Counter
 from pathlib import Path
+import _platform_paths
+from pack_registry import case_module_name, case_source_files, load_catalog_extensions, load_packs
+from execution_guard import ExecutionBusy, resource_guard
+from execution_jobs import JobCancelled, JobTimedOut, checkpoint
 
 ROOT = Path(__file__).resolve().parent
 REPO_ROOT = ROOT.parent
-if str(REPO_ROOT) not in sys.path:
-    sys.path.insert(0, str(REPO_ROOT))
-from pack_registry import case_module_name, case_source_files, load_catalog_extensions, load_packs  # noqa: E402
-from execution_guard import ExecutionBusy, resource_guard  # noqa: E402
-from execution_jobs import JobCancelled, JobTimedOut, checkpoint  # noqa: E402
 
 
 class RegistryLock:
@@ -125,8 +124,6 @@ PACKS = load_packs()
 MODULE_ORDER_HINT = [name for pack in PACKS for name in pack["module_order_hint"]]
 NAV_TREE = [node for pack in PACKS for node in pack["navigation"]]
 COMMON_ROOT = ROOT / "common"
-if COMMON_ROOT.is_dir() and str(COMMON_ROOT) not in sys.path:
-    sys.path.insert(0, str(COMMON_ROOT))
 
 from case_result_status import normalize_case_result, summarize_cases  # noqa: E402
 from security_helpers import guard_unscoped_write, guard_write_case  # noqa: E402

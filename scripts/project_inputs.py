@@ -2,17 +2,16 @@
 
 from __future__ import annotations
 
-import sys
 from pathlib import Path
+
+import _platform_paths
+import platform_paths
 
 
 def init_project_pack(repo_root: Path | None = None):
     """Load dotenv and selected pack defaults without importing case modules."""
     root = Path(repo_root or Path(__file__).resolve().parents[1]).resolve()
-    platform_dir = root / "test-platform"
-    for entry in (root, platform_dir):
-        if str(entry) not in sys.path:
-            sys.path.insert(0, str(entry))
+    platform_paths.install(root)
     from pack_registry import load_packs
 
     return load_packs()

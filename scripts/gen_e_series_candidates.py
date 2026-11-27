@@ -37,20 +37,17 @@
 """
 
 from __future__ import annotations
-
 import argparse
 import json
 import re
 from pathlib import Path
-
 from candidate_inputs import load_coverage as _load_coverage
 from candidate_inputs import load_openapi_snapshot, iter_openapi_operations
+import _platform_paths
+from openapi_contract import resolve_schema, schema_issues
+from project_inputs import init_project_pack, pack_data_path, project_input_path
 
 ROOT = Path(__file__).resolve().parents[1]
-import sys
-
-sys.path.insert(0, str(ROOT / "scripts"))
-from project_inputs import init_project_pack, pack_data_path, project_input_path
 
 LOCAL_OAS = project_input_path("PLATFORM_OAS_BASELINE", required=False)
 COVERAGE_JSON = pack_data_path("coverage.json")
@@ -101,8 +98,6 @@ SINGLE_RESOURCE_PATTERN = r"/(detail|info|view|get)(/|$)"
 
 # 创建类写接口：重复提交应幂等或拒绝
 CREATE_LIKE_PATTERN = r"/(create|save|submit|add|apply|bind|open)(/|$)"
-
-from openapi_contract import resolve_schema, schema_issues
 
 
 def load_coverage(*, required: bool = False) -> dict[str, dict]:

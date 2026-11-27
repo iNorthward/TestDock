@@ -6,18 +6,16 @@
 """
 
 from __future__ import annotations
-
 import os
-import sys
 import unittest
 import uuid
 from pathlib import Path
 from unittest.mock import patch
-
-ROOT = Path(__file__).resolve().parents[1]
-sys.path[:0] = [str(ROOT), str(ROOT / "test-platform/common")]
+import _platform_paths
 import db_conn
 import platform_config
+
+ROOT = Path(__file__).resolve().parents[1]
 
 _KEYS = ("HOST", "USER", "PASSWORD", "DB")
 CONFIGURED = all(os.environ.get("PLATFORM_TEST_MYSQL_" + key) for key in _KEYS)

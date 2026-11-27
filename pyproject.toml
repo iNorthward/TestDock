@@ -13,9 +13,9 @@ exclude = ["*.md"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "B"]
-ignore = [
-    # Line length is the formatter's job; long strings and comments stay readable as written.
-    "E501",
-    # Entry points extend sys.path before importing Core modules. Remove once Core is an importable package.
-    "E402",
-]
+# E501: line length is the formatter's job; long strings and comments stay readable as written.
+ignore = ["E501"]
+
+[tool.ruff.lint.pyflakes]
+# Imported for its effect: installs the platform import paths (see platform_paths.py).
+allowed-unused-imports = ["_platform_paths"]

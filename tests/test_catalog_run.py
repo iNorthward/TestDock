@@ -1,15 +1,12 @@
 from __future__ import annotations
-
 import os
-import sys
 from pathlib import Path
 import unittest
 from unittest.mock import Mock, patch
+import _platform_paths
+import catalog
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "test-platform"))
-
-import catalog  # noqa: E402
 
 
 class CatalogRunTest(unittest.TestCase):

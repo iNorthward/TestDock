@@ -5,11 +5,10 @@ import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
-
+import _platform_paths
+import sync_agent_rules as rules
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "scripts"))
-import sync_agent_rules as rules
 
 
 class SyncAgentRulesTests(unittest.TestCase):

@@ -1,7 +1,5 @@
 from __future__ import annotations
-
 from contextlib import closing
-
 import os
 import subprocess
 import sys
@@ -11,12 +9,10 @@ from pathlib import Path
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import patch
+import _platform_paths
+import run_history as history
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "test-platform"))
-sys.path.insert(0, str(ROOT / "test-platform" / "common"))
-
-import run_history as history  # noqa: E402
 
 
 class RunHistoryTest(unittest.TestCase):

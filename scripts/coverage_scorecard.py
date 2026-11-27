@@ -18,22 +18,18 @@
 """
 
 from __future__ import annotations
-
 import argparse
 import json
-import sys
 from pathlib import Path
+import _platform_paths
+import gen_e_series_candidates as gen_e
+import gen_f_series_candidates as gen_f
+import gen_d_series_candidates as gen_d
+import gen_r_series_candidates as gen_r
+from candidate_inputs import iter_openapi_operations, load_coverage, load_openapi_snapshot
+from project_inputs import pack_data_path
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "scripts"))
-sys.path.insert(0, str(ROOT / "test-platform"))
-
-import gen_e_series_candidates as gen_e  # noqa: E402
-import gen_f_series_candidates as gen_f  # noqa: E402
-import gen_d_series_candidates as gen_d  # noqa: E402
-import gen_r_series_candidates as gen_r  # noqa: E402
-from candidate_inputs import iter_openapi_operations, load_coverage, load_openapi_snapshot  # noqa: E402
-from project_inputs import pack_data_path  # noqa: E402
 
 
 def _non_negative_int(value: str) -> int:
