@@ -115,7 +115,7 @@ def install():
 
 TokenProvider 实现 get_token(username, tenant_id)。ProjectHeaders 实现 build_headers(token=None, **options) 和 validate_headers(headers)，负责全部项目 header。ResponseEnvelope 实现 is_ok、is_reject、business_code、message、data、normalize_code、validate_envelope；不要猜 success/code/data。精度敏感项目可以注册 ResponseDecoder.decode_json(text, method, url)，先明确解码后的原始数字策略。
 
-案例构造 ApiSession(tenant=..., base=..., default_user=..., role=..., transport=...)；base 明确，role 只是会话上下文，项目不必使用默认 cli/mgr helpers。mock transport.request(method,url,headers,data,timeout) 返回 (http_status, decoded_body)，真实网络默认 transport 由统一 HTTP 入口提供。认证缓存、刷新和凭据访问放项目 TokenProvider。禁止在 Core 写 OAuth、签名、业务路径或默认用户。
+案例构造 ApiSession(tenant=..., base=..., default_user=..., role=..., transport=...)；base 明确，role 只是会话上下文，项目不必使用默认 cli/mgr helpers。mock transport.request(method,url,headers,data,timeout) 返回 (http_status, decoded_body)，真实网络默认 transport 由统一 HTTP 入口提供。认证缓存、刷新和凭据访问放项目 TokenProvider；认证 token 的过期与跨线程登录复用由 Pack 的 TokenProvider 管理，Core 不假设 token 的有效期。禁止在 Core 写 OAuth、签名、业务路径或默认用户。
 
 API 1.1 另提供可选的 RequestEncoder、RequestSigner、PreparedHttpTransport 和不可变 PreparedRequest。通过 ApiSession 的 request_encoder/request_signer/prepared_transport 显式采用；准备正文只编码一次，签名与实际发送共用 bytes，准备路径拒绝重定向。旧 transport 继续接收 Python data；不能与新准备协议混用。`data=None` 仍无正文，`data=JSON_NULL` 明确 JSON null，`raw_body=b''` 明确空正文。详见[请求准备与签名](../guides/请求准备与签名.md)与 `examples/adapter_recipes/signing.py`。算法、查询规则和精确金额编码仍归 Pack。
 
