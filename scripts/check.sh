@@ -9,4 +9,6 @@ python3 scripts/check_neutral_distribution.py --json
 python3 scripts/check_platform_isolation.py --json
 python3 scripts/validate_catalog.py --strict
 bash scripts/check_style.sh
+python3 scripts/targeted_regression.py --audit
+python3 scripts/export_platform.py --check-seal
 python3 scripts/targeted_regression.py "$@"

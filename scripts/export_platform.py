@@ -149,6 +149,24 @@ def seal_source(source=ROOT):
     return path
 
 
+def seal_status(source=ROOT):
+    """Compare the sealed inventory with the files on disk, without changing either."""
+    source = Path(source).resolve()
+    sealed = read_source_inventory(source)
+    current = {}
+    for relative in _source_inputs(source):
+        path = declared_file(source, relative)
+        current[relative] = sha256_file(path) if path is not None else None
+    report = {
+        "changed": sorted(name for name in sealed.keys() & current.keys() if current[name] not in (None, sealed[name])),
+        "missing": sorted(name for name, digest in current.items() if digest is None),
+        "unsealed": sorted(name for name in current.keys() - sealed.keys() if current[name] is not None),
+        "removed": sorted(sealed.keys() - current.keys()),
+    }
+    report["ok"] = not any(report.values())
+    return report
+
+
 def _copy_verified(source, destination, files):
     for relative, saved_hash in files.items():
         origin = declared_file(source, relative)
@@ -296,13 +314,22 @@ def main():
     action = parser.add_mutually_exclusive_group(required=True)
     action.add_argument("--output", type=Path)
     action.add_argument("--seal-source", action="store_true", help="维护者确认中性源码后刷新逐文件摘要")
+    action.add_argument("--check-seal", action="store_true", help="只核对摘要清单是否与当前源码一致，不修改")
     parser.add_argument("--pack", action="append", default=[])
     parser.add_argument("--neutral-source", type=Path, help="原始中性发行的 platform 目录")
     args = parser.parse_args()
-    if args.seal_source and (args.pack or args.neutral_source):
-        parser.error("--seal-source 不能与 --pack 或 --neutral-source 同时使用")
+    if (args.seal_source or args.check_seal) and (args.pack or args.neutral_source):
+        parser.error("--seal-source / --check-seal 不能与 --pack 或 --neutral-source 同时使用")
     try:
-        if args.seal_source:
+        if args.check_seal:
+            report = seal_status()
+            print(json.dumps(report, ensure_ascii=False, indent=2))
+            if not report["ok"]:
+                print(
+                    "摘要清单已过期；审阅改动后运行 python3 scripts/export_platform.py --seal-source", file=sys.stderr
+                )
+                return 1
+        elif args.seal_source:
             print(seal_source())
         else:
             print(build(args.output, pack_ids=args.pack, neutral_source=args.neutral_source))
@@ -311,4 +338,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

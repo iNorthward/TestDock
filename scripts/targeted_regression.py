@@ -137,6 +137,53 @@ def load_groups():
     return groups
 
 
+SOURCE_SUFFIXES = (".py", ".js", ".cjs", ".mjs", ".sh", ".html")
+PLATFORM_SOURCE_PATTERNS = (
+    "*.py",
+    "*.sh",
+    "scripts/*",
+    "test-platform/*",
+    "test-platform/common/*",
+    "assets/*",
+    "examples/**/*",
+)
+
+
+def convention_tests(relative, root=ROOT):
+    """A platform source selects its same-named test (x-y.js -> test_x_y.js) without a manifest entry."""
+    path = Path(relative)
+    if path.parts[:1] in (("tests",), ("packs",)) or path.suffix not in (".py", ".js", ".cjs", ".mjs"):
+        return [], []
+    name = "test_" + re.sub(r"[^0-9A-Za-z]+", "_", path.stem)
+    if path.suffix == ".py":
+        return ([name] if (root / "tests" / (name + ".py")).is_file() else []), []
+    return [], (["tests/" + name + ".js"] if (root / "tests" / (name + ".js")).is_file() else [])
+
+
+def platform_sources(groups, root=ROOT):
+    """Platform-owned files a change could touch, found on disk so the audit needs no Git."""
+    found = set()
+    for pattern in (*PLATFORM_SOURCE_PATTERNS, *getattr(groups, "required_sources", ())):
+        for path in Path(root).glob(pattern):
+            relative = path.relative_to(root).as_posix()
+            wanted = path.suffix in SOURCE_SUFFIXES or pattern in getattr(groups, "required_sources", ())
+            if path.is_file() and wanted and "__pycache__" not in path.parts and not relative.startswith("tests/"):
+                found.add(relative)
+    return sorted(found)
+
+
+def audit(groups, root=ROOT):
+    """Find manifest entries that name no file, and sources that would select no test."""
+    dead = sorted(
+        f"{name}: {pattern}"
+        for name, group in groups.items()
+        for pattern in group.get("sources", [])
+        if not any(mark in pattern for mark in "*?[") and not platform_paths.resolve(pattern, root).exists()
+    )
+    unmapped = build_plan(groups, platform_sources(groups, root), root=root)["unmappedSources"]
+    return {"ok": not dead and not unmapped, "deadSources": dead, "unmappedSources": unmapped}
+
+
 def changed_files(*, staged=False):
     command = ["git", "diff", "--no-renames", "--name-only", "-z"]
     command += ["--cached"] if staged else ["HEAD"]
@@ -163,8 +210,12 @@ def build_plan(groups, files, selected=(), root=ROOT):
             if any(fnmatch.fnmatchcase(relative, p) for p in group.get("sources", []))
             and not any(fnmatch.fnmatchcase(relative, p) for p in group.get("exclude_sources", []))
         ]
-        mapping[relative] = matches
-        chosen.update(matches)
+        by_name = convention_tests(relative, root)
+        python.update(by_name[0])
+        javascript.update(by_name[1])
+        mapping[relative] = matches + (["convention"] if any(by_name) else [])
+        matches = mapping[relative]
+        chosen.update(name for name in matches if name != "convention")
         path = platform_paths.resolve(relative, root)
         if relative.startswith("tests/test_") and path.suffix == ".py":
             if path.is_file():
@@ -181,7 +232,7 @@ def build_plan(groups, files, selected=(), root=ROOT):
             if path.is_file():
                 javascript.add(relative)
         elif not matches and (
-            path.suffix in (".py", ".js", ".cjs", ".mjs", ".sh", ".html")
+            path.suffix in SOURCE_SUFFIXES
             or any(fnmatch.fnmatchcase(relative, p) for p in getattr(groups, "required_sources", ()))
         ):
             unknown.append(relative)
@@ -216,10 +267,15 @@ def main():
     parser.add_argument("--group", action="append", default=[], help="指定清单中的回归组，可重复")
     parser.add_argument("--file", action="append", default=[], help="预览或测试指定源码影响，可重复")
     parser.add_argument("--plan", action="store_true", help="只输出选择计划，不运行测试")
+    parser.add_argument("--audit", action="store_true", help="只核对清单：失效的路径条目与没有任何测试覆盖的源码")
     parser.add_argument("--report", type=Path, help="保存 JSON 结果（建议 docs/reports 或临时目录）")
     args = parser.parse_args()
     try:
         groups = load_groups()
+        if args.audit:
+            report = audit(groups)
+            print(json.dumps(report, ensure_ascii=False, indent=2))
+            return 0 if report["ok"] else 1
         files = args.file or (
             changed_files(staged=args.staged) if args.changed or args.staged or not args.group else []
         )

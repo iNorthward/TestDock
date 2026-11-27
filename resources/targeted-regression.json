@@ -60,7 +60,8 @@
         "scripts/_platform_paths.py",
         "test-platform/_platform_paths.py",
         "test-platform/common/_platform_paths.py",
-        "tests/_platform_paths.py"
+        "tests/_platform_paths.py",
+        "examples/demo_pack/*.py"
       ],
       "python": [
         "test_platform_isolation",
@@ -103,7 +104,8 @@
       "sources": [
         "test-platform/identity_pool*.py",
         "tests/identity_fixtures.py",
-        "test-platform/common/totp_util.py"
+        "test-platform/common/totp_util.py",
+        "packs/*/data/identity_pool.example.json"
       ],
       "python": [
         "test_identity_pool_audit",
@@ -133,8 +135,6 @@
         "scripts/targeted_regression.py",
         "resources/targeted-regression.json",
         "packs/*/regression.json",
-        "check.sh",
-        "scripts/install-git-hooks.sh",
         "scripts/check_case_doc_sync.py",
         "scripts/sync_agent_rules.py",
         "agent-rules/*.md",
@@ -145,7 +145,9 @@
         "scripts/check.sh",
         "scripts/check_style.sh",
         "pyproject.toml",
-        "requirements-dev.txt"
+        "requirements-dev.txt",
+        "scripts/sync_claude_rules.py",
+        "scripts/pre-commit.sh"
       ],
       "python": [
         "test_targeted_regression",
@@ -179,7 +181,8 @@
         "tests/test_workbench_components.js",
         "tests/test_theme_contract.js",
         "tests/test_security_client.js",
-        "tests/test_insights_script.js"
+        "tests/test_insights_script.js",
+        "tests/test_document_reader.js"
       ]
     },
     "ui-scenes": {
@@ -247,7 +250,8 @@
       ],
       "python": [
         "test_platform_distribution_runtime",
-        "test_pagination_helpers"
+        "test_pagination_helpers",
+        "test_time_cst"
       ],
       "javascript": []
     },
@@ -333,7 +337,8 @@
         "test-platform/manifest_schema.py",
         "scripts/gen_pack_manifest_reference.py",
         "resources/pack.schema.json",
-        "docs/guides/Pack清单字段参考.md"
+        "docs/guides/Pack清单字段参考.md",
+        "examples/demo_pack/*.py"
       ],
       "python": [
         "test_agent_onboarding",

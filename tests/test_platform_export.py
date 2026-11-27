@@ -1,10 +1,13 @@
 """Physical distribution split and reinstallation in isolated copies."""
 
+import json
 from pathlib import Path
 import shutil
 import tempfile
 import unittest
+from unittest.mock import patch
 import _platform_paths
+import export_platform
 from export_platform import build, _tree_files
 from create_project_pack import create
 from platform_release import verify_release
@@ -103,3 +106,49 @@ class PlatformExportTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "原始发行文件摘要不匹配"):
                 build(temp / "different", neutral_source=original)
             self.assertFalse((temp / "different").exists())
+
+
+class SealStatusTests(unittest.TestCase):
+    def source(self, directory):
+        root = Path(directory).resolve()
+        for name, text in (("a.py", "a = 1\n"), ("b.py", "b = 2\n")):
+            (root / "scripts").mkdir(exist_ok=True)
+            (root / "scripts" / name).write_text(text)
+        (root / "resources").mkdir()
+        inventory = {name: export_platform.sha256_file(root / name) for name in ("scripts/a.py", "scripts/b.py")}
+        (root / export_platform.SOURCE_INVENTORY).write_text(json.dumps({"version": 1, "files": inventory}))
+        return root
+
+    def status(self, root, inputs):
+        with patch.object(export_platform, "_source_inputs", return_value=inputs):
+            return export_platform.seal_status(root)
+
+    def test_untouched_sources_match_their_seal(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = self.source(directory)
+            report = self.status(root, ["scripts/a.py", "scripts/b.py"])
+        self.assertEqual(report, {"changed": [], "missing": [], "unsealed": [], "removed": [], "ok": True})
+
+    def test_each_kind_of_drift_is_named_and_nothing_is_rewritten(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = self.source(directory)
+            before = (root / export_platform.SOURCE_INVENTORY).read_bytes()
+            (root / "scripts/a.py").write_text("a = 3\n")
+            (root / "scripts/c.py").write_text("c = 4\n")
+            report = self.status(root, ["scripts/a.py", "scripts/c.py", "scripts/d.py"])
+            self.assertEqual((root / export_platform.SOURCE_INVENTORY).read_bytes(), before)
+        self.assertEqual(
+            report,
+            {
+                "changed": ["scripts/a.py"],
+                "missing": ["scripts/d.py"],
+                "unsealed": ["scripts/c.py"],
+                "removed": ["scripts/b.py"],
+                "ok": False,
+            },
+        )
+
+    def test_repository_seal_is_current(self):
+        self.assertEqual(
+            export_platform.seal_status(), {"changed": [], "missing": [], "unsealed": [], "removed": [], "ok": True}
+        )

@@ -200,3 +200,73 @@ class TargetedRegressionTests(unittest.TestCase):
                 self.assertIn("保留的历史差异", output.getvalue())
                 if expected:
                     self.assertIn("NEW-R01", output.getvalue())
+
+
+class ManifestMaintenanceTests(unittest.TestCase):
+    def tree(self, directory, files):
+        root = Path(directory)
+        for relative in files:
+            (root / relative).parent.mkdir(parents=True, exist_ok=True)
+            (root / relative).write_text("")
+        return root
+
+    def test_same_named_test_is_selected_without_a_manifest_entry(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = self.tree(
+                directory,
+                [
+                    "scripts/report_tool.py",
+                    "tests/test_report_tool.py",
+                    "assets/data-grid.js",
+                    "tests/test_data_grid.js",
+                ],
+            )
+            plan = gate.build_plan(
+                gate.RegressionGroups(), ["scripts/report_tool.py", "assets/data-grid.js"], root=root
+            )
+        self.assertEqual(plan["python"], ["test_report_tool"])
+        self.assertEqual(plan["javascript"], ["tests/test_data_grid.js"])
+        self.assertEqual(plan["unmappedSources"], [])
+        self.assertEqual(plan["sourceMapping"]["scripts/report_tool.py"], ["convention"])
+
+    def test_convention_adds_to_a_group_and_never_replaces_it(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = self.tree(
+                directory, ["scripts/report_tool.py", "tests/test_report_tool.py", "tests/test_reports.py"]
+            )
+            groups = gate.RegressionGroups(
+                {"reports": {"sources": ["scripts/report_*.py"], "python": ["test_reports"]}}
+            )
+            plan = gate.build_plan(groups, ["scripts/report_tool.py"], root=root)
+        self.assertEqual(plan["python"], ["test_report_tool", "test_reports"])
+        self.assertEqual(plan["groups"], ["reports"])
+
+    def test_source_without_group_or_same_named_test_still_blocks(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = self.tree(directory, ["scripts/orphan.py", "packs/app/server.py", "tests/test_server.py"])
+            plan = gate.build_plan(gate.RegressionGroups(), ["scripts/orphan.py", "packs/app/server.py"], root=root)
+        # A Pack source never borrows a platform test of the same name.
+        self.assertEqual(plan["unmappedSources"], ["scripts/orphan.py", "packs/app/server.py"])
+        self.assertEqual(plan["python"], [])
+
+    def test_audit_reports_dead_entries_and_untested_sources(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = self.tree(
+                directory, ["scripts/kept.py", "scripts/orphan.sh", "tests/test_kept.py", "assets/tool.js"]
+            )
+            groups = gate.RegressionGroups(
+                {
+                    "tools": {
+                        "sources": ["scripts/gone.py", "assets/*.js", "scripts/missing-*.py"],
+                        "python": ["test_kept"],
+                    }
+                }
+            )
+            report = gate.audit(groups, root)
+        self.assertEqual(report["deadSources"], ["tools: scripts/gone.py"])
+        self.assertEqual(report["unmappedSources"], ["scripts/orphan.sh"])
+        self.assertFalse(report["ok"])
+
+    def test_repository_manifest_has_no_dead_entry_and_every_source_selects_a_test(self):
+        report = gate.audit(gate.load_groups())
+        self.assertEqual((report["deadSources"], report["unmappedSources"]), ([], []))
