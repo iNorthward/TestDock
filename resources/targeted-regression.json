@@ -34,7 +34,8 @@
         "test_recheck_fixes",
         "test_execution_safety_fixes",
         "test_execution_shutdown",
-        "test_task_evidence_recipe"
+        "test_task_evidence_recipe",
+        "test_panel_routes"
       ],
       "javascript": []
     },

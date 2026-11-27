@@ -511,6 +511,554 @@ def _panel_navigation(handler, path):
     )
 
 
+# Routes are tried in registration order, so each table reads like the chain it replaced.
+_GET_OPEN_ROUTES, _GET_CORE_ROUTES, _GET_ROUTES, _POST_ROUTES = [], [], [], []
+
+
+def _route(table, *paths, prefix=None, when=None):
+    """Register a handler for exact paths, a path prefix, or a path predicate."""
+
+    def register(function):
+        table.append((paths, prefix, when, function))
+        return function
+
+    return register
+
+
+def _find_route(table, path):
+    for paths, prefix, when, function in table:
+        if path in paths or (prefix is not None and path.startswith(prefix)) or (when is not None and when(path)):
+            return function
+    return None
+
+
+@_route(_GET_OPEN_ROUTES, "/api/session")
+def _get_session(handler, p, qs):
+    handler._json(200, {"ok": True, "token": handler.server.session_token})
+    return
+
+
+@_route(_GET_CORE_ROUTES, "/api/document")
+def _get_document(handler, p, qs):
+    relative = (qs.get("path") or [""])[0]
+    document = (REPO / relative).resolve()
+    roots = [REPO / "docs", REPO / "examples" / "adapter_recipes"]
+    if document.suffix != ".md" or not any(document.is_relative_to(root.resolve()) for root in roots):
+        handler._json(403, {"ok": False, "error": "文档路径不允许访问"})
+        return
+    try:
+        handler._json(200, {"ok": True, "data": {"content": document.read_text(encoding="utf-8")}})
+    except OSError:
+        handler._json(404, {"ok": False, "error": "文档不存在或不可读"})
+    return
+
+
+@_route(_GET_CORE_ROUTES, when=_document_path)
+def _get_document_page(handler, p, qs):
+    handler._html((ROOT / "document.html"))
+    return
+
+
+@_route(_GET_CORE_ROUTES, when=UI_SCENE_PAGES.__contains__)
+def _get_ui_scene_page(handler, p, qs):
+    handler._html(ROOT / UI_SCENE_PAGES[p.path])
+    return
+
+
+@_route(_GET_CORE_ROUTES, "/api/whitepaper")
+def _get_whitepaper(handler, p, qs):
+    document = REPO / "docs" / "architecture" / "TEST_PLATFORM_ARCHITECTURE.md"
+    try:
+        handler._json(200, {"ok": True, "data": {"content": document.read_text(encoding="utf-8")}})
+    except OSError:
+        handler._json(404, {"ok": False, "error": "平台白皮书文件不可读"})
+    return
+
+
+@_route(_GET_CORE_ROUTES, "/api/platform")
+def _get_platform(handler, p, qs):
+    from resource_pool_config import selected_definition
+    from pack_registry import diagnostic_capabilities
+    from platform_protocol import API_VERSION, FEATURES, compatibility
+    from platform_capabilities import adoption_report
+    from execution_provenance import runtime_source_status
+
+    handler._json(
+        200,
+        {
+            "ok": True,
+            "data": {
+                "pack": cat.PACKS[0]["id"],
+                "platformApiVersion": API_VERSION,
+                "platformFeatures": sorted(FEATURES),
+                "compatibility": compatibility(cat.PACKS[0]),
+                "resourcePool": selected_definition(),
+                "diagnostics": diagnostic_capabilities(cat.PACKS[0]),
+                "runtimeSource": runtime_source_status(),
+                "capabilityAdoption": adoption_report(
+                    json.loads(cat.PACKS[0]["manifest_path"].read_text(encoding="utf-8")),
+                    root=REPO,
+                    pack_id=cat.PACKS[0]["id"],
+                ),
+                "name": cat.PACKS[0].get("display_name", cat.PACKS[0]["id"]),
+            },
+        },
+    )
+    return
+
+
+@_route(_GET_CORE_ROUTES, "/api/execution/queue")
+def _get_execution_queue(handler, p, qs):
+    handler._json(200, {"ok": True, "data": jobs.get_executor().snapshot()})
+    return
+
+
+@_route(_GET_CORE_ROUTES, "/api/execution/receipt")
+def _get_execution_receipt(handler, p, qs):
+    try:
+        identity = parse_qs(p.query, keep_blank_values=True)
+        if set(identity) != {"requestId", "kind"} or any(len(values) != 1 for values in identity.values()):
+            raise ValueError("请各提供一个 requestId 和任务 kind")
+        receipt = jobs.get_store().request_receipt(identity["requestId"][0], kind=identity["kind"][0])
+        if receipt is None:
+            handler._json(
+                404,
+                {
+                    "ok": None,
+                    "status": "incomplete",
+                    "data": {"state": "not_found"},
+                    "error": "未找到原请求回执；业务结果仍待确认",
+                },
+            )
+        else:
+            handler._json(200, {"ok": True, "data": receipt})
+    except ValueError as exc:
+        handler._json(400, {"ok": False, "error": str(exc)})
+    return
+
+
+@_route(_GET_CORE_ROUTES, "/api/execution/job")
+def _get_execution_job(handler, p, qs):
+    try:
+        job = jobs.get_store().get((qs.get("id") or [None])[0])
+        handler._json(200 if job else 404, {"ok": bool(job), "data": job, "error": None if job else "任务不存在"})
+    except ValueError as exc:
+        handler._json(400, {"ok": False, "error": str(exc)})
+    except Exception as exc:
+        handler._json(500, {"ok": False, "error": str(exc)})
+    return
+
+
+@_route(_GET_ROUTES, prefix="/assets/")
+def _get_asset(handler, p, qs):
+    handler._serve_repo_asset(p.path[len("/assets/") :])
+
+
+@_route(_GET_ROUTES, prefix="/pack-assets/")
+def _get_pack_asset(handler, p, qs):
+    handler._serve_repo_asset(p.path[len("/pack-assets/") :], asset_root=cat.PACKS[0]["root"] / "assets")
+
+
+@_route(_GET_ROUTES, "/", "/index.html")
+def _get_panel_page(handler, p, qs):
+    handler._html(PANEL_HTML)
+
+
+@_route(_GET_ROUTES, "/api/history")
+def _get_history(handler, p, qs):
+    try:
+        limit = rh.validate_history_parameter(
+            (qs.get("limit") or ["50"])[0],
+            name="limit",
+            maximum=rh.MAX_HISTORY_LIMIT,
+        )
+        handler._json(200, {"ok": True, "data": rh.recent_runs(limit)})
+    except ValueError as e:
+        handler._json(400, {"ok": False, "error": str(e)})
+    except Exception as e:
+        handler._json(500, {"ok": False, "error": str(e)})
+
+
+@_route(_GET_ROUTES, "/api/history/compare")
+def _get_history_compare(handler, p, qs):
+    try:
+        from history_compare import compare_runs
+
+        first = (qs.get("before") or [""])[0]
+        second = (qs.get("after") or [""])[0]
+        if (
+            not first.isascii()
+            or not first.isdecimal()
+            or not second.isascii()
+            or not second.isdecimal()
+            or not 0 < int(first) < 2**63
+            or not 0 < int(second) < 2**63
+        ):
+            raise ValueError("before/after must be positive run IDs")
+        before, after = rh.run_detail(first), rh.run_detail(second)
+        if before is None or after is None:
+            handler._json(404, {"ok": False, "error": "history run not found"})
+        else:
+            handler._json(200, {"ok": True, "data": compare_runs(before, after)})
+    except ValueError as exc:
+        handler._json(400, {"ok": False, "error": str(exc)})
+    except Exception as exc:
+        handler._json(500, {"ok": False, "error": str(exc)})
+
+
+@_route(_GET_ROUTES, "/api/history/run")
+def _get_history_run(handler, p, qs):
+    try:
+        detail = rh.run_detail((qs.get("id") or ["0"])[0])
+        if detail is None:
+            handler._json(404, {"ok": False, "error": "run 不存在"})
+        else:
+            handler._json(200, {"ok": True, "data": detail})
+    except ValueError as e:
+        handler._json(400, {"ok": False, "error": str(e)})
+    except Exception as e:
+        handler._json(500, {"ok": False, "error": str(e)})
+
+
+@_route(_GET_ROUTES, "/api/history/case")
+def _get_history_case(handler, p, qs):
+    try:
+        cid = (qs.get("id") or [""])[0]
+        limit = rh.validate_history_parameter(
+            (qs.get("limit") or ["20"])[0],
+            name="limit",
+            maximum=rh.MAX_HISTORY_LIMIT,
+        )
+        handler._json(200, {"ok": True, "data": rh.case_history(cid, limit)})
+    except ValueError as e:
+        handler._json(400, {"ok": False, "error": str(e)})
+    except Exception as e:
+        handler._json(500, {"ok": False, "error": str(e)})
+
+
+@_route(_GET_ROUTES, "/api/history/summary")
+def _get_history_summary(handler, p, qs):
+    try:
+        days = rh.validate_history_parameter(
+            (qs.get("days") or ["30"])[0],
+            name="days",
+            maximum=rh.MAX_SUMMARY_DAYS,
+        )
+        handler._json(200, {"ok": True, "data": rh.summary(days)})
+    except ValueError as e:
+        handler._json(400, {"ok": False, "error": str(e)})
+    except Exception as e:
+        handler._json(500, {"ok": False, "error": str(e)})
+
+
+@_route(_GET_ROUTES, "/api/coverage")
+def _get_coverage(handler, p, qs):
+    try:
+        cov_file = PACK_DATA_DIR / "coverage.json" if PACK_DATA_DIR else None
+        if cov_file is None:
+            handler._json(404, {"ok": False, "error": "[incomplete] 所选 pack 未配置 PLATFORM_PACK_DATA_DIR"})
+            return
+        if cov_file.exists():
+            handler._json(200, {"ok": True, "data": json.loads(cov_file.read_text(encoding="utf-8"))})
+        else:
+            handler._json(
+                404,
+                {"ok": False, "error": "coverage.json 不存在，请先运行 scripts/gen_apifox_coverage_wiki.py"},
+            )
+    except Exception as e:
+        handler._json(500, {"ok": False, "error": str(e)})
+
+
+@_route(_GET_ROUTES, "/api/identity-pool")
+def _get_identity_pool(handler, p, qs):
+    try:
+        from identity_pool import panel_snapshot
+
+        handler._json(200, {"ok": True, "data": panel_snapshot()})
+    except Exception as e:
+        handler._json(
+            500,
+            {
+                "ok": False,
+                "error": f"账号池状态暂不可用（{type(e).__name__}）",
+            },
+        )
+
+
+@_route(_GET_ROUTES, "/api/env-preflight")
+def _get_env_preflight(handler, p, qs):
+    try:
+        platform_paths.install(REPO)
+        from check_env import build_preflight_report
+
+        handler._json(200, {"ok": True, "data": build_preflight_report()})
+    except Exception as e:
+        handler._json(
+            500,
+            {
+                "ok": False,
+                "error": f"环境预检暂不可用（{type(e).__name__}）",
+            },
+        )
+
+
+@_route(_GET_ROUTES, "/api/insights/actions")
+def _get_insights_actions(handler, p, qs):
+    try:
+        from insights_actions import build_action_sections
+
+        warnings = []
+        cov_file = PACK_DATA_DIR / "coverage.json" if PACK_DATA_DIR else None
+        coverage = json.loads(cov_file.read_text(encoding="utf-8")) if cov_file and cov_file.exists() else {}
+        if not coverage:
+            warnings.append(
+                "覆盖索引不可用；配置 PLATFORM_PACK_DATA_DIR 后运行 python3 scripts/gen_apifox_coverage_wiki.py 生成。"
+            )
+
+        scorecard = {}
+        platform_paths.install(REPO)
+        try:
+            from coverage_scorecard import build_scorecard
+
+            scorecard = build_scorecard("", False)
+        except Exception as exc:
+            warnings.append(
+                f"候选评分卡不可用（{type(exc).__name__}）；可运行 python3 scripts/coverage_scorecard.py 排查。"
+            )
+
+        issue_runs = []
+        run_details = {}
+        try:
+            recent = rh.recent_runs(50)
+            issue_runs = [
+                run
+                for run in recent
+                if run.get("status") in ("failed", "skipped", "incomplete")
+                or any(int(run.get(key) or 0) for key in ("failed", "skipped", "incomplete"))
+            ]
+            for run in issue_runs[:20]:
+                detail = rh.run_detail(run.get("id"))
+                if detail:
+                    run_details[int(run["id"])] = detail
+        except Exception as exc:
+            warnings.append(f"运行历史暂不可用（{type(exc).__name__}）；请到「回归历史」查看服务状态。")
+        data = build_action_sections(coverage, scorecard, issue_runs, run_details)
+        data["warnings"] = warnings
+        handler._json(200, {"ok": True, "data": data})
+    except Exception as e:
+        handler._json(500, {"ok": False, "error": str(e)})
+
+
+@_route(_GET_ROUTES, "/api/apifox/reports")
+def _get_apifox_reports(handler, p, qs):
+    try:
+        handler._json(200, {"ok": True, "data": _list_inspect_reports()})
+    except Exception as e:
+        handler._json(500, {"ok": False, "error": str(e)})
+
+
+@_route(_GET_ROUTES, "/api/apifox/report")
+def _get_apifox_report(handler, p, qs):
+    try:
+        name = (qs.get("file") or qs.get("name") or [""])[0]
+        data = _read_inspect_report(name)
+        if data is None:
+            handler._json(404, {"ok": False, "error": "报告不存在"})
+        else:
+            handler._json(200, {"ok": True, "data": data})
+    except Exception as e:
+        handler._json(500, {"ok": False, "error": str(e)})
+
+
+@_route(_GET_ROUTES, "/api/db-schema/reports")
+def _get_db_schema_reports(handler, p, qs):
+    try:
+        handler._json(200, {"ok": True, "data": _list_schema_reports()})
+    except Exception as e:
+        handler._json(500, {"ok": False, "error": str(e)})
+
+
+@_route(_GET_ROUTES, "/api/db-schema/report")
+def _get_db_schema_report(handler, p, qs):
+    try:
+        name = (qs.get("file") or qs.get("name") or [""])[0]
+        data = _read_schema_report(name)
+        if data is None:
+            handler._json(404, {"ok": False, "error": "报告不存在"})
+        else:
+            handler._json(200, {"ok": True, "data": data})
+    except Exception as e:
+        handler._json(500, {"ok": False, "error": str(e)})
+
+
+@_route(_GET_ROUTES, prefix="/api/error-log/")
+def _get_error_log(handler, p, qs):
+    handler._json(
+        404,
+        {
+            "ok": False,
+            "error": "[incomplete] 当前 pack 未提供可选异常日志审计",
+        },
+    )
+
+
+@_route(_GET_ROUTES, "/insights", "/insights.html")
+def _get_insights_page(handler, p, qs):
+    handler._html((ROOT / "insights.html"))
+
+
+@_route(_GET_ROUTES, "/api/flaky")
+def _get_flaky(handler, p, qs):
+    try:
+        window = rh.validate_history_parameter(
+            (qs.get("window") or ["10"])[0],
+            name="window",
+            maximum=rh.MAX_HISTORY_WINDOW,
+        )
+        handler._json(200, {"ok": True, "data": rh.flaky_cases(window)})
+    except ValueError as e:
+        handler._json(400, {"ok": False, "error": str(e)})
+    except Exception as e:
+        handler._json(500, {"ok": False, "error": str(e)})
+
+
+@_route(_GET_ROUTES, "/api/case-badges")
+def _get_case_badges(handler, p, qs):
+    try:
+        window = rh.validate_history_parameter(
+            (qs.get("window") or ["10"])[0],
+            name="window",
+            maximum=rh.MAX_HISTORY_WINDOW,
+        )
+        handler._json(200, {"ok": True, "data": rh.case_badges(window)})
+    except ValueError as e:
+        handler._json(400, {"ok": False, "error": str(e)})
+    except Exception as e:
+        handler._json(500, {"ok": False, "error": str(e)})
+
+
+@_route(_GET_ROUTES, "/api/validate")
+def _get_validate(handler, p, qs):
+    try:
+        handler._json(200, {"ok": True, "data": run_catalog_validation()})
+    except Exception as e:
+        handler._json(500, {"ok": False, "error": str(e)})
+
+
+@_route(_GET_ROUTES, "/api/db-schema/patrol/cache")
+def _get_db_schema_patrol_cache(handler, p, qs):
+    try:
+        cache_file = PACK_DATA_DIR / "db_schema_patrol_cache.json" if PACK_DATA_DIR else None
+        if cache_file and cache_file.exists():
+            data = json.loads(cache_file.read_text(encoding="utf-8"))
+            handler._json(200, {"ok": True, "data": data})
+        else:
+            handler._json(200, {"ok": True, "data": None})
+    except Exception as e:
+        handler._json(500, {"ok": False, "error": str(e)})
+
+
+@_route(_GET_ROUTES, "/api/catalog/revision")
+def _get_catalog_revision(handler, p, qs):
+    handler._json(200, {"ok": True, "data": catalog_revision_payload()})
+
+
+@_route(_GET_ROUTES, "/api/catalog")
+def _get_catalog(handler, p, qs):
+    lite = handler._qs_flag(qs, "lite")
+    payload = cat.catalog(lite=lite)
+    payload["packs"] = panel_pack_summaries(cat.PACKS)
+    payload["catalogRevision"] = CATALOG_REVISION
+    handler._json(200, {"ok": True, "data": payload})
+
+
+@_route(_POST_ROUTES, "/api/execution/cancel")
+def _post_execution_cancel(handler, path, data):
+    job = jobs.get_store().cancel(data.get("id"))
+    handler._json(200 if job else 404, {"ok": bool(job), "data": job, "error": None if job else "任务不存在"})
+
+
+@_route(_POST_ROUTES, "/api/catalog/reload")
+def _post_catalog_reload(handler, path, data):
+    try:
+        info = reload_catalog_registry(reason="http-post")
+    except CatalogReloadBusy as exc:
+        handler._json(409, {"ok": None, "status": "incomplete", "error": str(exc)})
+    else:
+        handler._json(200, {"ok": True, "data": info})
+
+
+@_route(_POST_ROUTES, "/api/run")
+def _post_run(handler, path, data):
+    result = _run_panel_request(data, batch=True)
+    handler._json(200, {"ok": True, "data": result})
+
+
+@_route(_POST_ROUTES, "/api/run-case")
+def _post_run_case(handler, path, data):
+    result = _run_panel_request(data, batch=False)
+    handler._json(200, {"ok": True, "data": result})
+
+
+@_route(_POST_ROUTES, "/api/db-schema/sync-stream", "/api/db-schema/patrol-stream")
+def _post_db_schema_stream(handler, path, data):
+    try:
+        (_schema_sync_sse if path.endswith("/sync-stream") else _schema_patrol_sse)(handler)
+    except (BrokenPipeError, ConnectionResetError):
+        logging.getLogger(__name__).info("schema stream disconnected")
+    except Exception:
+        logging.getLogger(__name__).exception("schema stream failed")
+        handler.wfile.write('data: {"type":"error","error":"巡检失败，请查看服务日志"}\n\n'.encode("utf-8"))
+        handler.wfile.flush()
+    finally:
+        handler.close_connection = True
+
+
+@_route(_POST_ROUTES, "/api/db-schema/sync")
+def _post_db_schema_sync(handler, path, data):
+    try:
+        platform_paths.install(REPO)
+        import sync_db_schema as sds
+
+        result = sds.sync_schema(dry_run=False, json_output=False)
+        result["timestamp"] = int(time.time())
+        handler._json(200, result)
+    except Exception as e:
+        logging.getLogger(__name__).error("数据库结构同步失败：%s", redact_secrets(str(e)))
+        handler._json(500, {"ok": False, "error": str(e)})
+
+
+@_route(_POST_ROUTES, "/api/apifox/sync")
+def _post_apifox_sync(handler, path, data):
+    script = REPO / "scripts" / "run_apifox_inspection.py"
+    if not script.is_file():
+        script = REPO / "scripts" / "sync_apifox_integrated.py"
+    if not script.is_file():
+        handler._json(500, {"ok": False, "error": "缺少 scripts/run_apifox_inspection.py"})
+    else:
+        cmd = [sys.executable, str(script), "--json"]
+        if data.get("skipFetch"):
+            cmd.append("--skip-fetch")
+        if data.get("skipSafe"):
+            cmd.append("--skip-safe")
+            cmd.append("--skip-safe-reason=ui")
+        p = subprocess.run(
+            cmd,
+            cwd=str(REPO),
+            capture_output=True,
+            text=True,
+            timeout=900,
+        )
+        try:
+            payload = json.loads(p.stdout or "{}")
+        except json.JSONDecodeError:
+            payload = {"ok": False, "error": (p.stderr or p.stdout or "sync 脚本无输出")[:500]}
+        if p.returncode != 0 and payload.get("ok") is not False:
+            payload["ok"] = False
+            payload.setdefault("error", (p.stderr or "sync 失败")[:500])
+        handler._json(200 if payload.get("ok") else 500, payload)
+
+
 class H(BaseHTTPRequestHandler):
     io_timeout_seconds = 10
 
@@ -682,9 +1230,9 @@ class H(BaseHTTPRequestHandler):
     def _dispatch_GET(self):
         p = urlparse(self.path)
         qs = parse_qs(p.query)
-        if p.path == "/api/session":
-            self._json(200, {"ok": True, "token": self.server.session_token})
-            return
+        route = _find_route(_GET_OPEN_ROUTES, p.path)
+        if route:
+            return route(self, p, qs)
         if p.path in ("/api/catalog/reload", "/api/db-schema/sync-stream", "/api/db-schema/patrol-stream") or (
             p.path == "/api/catalog" and self._qs_flag(qs, "reload")
         ):
@@ -692,348 +1240,16 @@ class H(BaseHTTPRequestHandler):
             return
         if not self._diagnostic_allowed(p.path):
             return
-        if p.path == "/api/document":
-            relative = (qs.get("path") or [""])[0]
-            document = (REPO / relative).resolve()
-            roots = [REPO / "docs", REPO / "examples" / "adapter_recipes"]
-            if document.suffix != ".md" or not any(document.is_relative_to(root.resolve()) for root in roots):
-                self._json(403, {"ok": False, "error": "文档路径不允许访问"})
-                return
-            try:
-                self._json(200, {"ok": True, "data": {"content": document.read_text(encoding="utf-8")}})
-            except OSError:
-                self._json(404, {"ok": False, "error": "文档不存在或不可读"})
-            return
-        if _document_path(p.path):
-            self._html((ROOT / "document.html"))
-            return
-        if p.path in UI_SCENE_PAGES:
-            self._html(ROOT / UI_SCENE_PAGES[p.path])
-            return
-        if p.path == "/api/whitepaper":
-            document = REPO / "docs" / "architecture" / "TEST_PLATFORM_ARCHITECTURE.md"
-            try:
-                self._json(200, {"ok": True, "data": {"content": document.read_text(encoding="utf-8")}})
-            except OSError:
-                self._json(404, {"ok": False, "error": "平台白皮书文件不可读"})
-            return
-        if p.path == "/api/platform":
-            from resource_pool_config import selected_definition
-            from pack_registry import diagnostic_capabilities
-            from platform_protocol import API_VERSION, FEATURES, compatibility
-            from platform_capabilities import adoption_report
-            from execution_provenance import runtime_source_status
-
-            self._json(
-                200,
-                {
-                    "ok": True,
-                    "data": {
-                        "pack": cat.PACKS[0]["id"],
-                        "platformApiVersion": API_VERSION,
-                        "platformFeatures": sorted(FEATURES),
-                        "compatibility": compatibility(cat.PACKS[0]),
-                        "resourcePool": selected_definition(),
-                        "diagnostics": diagnostic_capabilities(cat.PACKS[0]),
-                        "runtimeSource": runtime_source_status(),
-                        "capabilityAdoption": adoption_report(
-                            json.loads(cat.PACKS[0]["manifest_path"].read_text(encoding="utf-8")),
-                            root=REPO,
-                            pack_id=cat.PACKS[0]["id"],
-                        ),
-                        "name": cat.PACKS[0].get("display_name", cat.PACKS[0]["id"]),
-                    },
-                },
-            )
-            return
-        if p.path == "/api/execution/queue":
-            self._json(200, {"ok": True, "data": jobs.get_executor().snapshot()})
-            return
-        if p.path == "/api/execution/receipt":
-            try:
-                identity = parse_qs(p.query, keep_blank_values=True)
-                if set(identity) != {"requestId", "kind"} or any(len(values) != 1 for values in identity.values()):
-                    raise ValueError("请各提供一个 requestId 和任务 kind")
-                receipt = jobs.get_store().request_receipt(identity["requestId"][0], kind=identity["kind"][0])
-                if receipt is None:
-                    self._json(
-                        404,
-                        {
-                            "ok": None,
-                            "status": "incomplete",
-                            "data": {"state": "not_found"},
-                            "error": "未找到原请求回执；业务结果仍待确认",
-                        },
-                    )
-                else:
-                    self._json(200, {"ok": True, "data": receipt})
-            except ValueError as exc:
-                self._json(400, {"ok": False, "error": str(exc)})
-            return
-        if p.path == "/api/execution/job":
-            try:
-                job = jobs.get_store().get((qs.get("id") or [None])[0])
-                self._json(200 if job else 404, {"ok": bool(job), "data": job, "error": None if job else "任务不存在"})
-            except ValueError as exc:
-                self._json(400, {"ok": False, "error": str(exc)})
-            except Exception as exc:
-                self._json(500, {"ok": False, "error": str(exc)})
-            return
+        # Core routes cannot be replaced by a Pack; the remaining ones are tried after its extensions.
+        route = _find_route(_GET_CORE_ROUTES, p.path)
+        if route:
+            return route(self, p, qs)
         if dispatch_panel_extensions(PANEL_EXTENSIONS, "GET", self, p.path, qs):
             return
-        if p.path.startswith("/assets/"):
-            self._serve_repo_asset(p.path[len("/assets/") :])
-        elif p.path.startswith("/pack-assets/"):
-            self._serve_repo_asset(p.path[len("/pack-assets/") :], asset_root=cat.PACKS[0]["root"] / "assets")
-        elif p.path in ("/", "/index.html"):
-            self._html(PANEL_HTML)
-        elif p.path == "/api/history":
-            try:
-                limit = rh.validate_history_parameter(
-                    (qs.get("limit") or ["50"])[0],
-                    name="limit",
-                    maximum=rh.MAX_HISTORY_LIMIT,
-                )
-                self._json(200, {"ok": True, "data": rh.recent_runs(limit)})
-            except ValueError as e:
-                self._json(400, {"ok": False, "error": str(e)})
-            except Exception as e:
-                self._json(500, {"ok": False, "error": str(e)})
-        elif p.path == "/api/history/compare":
-            try:
-                from history_compare import compare_runs
-
-                first = (qs.get("before") or [""])[0]
-                second = (qs.get("after") or [""])[0]
-                if (
-                    not first.isascii()
-                    or not first.isdecimal()
-                    or not second.isascii()
-                    or not second.isdecimal()
-                    or not 0 < int(first) < 2**63
-                    or not 0 < int(second) < 2**63
-                ):
-                    raise ValueError("before/after must be positive run IDs")
-                before, after = rh.run_detail(first), rh.run_detail(second)
-                if before is None or after is None:
-                    self._json(404, {"ok": False, "error": "history run not found"})
-                else:
-                    self._json(200, {"ok": True, "data": compare_runs(before, after)})
-            except ValueError as exc:
-                self._json(400, {"ok": False, "error": str(exc)})
-            except Exception as exc:
-                self._json(500, {"ok": False, "error": str(exc)})
-        elif p.path == "/api/history/run":
-            try:
-                detail = rh.run_detail((qs.get("id") or ["0"])[0])
-                if detail is None:
-                    self._json(404, {"ok": False, "error": "run 不存在"})
-                else:
-                    self._json(200, {"ok": True, "data": detail})
-            except ValueError as e:
-                self._json(400, {"ok": False, "error": str(e)})
-            except Exception as e:
-                self._json(500, {"ok": False, "error": str(e)})
-        elif p.path == "/api/history/case":
-            try:
-                cid = (qs.get("id") or [""])[0]
-                limit = rh.validate_history_parameter(
-                    (qs.get("limit") or ["20"])[0],
-                    name="limit",
-                    maximum=rh.MAX_HISTORY_LIMIT,
-                )
-                self._json(200, {"ok": True, "data": rh.case_history(cid, limit)})
-            except ValueError as e:
-                self._json(400, {"ok": False, "error": str(e)})
-            except Exception as e:
-                self._json(500, {"ok": False, "error": str(e)})
-        elif p.path == "/api/history/summary":
-            try:
-                days = rh.validate_history_parameter(
-                    (qs.get("days") or ["30"])[0],
-                    name="days",
-                    maximum=rh.MAX_SUMMARY_DAYS,
-                )
-                self._json(200, {"ok": True, "data": rh.summary(days)})
-            except ValueError as e:
-                self._json(400, {"ok": False, "error": str(e)})
-            except Exception as e:
-                self._json(500, {"ok": False, "error": str(e)})
-        elif p.path == "/api/coverage":
-            try:
-                cov_file = PACK_DATA_DIR / "coverage.json" if PACK_DATA_DIR else None
-                if cov_file is None:
-                    self._json(404, {"ok": False, "error": "[incomplete] 所选 pack 未配置 PLATFORM_PACK_DATA_DIR"})
-                    return
-                if cov_file.exists():
-                    self._json(200, {"ok": True, "data": json.loads(cov_file.read_text(encoding="utf-8"))})
-                else:
-                    self._json(
-                        404,
-                        {"ok": False, "error": "coverage.json 不存在，请先运行 scripts/gen_apifox_coverage_wiki.py"},
-                    )
-            except Exception as e:
-                self._json(500, {"ok": False, "error": str(e)})
-        elif p.path == "/api/identity-pool":
-            try:
-                from identity_pool import panel_snapshot
-
-                self._json(200, {"ok": True, "data": panel_snapshot()})
-            except Exception as e:
-                self._json(
-                    500,
-                    {
-                        "ok": False,
-                        "error": f"账号池状态暂不可用（{type(e).__name__}）",
-                    },
-                )
-        elif p.path == "/api/env-preflight":
-            try:
-                platform_paths.install(REPO)
-                from check_env import build_preflight_report
-
-                self._json(200, {"ok": True, "data": build_preflight_report()})
-            except Exception as e:
-                self._json(
-                    500,
-                    {
-                        "ok": False,
-                        "error": f"环境预检暂不可用（{type(e).__name__}）",
-                    },
-                )
-        elif p.path == "/api/insights/actions":
-            try:
-                from insights_actions import build_action_sections
-
-                warnings = []
-                cov_file = PACK_DATA_DIR / "coverage.json" if PACK_DATA_DIR else None
-                coverage = json.loads(cov_file.read_text(encoding="utf-8")) if cov_file and cov_file.exists() else {}
-                if not coverage:
-                    warnings.append(
-                        "覆盖索引不可用；配置 PLATFORM_PACK_DATA_DIR 后运行 python3 scripts/gen_apifox_coverage_wiki.py 生成。"
-                    )
-
-                scorecard = {}
-                platform_paths.install(REPO)
-                try:
-                    from coverage_scorecard import build_scorecard
-
-                    scorecard = build_scorecard("", False)
-                except Exception as exc:
-                    warnings.append(
-                        f"候选评分卡不可用（{type(exc).__name__}）；可运行 python3 scripts/coverage_scorecard.py 排查。"
-                    )
-
-                issue_runs = []
-                run_details = {}
-                try:
-                    recent = rh.recent_runs(50)
-                    issue_runs = [
-                        run
-                        for run in recent
-                        if run.get("status") in ("failed", "skipped", "incomplete")
-                        or any(int(run.get(key) or 0) for key in ("failed", "skipped", "incomplete"))
-                    ]
-                    for run in issue_runs[:20]:
-                        detail = rh.run_detail(run.get("id"))
-                        if detail:
-                            run_details[int(run["id"])] = detail
-                except Exception as exc:
-                    warnings.append(f"运行历史暂不可用（{type(exc).__name__}）；请到「回归历史」查看服务状态。")
-                data = build_action_sections(coverage, scorecard, issue_runs, run_details)
-                data["warnings"] = warnings
-                self._json(200, {"ok": True, "data": data})
-            except Exception as e:
-                self._json(500, {"ok": False, "error": str(e)})
-        elif p.path == "/api/apifox/reports":
-            try:
-                self._json(200, {"ok": True, "data": _list_inspect_reports()})
-            except Exception as e:
-                self._json(500, {"ok": False, "error": str(e)})
-        elif p.path == "/api/apifox/report":
-            try:
-                name = (qs.get("file") or qs.get("name") or [""])[0]
-                data = _read_inspect_report(name)
-                if data is None:
-                    self._json(404, {"ok": False, "error": "报告不存在"})
-                else:
-                    self._json(200, {"ok": True, "data": data})
-            except Exception as e:
-                self._json(500, {"ok": False, "error": str(e)})
-        elif p.path == "/api/db-schema/reports":
-            try:
-                self._json(200, {"ok": True, "data": _list_schema_reports()})
-            except Exception as e:
-                self._json(500, {"ok": False, "error": str(e)})
-        elif p.path == "/api/db-schema/report":
-            try:
-                name = (qs.get("file") or qs.get("name") or [""])[0]
-                data = _read_schema_report(name)
-                if data is None:
-                    self._json(404, {"ok": False, "error": "报告不存在"})
-                else:
-                    self._json(200, {"ok": True, "data": data})
-            except Exception as e:
-                self._json(500, {"ok": False, "error": str(e)})
-        elif p.path.startswith("/api/error-log/"):
-            self._json(
-                404,
-                {
-                    "ok": False,
-                    "error": "[incomplete] 当前 pack 未提供可选异常日志审计",
-                },
-            )
-        elif p.path in ("/insights", "/insights.html"):
-            self._html((ROOT / "insights.html"))
-        elif p.path == "/api/flaky":
-            try:
-                window = rh.validate_history_parameter(
-                    (qs.get("window") or ["10"])[0],
-                    name="window",
-                    maximum=rh.MAX_HISTORY_WINDOW,
-                )
-                self._json(200, {"ok": True, "data": rh.flaky_cases(window)})
-            except ValueError as e:
-                self._json(400, {"ok": False, "error": str(e)})
-            except Exception as e:
-                self._json(500, {"ok": False, "error": str(e)})
-        elif p.path == "/api/case-badges":
-            try:
-                window = rh.validate_history_parameter(
-                    (qs.get("window") or ["10"])[0],
-                    name="window",
-                    maximum=rh.MAX_HISTORY_WINDOW,
-                )
-                self._json(200, {"ok": True, "data": rh.case_badges(window)})
-            except ValueError as e:
-                self._json(400, {"ok": False, "error": str(e)})
-            except Exception as e:
-                self._json(500, {"ok": False, "error": str(e)})
-        elif p.path == "/api/validate":
-            try:
-                self._json(200, {"ok": True, "data": run_catalog_validation()})
-            except Exception as e:
-                self._json(500, {"ok": False, "error": str(e)})
-        elif p.path == "/api/db-schema/patrol/cache":
-            try:
-                cache_file = PACK_DATA_DIR / "db_schema_patrol_cache.json" if PACK_DATA_DIR else None
-                if cache_file and cache_file.exists():
-                    data = json.loads(cache_file.read_text(encoding="utf-8"))
-                    self._json(200, {"ok": True, "data": data})
-                else:
-                    self._json(200, {"ok": True, "data": None})
-            except Exception as e:
-                self._json(500, {"ok": False, "error": str(e)})
-        elif p.path == "/api/catalog/revision":
-            self._json(200, {"ok": True, "data": catalog_revision_payload()})
-        elif p.path == "/api/catalog":
-            lite = self._qs_flag(qs, "lite")
-            payload = cat.catalog(lite=lite)
-            payload["packs"] = panel_pack_summaries(cat.PACKS)
-            payload["catalogRevision"] = CATALOG_REVISION
-            self._json(200, {"ok": True, "data": payload})
-        else:
-            self._json(404, {"ok": False, "error": "not found"})
+        route = _find_route(_GET_ROUTES, p.path)
+        if route:
+            return route(self, p, qs)
+        self._json(404, {"ok": False, "error": "not found"})
 
     def do_POST(self):
         if not self._authorize(mutation=True):
@@ -1058,72 +1274,9 @@ class H(BaseHTTPRequestHandler):
                 return
             if dispatch_panel_extensions(PANEL_EXTENSIONS, "POST", self, path, {}, data):
                 return
-            if path == "/api/execution/cancel":
-                job = jobs.get_store().cancel(data.get("id"))
-                self._json(200 if job else 404, {"ok": bool(job), "data": job, "error": None if job else "任务不存在"})
-            elif path == "/api/catalog/reload":
-                try:
-                    info = reload_catalog_registry(reason="http-post")
-                except CatalogReloadBusy as exc:
-                    self._json(409, {"ok": None, "status": "incomplete", "error": str(exc)})
-                else:
-                    self._json(200, {"ok": True, "data": info})
-            elif path == "/api/run":
-                result = _run_panel_request(data, batch=True)
-                self._json(200, {"ok": True, "data": result})
-            elif path == "/api/run-case":
-                result = _run_panel_request(data, batch=False)
-                self._json(200, {"ok": True, "data": result})
-            elif path in ("/api/db-schema/sync-stream", "/api/db-schema/patrol-stream"):
-                try:
-                    (_schema_sync_sse if path.endswith("/sync-stream") else _schema_patrol_sse)(self)
-                except (BrokenPipeError, ConnectionResetError):
-                    logging.getLogger(__name__).info("schema stream disconnected")
-                except Exception:
-                    logging.getLogger(__name__).exception("schema stream failed")
-                    self.wfile.write('data: {"type":"error","error":"巡检失败，请查看服务日志"}\n\n'.encode("utf-8"))
-                    self.wfile.flush()
-                finally:
-                    self.close_connection = True
-            elif path == "/api/db-schema/sync":
-                try:
-                    platform_paths.install(REPO)
-                    import sync_db_schema as sds
-
-                    result = sds.sync_schema(dry_run=False, json_output=False)
-                    result["timestamp"] = int(time.time())
-                    self._json(200, result)
-                except Exception as e:
-                    logging.getLogger(__name__).error("数据库结构同步失败：%s", redact_secrets(str(e)))
-                    self._json(500, {"ok": False, "error": str(e)})
-            elif path == "/api/apifox/sync":
-                script = REPO / "scripts" / "run_apifox_inspection.py"
-                if not script.is_file():
-                    script = REPO / "scripts" / "sync_apifox_integrated.py"
-                if not script.is_file():
-                    self._json(500, {"ok": False, "error": "缺少 scripts/run_apifox_inspection.py"})
-                else:
-                    cmd = [sys.executable, str(script), "--json"]
-                    if data.get("skipFetch"):
-                        cmd.append("--skip-fetch")
-                    if data.get("skipSafe"):
-                        cmd.append("--skip-safe")
-                        cmd.append("--skip-safe-reason=ui")
-                    p = subprocess.run(
-                        cmd,
-                        cwd=str(REPO),
-                        capture_output=True,
-                        text=True,
-                        timeout=900,
-                    )
-                    try:
-                        payload = json.loads(p.stdout or "{}")
-                    except json.JSONDecodeError:
-                        payload = {"ok": False, "error": (p.stderr or p.stdout or "sync 脚本无输出")[:500]}
-                    if p.returncode != 0 and payload.get("ok") is not False:
-                        payload["ok"] = False
-                        payload.setdefault("error", (p.stderr or "sync 失败")[:500])
-                    self._json(200 if payload.get("ok") else 500, payload)
+            route = _find_route(_POST_ROUTES, path)
+            if route:
+                route(self, path, data)
             else:
                 self._json(404, {"ok": False, "error": "not found"})
         except jobs.RequestConflict as e:

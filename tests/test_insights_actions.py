@@ -112,7 +112,7 @@ class InsightsActionsTest(unittest.TestCase):
     def test_server_and_insights_page_are_wired_to_the_action_payload(self):
         server = (ROOT / "test-platform" / "server.py").read_text(encoding="utf-8")
         page = (ROOT / "test-platform" / "insights.html").read_text(encoding="utf-8")
-        self.assertIn('p.path == "/api/insights/actions"', server)
+        self.assertIn('@_route(_GET_ROUTES, "/api/insights/actions")', server)
         self.assertIn("build_action_sections(coverage, scorecard, issue_runs, run_details)", server)
         self.assertIn("api('/api/insights/actions')", page)
         self.assertIn("renderInsightActions(stack,actionData)", page)
