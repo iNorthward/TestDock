@@ -1,4 +1,5 @@
 """Helpers for preserving manually maintained report sections."""
+
 from __future__ import annotations
 
 import re

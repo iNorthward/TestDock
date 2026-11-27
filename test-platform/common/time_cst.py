@@ -7,6 +7,7 @@
 
 禁止各模块再各自 ``strftime`` / ``timedelta`` 拼一套东八区字符串。
 """
+
 from __future__ import annotations
 
 from datetime import date, datetime, timedelta
@@ -79,9 +80,7 @@ def window_around(sample_time, *, before_hours=24, after_hours=24, fmt=FMT_DT):
         return None, None
     if t.tzinfo is None:
         t = t.replace(tzinfo=CST)
-    return format_dt(t - timedelta(hours=before_hours), fmt), format_dt(
-        t + timedelta(hours=after_hours), fmt
-    )
+    return format_dt(t - timedelta(hours=before_hours), fmt), format_dt(t + timedelta(hours=after_hours), fmt)
 
 
 def window_days(days=7, *, end=None, fmt=FMT_DATE):

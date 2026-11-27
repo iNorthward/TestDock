@@ -1,4 +1,5 @@
 """HTTP 契约检查应把传输失败和状态不符说清楚，并停止字段检查。"""
+
 from __future__ import annotations
 
 import importlib.util
@@ -45,7 +46,11 @@ class HttpContractInspectTests(unittest.TestCase):
         self.assertNotIn("响应值不匹配", rendered)
 
     def test_transport_error_without_text_is_generic(self):
-        for body in ({"_transport_error": True}, {"_transport_error": True, "_error": ""}, {"_transport_error": True, "_error": None}):
+        for body in (
+            {"_transport_error": True},
+            {"_transport_error": True, "_error": ""},
+            {"_transport_error": True, "_error": None},
+        ):
             with self.subTest(body=body):
                 failures = self.module.inspect_response(0, body)
                 rendered = "\n".join(failures)

@@ -1,4 +1,5 @@
 """Selected Pack contract previews describe coverage gaps without executing runners."""
+
 from __future__ import annotations
 
 import json
@@ -41,8 +42,7 @@ class ContractCaseImpactTest(unittest.TestCase):
     def test_shared_removed_fixture_only_marks_cases_that_declare_it(self):
         paths = {"/items": {"get": {}}, "/labels": {"get": {}}, "/fixtures": {"post": {}}}
         before = self.snapshot("before.json", paths)
-        after = self.snapshot("after.json", {"/items": {"get": {}}, "/labels": {"get": {}},
-                                             "/unrelated": {"get": {}}})
+        after = self.snapshot("after.json", {"/items": {"get": {}}, "/labels": {"get": {}}, "/unrelated": {"get": {}}})
         cases = [
             {"id": "FIRST", "api": "GET /items", "fixtureApis": ["POST /fixtures"]},
             {"id": "SECOND", "api": ["GET /labels"], "fixtureApis": ["POST /fixtures"]},
@@ -54,17 +54,25 @@ class ContractCaseImpactTest(unittest.TestCase):
         self.assertEqual(report["businessCasesExecuted"], 0)
         self.assertEqual(report["affectedCaseIds"], ["FIRST", "SECOND"])
         by_id = {case["caseId"]: case for case in report["cases"]}
-        expected = {"role": "fixture", "source": "inventory", "method": "POST",
-                    "path": "/fixtures", "change": "removed"}
+        expected = {
+            "role": "fixture",
+            "source": "inventory",
+            "method": "POST",
+            "path": "/fixtures",
+            "change": "removed",
+        }
         for case_id in report["affectedCaseIds"]:
             self.assertEqual(by_id[case_id]["retestReasons"], [expected])
             self.assertEqual(by_id[case_id]["verification"], {"ok": None, "status": "incomplete"})
         self.assertEqual(by_id["LEGACY"]["associations"]["fixture"]["status"], "undeclared")
         self.assertEqual(by_id["NO-FIXTURE"]["associations"]["fixture"]["status"], "declared")
-        self.assertEqual(report["sources"][0]["changes"], [
-            {"method": "GET", "path": "/unrelated", "change": "added"},
-            {"method": "POST", "path": "/fixtures", "change": "removed"},
-        ])
+        self.assertEqual(
+            report["sources"][0]["changes"],
+            [
+                {"method": "GET", "path": "/unrelated", "change": "added"},
+                {"method": "POST", "path": "/fixtures", "change": "removed"},
+            ],
+        )
 
     def test_same_endpoint_in_two_sources_needs_a_scope(self):
         route = {"/shared/{id}": {"get": {}}}
@@ -82,15 +90,25 @@ class ContractCaseImpactTest(unittest.TestCase):
         self.assertEqual(report["affectedCaseIds"], ["INVENTORY"])
         self.assertEqual(report["unresolvedCaseIds"], ["AMBIGUOUS", "EXACT-PATH-REQUIRED"])
         by_id = {case["caseId"]: case for case in report["cases"]}
-        ambiguous, = by_id["AMBIGUOUS"]["associations"]["primary"]["interfaces"]
+        (ambiguous,) = by_id["AMBIGUOUS"]["associations"]["primary"]["interfaces"]
         self.assertEqual(ambiguous["reason"], "ambiguous_source")
         self.assertEqual(ambiguous["candidateSources"], ["inventory", "records"])
         self.assertEqual(by_id["INVENTORY"]["retestReasons"][0]["role"], "primary")
 
     def test_compare_resolved_components_and_raw_numeric_types(self):
-        paths = {"/items": {"get": {"responses": {"200": {"content": {
-            "application/json": {"schema": {"$ref": "#/components/schemas/Counter"}},
-        }}}}}}
+        paths = {
+            "/items": {
+                "get": {
+                    "responses": {
+                        "200": {
+                            "content": {
+                                "application/json": {"schema": {"$ref": "#/components/schemas/Counter"}},
+                            }
+                        }
+                    }
+                }
+            }
+        }
         before = self.snapshot("before.json", paths, components={"schemas": {"Counter": {"enum": [True]}}})
         after = self.snapshot("after.json", paths, components={"schemas": {"Counter": {"enum": [1]}}})
         cases = [{"id": "ITEMS", "api": "GET /items"}]
@@ -107,9 +125,20 @@ class ContractCaseImpactTest(unittest.TestCase):
         before = self.snapshot("before.json", {"/items": {"get": {}}})
         duplicate = self.root / "duplicate.json"
         duplicate.write_text('{"paths":{"/items":{"get":{},"get":{}}}}', encoding="utf-8")
-        unknown = self.snapshot("unknown.json", {"/items": {"get": {"responses": {"200": {
-            "$ref": "#/components/responses/NotInSnapshot",
-        }}}}})
+        unknown = self.snapshot(
+            "unknown.json",
+            {
+                "/items": {
+                    "get": {
+                        "responses": {
+                            "200": {
+                                "$ref": "#/components/responses/NotInSnapshot",
+                            }
+                        }
+                    }
+                }
+            },
+        )
         cases = [{"id": "ITEMS", "api": "GET /items"}]
         for after in (None, self.root / "absent.json", duplicate, unknown):
             with self.subTest(after=after):
@@ -119,17 +148,30 @@ class ContractCaseImpactTest(unittest.TestCase):
                 self.assertEqual(report["unresolvedCaseIds"], ["ITEMS"])
 
     def test_legacy_runner_template_and_new_lists_validate_without_mixed_coverage(self):
-        case = {"id": "ITEMS", "expect": "read", "path": "/items?limit=2", "mode": "safe",
-                "suite": "inventory", "group": "read", "desc": "list", "expected": "schema",
-                "fixtureApis": [{"source": "workbench", "api": "POST /fixtures"}]}
+        case = {
+            "id": "ITEMS",
+            "expect": "read",
+            "path": "/items?limit=2",
+            "mode": "safe",
+            "suite": "inventory",
+            "group": "read",
+            "desc": "list",
+            "expected": "schema",
+            "fixtureApis": [{"source": "workbench", "api": "POST /fixtures"}],
+        }
         runner_api = {"read": "GET {path}"}
         self.assertEqual(case_apis(case, runner_api), ["GET /items"])
-        self.assertEqual(case_contract_bindings(case, runner_api)["fixture"]["bindings"], [
-            {"source": "workbench", "method": "POST", "path": "/fixtures"},
-        ])
+        self.assertEqual(
+            case_contract_bindings(case, runner_api)["fixture"]["bindings"],
+            [
+                {"source": "workbench", "method": "POST", "path": "/fixtures"},
+            ],
+        )
         module = SimpleNamespace(CATALOG=[case], RUNNER_API=runner_api, RUNNERS={"read": None})
-        with patch.dict(sys.modules, {"catalog": SimpleNamespace(MODULES=[module])}), \
-                patch("validate_catalog.load_oas_paths", return_value=set()):
+        with (
+            patch.dict(sys.modules, {"catalog": SimpleNamespace(MODULES=[module])}),
+            patch("validate_catalog.load_oas_paths", return_value=set()),
+        ):
             self.assertEqual(check_structure()[0], [])
             case["fixtureApis"] = None
             self.assertTrue(any("ITEMS fixtureApis" in error for error in check_structure()[0]))
@@ -144,15 +186,23 @@ class ContractCaseImpactTest(unittest.TestCase):
         with patch.object(run_history, "DB_PATH", db):
             self.assertIsNone(run_history.read_run_evidence(1))
             self.assertFalse(db.exists())
-            run_id = run_history.record_case({"id": "ITEMS", "ok": True, "status": "passed",
-                                              "subs": [{"label": "shape", "ok": True, "status": "passed"}]}, metadata={
-                "packId": "sample", "contractFingerprints": {"inventory": sha},
-            })
+            run_id = run_history.record_case(
+                {
+                    "id": "ITEMS",
+                    "ok": True,
+                    "status": "passed",
+                    "subs": [{"label": "shape", "ok": True, "status": "passed"}],
+                },
+                metadata={
+                    "packId": "sample",
+                    "contractFingerprints": {"inventory": sha},
+                },
+            )
             prior = db.read_bytes()
             evidence = run_history.read_run_evidence(run_id)
             self.assertEqual(db.read_bytes(), prior)
         report = self.preview(cases, snapshots, history=evidence)
-        case, = report["cases"]
+        (case,) = report["cases"]
         self.assertEqual(case["history"]["status"], "passed")
         self.assertEqual(case["history"]["contractFingerprints"][0]["matches"], ["before"])
         self.assertFalse(report["historyEvidence"]["consumedSnapshotVerified"])
@@ -180,11 +230,28 @@ class ContractCaseImpactTest(unittest.TestCase):
     def test_cli_reads_explicit_snapshots_in_selected_pack_without_history_creation(self):
         path = self.snapshot("sample.json", {"/items": {"get": {}}})
         data = self.root / "data"
-        env = dict(os.environ, PLATFORM_ENV_FILE="/dev/null", PLATFORM_PACKS="demo_pack",
-                   PLATFORM_PACK_DATA_DIR=str(data), PYTHONDONTWRITEBYTECODE="1")
-        result = subprocess.run([sys.executable, str(ROOT / "scripts/contract_case_impact.py"),
-                                 "--before", f"sample={path}", "--after", f"sample={path}"],
-                                env=env, capture_output=True, text=True, timeout=30, cwd=ROOT)
+        env = dict(
+            os.environ,
+            PLATFORM_ENV_FILE="/dev/null",
+            PLATFORM_PACKS="demo_pack",
+            PLATFORM_PACK_DATA_DIR=str(data),
+            PYTHONDONTWRITEBYTECODE="1",
+        )
+        result = subprocess.run(
+            [
+                sys.executable,
+                str(ROOT / "scripts/contract_case_impact.py"),
+                "--before",
+                f"sample={path}",
+                "--after",
+                f"sample={path}",
+            ],
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=30,
+            cwd=ROOT,
+        )
         self.assertEqual(result.returncode, 0, result.stderr)
         report = json.loads(result.stdout)
         self.assertEqual(report["pack"], "demo_pack")

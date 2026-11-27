@@ -1,4 +1,5 @@
 """Core protocol and registry for project-specific response envelopes."""
+
 from __future__ import annotations
 
 from typing import Any, Protocol

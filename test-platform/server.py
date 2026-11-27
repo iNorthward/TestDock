@@ -5,6 +5,7 @@
 
 改 *_cases.py / catalog.py 后 server 会自动热重载；浏览器轮询 /api/catalog/revision 同步目录。
 """
+
 import json
 import argparse
 import mimetypes
@@ -33,9 +34,13 @@ from platform_config import panel_port  # noqa: E402
 configure_timezone()
 
 import catalog as cat  # noqa: E402
-from pack_registry import (dispatch_panel_extensions, load_panel_extensions,
-                           load_panel_services, panel_html_path,
-                           panel_pack_summaries)  # noqa: E402
+from pack_registry import (
+    dispatch_panel_extensions,
+    load_panel_extensions,
+    load_panel_services,
+    panel_html_path,
+    panel_pack_summaries,
+)  # noqa: E402
 from project_paths import business_knowledge_subpath, pack_data_path  # noqa: E402
 
 PACK_SERVICES = load_panel_services(cat.PACKS)
@@ -78,11 +83,13 @@ def _list_inspect_reports():
             stat = path.stat()
         except OSError:
             continue
-        items.append({
-            "file": path.name,
-            "path": _path_label(path),
-            "mtime": int(stat.st_mtime),
-        })
+        items.append(
+            {
+                "file": path.name,
+                "path": _path_label(path),
+                "mtime": int(stat.st_mtime),
+            }
+        )
     return items
 
 
@@ -116,11 +123,13 @@ def _list_schema_reports():
             stat = path.stat()
         except OSError:
             continue
-        items.append({
-            "file": path.name,
-            "path": _path_label(path),
-            "mtime": int(stat.st_mtime),
-        })
+        items.append(
+            {
+                "file": path.name,
+                "path": _path_label(path),
+                "mtime": int(stat.st_mtime),
+            }
+        )
     return items
 
 
@@ -154,6 +163,7 @@ def _enrich_schema_patrol_result(result, *, write_report=False):
         sys.path.insert(0, str(scripts_dir))
     try:
         import db_schema_impact_audit as dsia  # noqa: E402
+
         impact_out = dsia.run_audit(result, write_report=write_report and bool(result.get("has_changes")))
         result["impact"] = impact_out.get("impact")
         result["diffDigest"] = impact_out.get("diffDigest")
@@ -237,6 +247,7 @@ def run_catalog_validation():
     if str(scripts_dir) not in sys.path:
         sys.path.insert(0, str(scripts_dir))
     import validate_catalog as vc
+
     errors, warnings, stats = vc.check_structure()
     source_errors, source_warnings = vc.check_source_antipatterns()
     errors.extend(source_errors)
@@ -270,8 +281,7 @@ def _start_catalog_watcher():
             try:
                 info = _poll_catalog_reload(state)
                 if info is not None:
-                    print("[catalog] auto-reload revision=%s cases=%s" % (
-                        info.get("revision"), info.get("cases")))
+                    print("[catalog] auto-reload revision=%s cases=%s" % (info.get("revision"), info.get("cases")))
             except Exception as exception:
                 logging.getLogger(__name__).error("目录监听失败：%s", redact_secrets(str(exception)))
 
@@ -279,6 +289,8 @@ def _start_catalog_watcher():
 
 
 _MAX_JSON_INT = 9007199254740991  # JS Number.MAX_SAFE_INTEGER
+
+
 def _json_safe(obj):
     """将超过 JS 安全整数范围的 int 序列化为 str，避免前端 ID 精度丢失。"""
     if isinstance(obj, dict):
@@ -322,13 +334,16 @@ def _schema_patrol_sse(handler, max_workers=16):
     handler.end_headers()
 
     def progress_callback(current, total, table_name):
-        msg = json.dumps({
-            "type": "progress",
-            "current": current,
-            "total": total,
-            "table": table_name,
-            "percent": round(current / total * 100) if total else 0,
-        }, ensure_ascii=False)
+        msg = json.dumps(
+            {
+                "type": "progress",
+                "current": current,
+                "total": total,
+                "table": table_name,
+                "percent": round(current / total * 100) if total else 0,
+            },
+            ensure_ascii=False,
+        )
         handler.wfile.write(f"data: {msg}\n\n".encode("utf-8"))
         handler.wfile.flush()
 
@@ -358,13 +373,16 @@ def _schema_sync_sse(handler, max_workers=16):
     handler.end_headers()
 
     def progress_callback(current, total, table_name):
-        msg = json.dumps({
-            "type": "progress",
-            "current": current,
-            "total": total,
-            "table": table_name,
-            "percent": round(current / total * 100) if total else 0,
-        }, ensure_ascii=False)
+        msg = json.dumps(
+            {
+                "type": "progress",
+                "current": current,
+                "total": total,
+                "table": table_name,
+                "percent": round(current / total * 100) if total else 0,
+            },
+            ensure_ascii=False,
+        )
         handler.wfile.write(f"data: {msg}\n\n".encode("utf-8"))
         handler.wfile.flush()
 
@@ -373,23 +391,25 @@ def _schema_sync_sse(handler, max_workers=16):
         max_workers=max_workers,
     )
     result["timestamp"] = int(time.time())
-    _save_schema_patrol_result({
-        "ok": True,
-        "database": result.get("database"),
-        "total_tables": result.get("total_tables", 0),
-        "cached_tables": result.get("total_tables", 0),
-        "cache_exists": True,
-        "cache_file": result.get("cache_file", "PLATFORM_SCHEMA_JSON"),
-        "has_changes": False,
-        "diff": {
-            "new_tables": [],
-            "removed_tables": [],
-            "modified_tables": [],
-            "unchanged_tables": [],
-        },
-        "timestamp": result["timestamp"],
-        "synced_at": result["timestamp"],
-    })
+    _save_schema_patrol_result(
+        {
+            "ok": True,
+            "database": result.get("database"),
+            "total_tables": result.get("total_tables", 0),
+            "cached_tables": result.get("total_tables", 0),
+            "cache_exists": True,
+            "cache_file": result.get("cache_file", "PLATFORM_SCHEMA_JSON"),
+            "has_changes": False,
+            "diff": {
+                "new_tables": [],
+                "removed_tables": [],
+                "modified_tables": [],
+                "unchanged_tables": [],
+            },
+            "timestamp": result["timestamp"],
+            "synced_at": result["timestamp"],
+        }
+    )
     msg = json.dumps({"type": "complete", "result": result}, ensure_ascii=False, default=str)
     handler.wfile.write(f"data: {msg}\n\n".encode("utf-8"))
     handler.wfile.flush()
@@ -457,8 +477,7 @@ class PanelHTTPServer(ThreadingHTTPServer):
                 return
             self._stopping = True
             self._shutdown_error = None
-            self._shutdown_thread = threading.Thread(
-                target=self._drain_shutdown, name="panel-shutdown", daemon=False)
+            self._shutdown_thread = threading.Thread(target=self._drain_shutdown, name="panel-shutdown", daemon=False)
             self._shutdown_thread.start()
 
     def _drain_shutdown(self):
@@ -466,7 +485,7 @@ class PanelHTTPServer(ThreadingHTTPServer):
             jobs.begin_shutdown()
             with self._lifecycle_condition:
                 while self._active_mutations:
-                    self._lifecycle_condition.wait(.1)
+                    self._lifecycle_condition.wait(0.1)
             jobs.wait_for_shutdown()
         except Exception as exc:
             # A shutdown failure must not pretend that business cleanup finished.
@@ -481,16 +500,22 @@ class PanelHTTPServer(ThreadingHTTPServer):
 
 
 def _document_path(path):
-    return (path == "/whitepaper" or
-            (unquote(path).endswith(".md") and path.startswith(("/docs/", "/examples/adapter_recipes/"))))
+    return path == "/whitepaper" or (
+        unquote(path).endswith(".md") and path.startswith(("/docs/", "/examples/adapter_recipes/"))
+    )
 
 
 def _panel_navigation(handler, path):
-    return (handler.command == "GET"
-            and handler.headers.get("Sec-Fetch-Dest") == "document"
-            and handler.headers.get("Sec-Fetch-Mode") == "navigate"
-            and (path in ("/", "/index.html", "/insights", "/insights.html")
-                 or path in UI_SCENE_PAGES or _document_path(path)))
+    return (
+        handler.command == "GET"
+        and handler.headers.get("Sec-Fetch-Dest") == "document"
+        and handler.headers.get("Sec-Fetch-Mode") == "navigate"
+        and (
+            path in ("/", "/index.html", "/insights", "/insights.html")
+            or path in UI_SCENE_PAGES
+            or _document_path(path)
+        )
+    )
 
 
 class H(BaseHTTPRequestHandler):
@@ -503,18 +528,26 @@ class H(BaseHTTPRequestHandler):
 
     def log_message(self, format_string, *args):
         # Do not log query strings, headers, credentials or request bodies.
-        logging.getLogger(__name__).info("request=%s method=%s status=%s",
-                                         getattr(self, "request_id", "-"), getattr(self, "command", "-"),
-                                         args[1] if len(args) > 1 else "-")
+        logging.getLogger(__name__).info(
+            "request=%s method=%s status=%s",
+            getattr(self, "request_id", "-"),
+            getattr(self, "command", "-"),
+            args[1] if len(args) > 1 else "-",
+        )
 
     def _authorize(self, *, mutation=False):
         self.request_id = uuid.uuid4().hex
         path = urlparse(self.path).path
         try:
-            authorize(self.headers, port=self.server.server_port,
-                      token=self.server.session_token, api=path.startswith("/api/"),
-                      session=path == "/api/session", mutation=mutation,
-                      panel_navigation=not mutation and _panel_navigation(self, path))
+            authorize(
+                self.headers,
+                port=self.server.server_port,
+                token=self.server.session_token,
+                api=path.startswith("/api/"),
+                session=path == "/api/session",
+                mutation=mutation,
+                panel_navigation=not mutation and _panel_navigation(self, path),
+            )
         except RequestRejected as exc:
             self.close_connection = True
             self._json(exc.status, {"ok": False, "error": str(exc)})
@@ -523,8 +556,14 @@ class H(BaseHTTPRequestHandler):
 
     def _diagnostic_allowed(self, path):
         from pack_registry import diagnostic_capabilities
-        capability = ("contract" if path.startswith("/api/apifox/") or path == "/api/coverage"
-                      else "database" if path.startswith("/api/db-schema/") else None)
+
+        capability = (
+            "contract"
+            if path.startswith("/api/apifox/") or path == "/api/coverage"
+            else "database"
+            if path.startswith("/api/db-schema/")
+            else None
+        )
         if capability and capability not in diagnostic_capabilities(cat.PACKS[0]):
             self._json(404, {"ok": None, "status": "incomplete", "error": "当前 Pack 未声明该诊断能力"})
             return False
@@ -546,7 +585,9 @@ class H(BaseHTTPRequestHandler):
         known_stop = code == 503 and payload.get("status") == "incomplete" and payload.get("ok") is None
         if code >= 500 and not known_stop:
             request_id = getattr(self, "request_id", uuid.uuid4().hex)
-            logging.getLogger(__name__).error("request=%s internal_error=%r", request_id, redact_secrets(payload.get("error")))
+            logging.getLogger(__name__).error(
+                "request=%s internal_error=%r", request_id, redact_secrets(payload.get("error"))
+            )
             payload = {"ok": False, "error": "服务内部错误，请查看服务日志", "requestId": request_id}
         b = jdump(payload)
         self.send_response(code)
@@ -572,6 +613,7 @@ class H(BaseHTTPRequestHandler):
             raise RequestRejected(408, "请求体读取超时，操作未开始") from exc
         if len(raw) != n:
             raise ValueError("请求体不完整")
+
         def pairs(items):
             result = {}
             for key, value in items:
@@ -579,15 +621,19 @@ class H(BaseHTTPRequestHandler):
                     raise ValueError("请求 JSON 不允许重复键")
                 result[key] = value
             return result
+
         def finite_number(text):
             value = float(text)
             if not math.isfinite(value):
                 raise ValueError("请求 JSON 数字须为有限值")
             return value
+
         def reject_constant(text):
             raise ValueError("请求 JSON 不允许非有限数字")
-        return json.loads(raw.decode("utf-8"), object_pairs_hook=pairs,
-                          parse_float=finite_number, parse_constant=reject_constant)
+
+        return json.loads(
+            raw.decode("utf-8"), object_pairs_hook=pairs, parse_float=finite_number, parse_constant=reject_constant
+        )
 
     def _serve_repo_asset(self, rel, *, asset_root=None):
         rel = rel.lstrip("/")
@@ -622,9 +668,11 @@ class H(BaseHTTPRequestHandler):
         try:
             target = urlparse(self.path)
             port = self.server.server_port
-            if (not (target.scheme or target.netloc or target.fragment)
-                    and _panel_navigation(self, target.path)
-                    and self.headers.get("Host", "").lower() == f"127.0.0.1:{port}"):
+            if (
+                not (target.scheme or target.netloc or target.fragment)
+                and _panel_navigation(self, target.path)
+                and self.headers.get("Host", "").lower() == f"127.0.0.1:{port}"
+            ):
                 self.send_response(307)
                 self.send_header("Location", f"http://localhost:{port}{self.path}")
                 self.send_header("Cache-Control", "no-store")
@@ -644,7 +692,9 @@ class H(BaseHTTPRequestHandler):
         if p.path == "/api/session":
             self._json(200, {"ok": True, "token": self.server.session_token})
             return
-        if p.path in ("/api/catalog/reload", "/api/db-schema/sync-stream", "/api/db-schema/patrol-stream") or (p.path == "/api/catalog" and self._qs_flag(qs, "reload")):
+        if p.path in ("/api/catalog/reload", "/api/db-schema/sync-stream", "/api/db-schema/patrol-stream") or (
+            p.path == "/api/catalog" and self._qs_flag(qs, "reload")
+        ):
             self._json(405, {"ok": False, "error": "此操作须使用 POST"})
             return
         if not self._diagnostic_allowed(p.path):
@@ -680,18 +730,31 @@ class H(BaseHTTPRequestHandler):
             from platform_protocol import API_VERSION, FEATURES, compatibility
             from platform_capabilities import adoption_report
             from execution_provenance import runtime_source_status
-            self._json(200, {'ok': True, 'data': {
-                'pack': cat.PACKS[0]['id'], 'platformApiVersion': API_VERSION, 'platformFeatures': sorted(FEATURES),
-                'compatibility': compatibility(cat.PACKS[0]), 'resourcePool': selected_definition(),
-                'diagnostics': diagnostic_capabilities(cat.PACKS[0]),
-                'runtimeSource': runtime_source_status(),
-                'capabilityAdoption': adoption_report(
-                    json.loads(cat.PACKS[0]['manifest_path'].read_text(encoding='utf-8')),
-                    root=REPO, pack_id=cat.PACKS[0]['id']),
-                'name': cat.PACKS[0].get('display_name', cat.PACKS[0]['id'])}})
+
+            self._json(
+                200,
+                {
+                    "ok": True,
+                    "data": {
+                        "pack": cat.PACKS[0]["id"],
+                        "platformApiVersion": API_VERSION,
+                        "platformFeatures": sorted(FEATURES),
+                        "compatibility": compatibility(cat.PACKS[0]),
+                        "resourcePool": selected_definition(),
+                        "diagnostics": diagnostic_capabilities(cat.PACKS[0]),
+                        "runtimeSource": runtime_source_status(),
+                        "capabilityAdoption": adoption_report(
+                            json.loads(cat.PACKS[0]["manifest_path"].read_text(encoding="utf-8")),
+                            root=REPO,
+                            pack_id=cat.PACKS[0]["id"],
+                        ),
+                        "name": cat.PACKS[0].get("display_name", cat.PACKS[0]["id"]),
+                    },
+                },
+            )
             return
         if p.path == "/api/execution/queue":
-            self._json(200, {'ok':True,'data':jobs.get_executor().snapshot()})
+            self._json(200, {"ok": True, "data": jobs.get_executor().snapshot()})
             return
         if p.path == "/api/execution/receipt":
             try:
@@ -700,8 +763,15 @@ class H(BaseHTTPRequestHandler):
                     raise ValueError("请各提供一个 requestId 和任务 kind")
                 receipt = jobs.get_store().request_receipt(identity["requestId"][0], kind=identity["kind"][0])
                 if receipt is None:
-                    self._json(404, {"ok": None, "status": "incomplete", "data": {"state": "not_found"},
-                                     "error": "未找到原请求回执；业务结果仍待确认"})
+                    self._json(
+                        404,
+                        {
+                            "ok": None,
+                            "status": "incomplete",
+                            "data": {"state": "not_found"},
+                            "error": "未找到原请求回执；业务结果仍待确认",
+                        },
+                    )
                 else:
                     self._json(200, {"ok": True, "data": receipt})
             except ValueError as exc:
@@ -719,15 +789,16 @@ class H(BaseHTTPRequestHandler):
         if dispatch_panel_extensions(PANEL_EXTENSIONS, "GET", self, p.path, qs):
             return
         if p.path.startswith("/assets/"):
-            self._serve_repo_asset(p.path[len("/assets/"):])
+            self._serve_repo_asset(p.path[len("/assets/") :])
         elif p.path.startswith("/pack-assets/"):
-            self._serve_repo_asset(p.path[len("/pack-assets/"):], asset_root=cat.PACKS[0]["root"] / "assets")
+            self._serve_repo_asset(p.path[len("/pack-assets/") :], asset_root=cat.PACKS[0]["root"] / "assets")
         elif p.path in ("/", "/index.html"):
             self._html(PANEL_HTML)
         elif p.path == "/api/history":
             try:
                 limit = rh.validate_history_parameter(
-                    (qs.get("limit") or ["50"])[0], name="limit",
+                    (qs.get("limit") or ["50"])[0],
+                    name="limit",
                     maximum=rh.MAX_HISTORY_LIMIT,
                 )
                 self._json(200, {"ok": True, "data": rh.recent_runs(limit)})
@@ -738,15 +809,27 @@ class H(BaseHTTPRequestHandler):
         elif p.path == "/api/history/compare":
             try:
                 from history_compare import compare_runs
-                first=(qs.get('before') or [''])[0];second=(qs.get('after') or [''])[0]
-                if not first.isascii() or not first.isdecimal() or not second.isascii() or not second.isdecimal() or not 0<int(first)<2**63 or not 0<int(second)<2**63:
-                    raise ValueError('before/after must be positive run IDs')
-                before,after=rh.run_detail(first),rh.run_detail(second)
+
+                first = (qs.get("before") or [""])[0]
+                second = (qs.get("after") or [""])[0]
+                if (
+                    not first.isascii()
+                    or not first.isdecimal()
+                    or not second.isascii()
+                    or not second.isdecimal()
+                    or not 0 < int(first) < 2**63
+                    or not 0 < int(second) < 2**63
+                ):
+                    raise ValueError("before/after must be positive run IDs")
+                before, after = rh.run_detail(first), rh.run_detail(second)
                 if before is None or after is None:
-                    self._json(404, {'ok':False,'error':'history run not found'})
-                else:self._json(200, {'ok':True,'data':compare_runs(before,after)})
-            except ValueError as exc:self._json(400, {'ok':False,'error':str(exc)})
-            except Exception as exc:self._json(500, {'ok':False,'error':str(exc)})
+                    self._json(404, {"ok": False, "error": "history run not found"})
+                else:
+                    self._json(200, {"ok": True, "data": compare_runs(before, after)})
+            except ValueError as exc:
+                self._json(400, {"ok": False, "error": str(exc)})
+            except Exception as exc:
+                self._json(500, {"ok": False, "error": str(exc)})
         elif p.path == "/api/history/run":
             try:
                 detail = rh.run_detail((qs.get("id") or ["0"])[0])
@@ -762,7 +845,8 @@ class H(BaseHTTPRequestHandler):
             try:
                 cid = (qs.get("id") or [""])[0]
                 limit = rh.validate_history_parameter(
-                    (qs.get("limit") or ["20"])[0], name="limit",
+                    (qs.get("limit") or ["20"])[0],
+                    name="limit",
                     maximum=rh.MAX_HISTORY_LIMIT,
                 )
                 self._json(200, {"ok": True, "data": rh.case_history(cid, limit)})
@@ -773,7 +857,8 @@ class H(BaseHTTPRequestHandler):
         elif p.path == "/api/history/summary":
             try:
                 days = rh.validate_history_parameter(
-                    (qs.get("days") or ["30"])[0], name="days",
+                    (qs.get("days") or ["30"])[0],
+                    name="days",
                     maximum=rh.MAX_SUMMARY_DAYS,
                 )
                 self._json(200, {"ok": True, "data": rh.summary(days)})
@@ -790,7 +875,10 @@ class H(BaseHTTPRequestHandler):
                 if cov_file.exists():
                     self._json(200, {"ok": True, "data": json.loads(cov_file.read_text(encoding="utf-8"))})
                 else:
-                    self._json(404, {"ok": False, "error": "coverage.json 不存在，请先运行 scripts/gen_apifox_coverage_wiki.py"})
+                    self._json(
+                        404,
+                        {"ok": False, "error": "coverage.json 不存在，请先运行 scripts/gen_apifox_coverage_wiki.py"},
+                    )
             except Exception as e:
                 self._json(500, {"ok": False, "error": str(e)})
         elif p.path == "/api/identity-pool":
@@ -799,10 +887,13 @@ class H(BaseHTTPRequestHandler):
 
                 self._json(200, {"ok": True, "data": panel_snapshot()})
             except Exception as e:
-                self._json(500, {
-                    "ok": False,
-                    "error": f"账号池状态暂不可用（{type(e).__name__}）",
-                })
+                self._json(
+                    500,
+                    {
+                        "ok": False,
+                        "error": f"账号池状态暂不可用（{type(e).__name__}）",
+                    },
+                )
         elif p.path == "/api/env-preflight":
             try:
                 scripts_dir = REPO / "scripts"
@@ -812,10 +903,13 @@ class H(BaseHTTPRequestHandler):
 
                 self._json(200, {"ok": True, "data": build_preflight_report()})
             except Exception as e:
-                self._json(500, {
-                    "ok": False,
-                    "error": f"环境预检暂不可用（{type(e).__name__}）",
-                })
+                self._json(
+                    500,
+                    {
+                        "ok": False,
+                        "error": f"环境预检暂不可用（{type(e).__name__}）",
+                    },
+                )
         elif p.path == "/api/insights/actions":
             try:
                 from insights_actions import build_action_sections
@@ -824,7 +918,9 @@ class H(BaseHTTPRequestHandler):
                 cov_file = PACK_DATA_DIR / "coverage.json" if PACK_DATA_DIR else None
                 coverage = json.loads(cov_file.read_text(encoding="utf-8")) if cov_file and cov_file.exists() else {}
                 if not coverage:
-                    warnings.append("覆盖索引不可用；配置 PLATFORM_PACK_DATA_DIR 后运行 python3 scripts/gen_apifox_coverage_wiki.py 生成。")
+                    warnings.append(
+                        "覆盖索引不可用；配置 PLATFORM_PACK_DATA_DIR 后运行 python3 scripts/gen_apifox_coverage_wiki.py 生成。"
+                    )
 
                 scorecard = {}
                 scripts_dir = REPO / "scripts"
@@ -843,8 +939,12 @@ class H(BaseHTTPRequestHandler):
                 run_details = {}
                 try:
                     recent = rh.recent_runs(50)
-                    issue_runs = [run for run in recent if run.get("status") in ("failed", "skipped", "incomplete")
-                                  or any(int(run.get(key) or 0) for key in ("failed", "skipped", "incomplete"))]
+                    issue_runs = [
+                        run
+                        for run in recent
+                        if run.get("status") in ("failed", "skipped", "incomplete")
+                        or any(int(run.get(key) or 0) for key in ("failed", "skipped", "incomplete"))
+                    ]
                     for run in issue_runs[:20]:
                         detail = rh.run_detail(run.get("id"))
                         if detail:
@@ -887,16 +987,20 @@ class H(BaseHTTPRequestHandler):
             except Exception as e:
                 self._json(500, {"ok": False, "error": str(e)})
         elif p.path.startswith("/api/error-log/"):
-            self._json(404, {
-                "ok": False,
-                "error": "[incomplete] 当前 pack 未提供可选异常日志审计",
-            })
+            self._json(
+                404,
+                {
+                    "ok": False,
+                    "error": "[incomplete] 当前 pack 未提供可选异常日志审计",
+                },
+            )
         elif p.path in ("/insights", "/insights.html"):
             self._html((ROOT / "insights.html"))
         elif p.path == "/api/flaky":
             try:
                 window = rh.validate_history_parameter(
-                    (qs.get("window") or ["10"])[0], name="window",
+                    (qs.get("window") or ["10"])[0],
+                    name="window",
                     maximum=rh.MAX_HISTORY_WINDOW,
                 )
                 self._json(200, {"ok": True, "data": rh.flaky_cases(window)})
@@ -907,7 +1011,8 @@ class H(BaseHTTPRequestHandler):
         elif p.path == "/api/case-badges":
             try:
                 window = rh.validate_history_parameter(
-                    (qs.get("window") or ["10"])[0], name="window",
+                    (qs.get("window") or ["10"])[0],
+                    name="window",
                     maximum=rh.MAX_HISTORY_WINDOW,
                 )
                 self._json(200, {"ok": True, "data": rh.case_badges(window)})
@@ -987,7 +1092,7 @@ class H(BaseHTTPRequestHandler):
                     logging.getLogger(__name__).info("schema stream disconnected")
                 except Exception:
                     logging.getLogger(__name__).exception("schema stream failed")
-                    self.wfile.write('data: {"type":"error","error":"巡检失败，请查看服务日志"}\n\n'.encode('utf-8'))
+                    self.wfile.write('data: {"type":"error","error":"巡检失败，请查看服务日志"}\n\n'.encode("utf-8"))
                     self.wfile.flush()
                 finally:
                     self.close_connection = True
@@ -1063,7 +1168,9 @@ def _validate_panel_execution(data, *, batch):
         if not isinstance(case_id, str) or case_id not in cat._CAT:
             raise ValueError("case id 不存在")
         case = cat._CAT[case_id]
-        live = case.get("mode") == "live" or bool(case.get("requires_write_opt_in") or case.get("requires_unscoped_write_opt_in"))
+        live = case.get("mode") == "live" or bool(
+            case.get("requires_write_opt_in") or case.get("requires_unscoped_write_opt_in")
+        )
         confirmation = case_id
     if live and (os.environ.get("PLATFORM_ALLOW_LIVE") != "1" or data.get("confirmLive") != confirmation):
         raise ValueError("LIVE 须设置 PLATFORM_ALLOW_LIVE=1 并以 confirmLive 确认 case ID / suite（全量为 all）")
@@ -1083,8 +1190,11 @@ def _run_panel_request(data, *, batch):
         _validate_panel_execution(data, batch=batch)
         captured_metadata = execution_metadata(options)
         t0 = time.monotonic()
-        result = (cat.run_all(data.get("mode", "safe"), data.get("suite"), execution_options=options)
-                  if batch else cat.exec_case(data.get("id"), execution_options=options))
+        result = (
+            cat.run_all(data.get("mode", "safe"), data.get("suite"), execution_options=options)
+            if batch
+            else cat.exec_case(data.get("id"), execution_options=options)
+        )
         result = dict(result)
         if not (result.get("ok") is False or result.get("status") == "failed" or result.get("error")):
             try:
@@ -1094,7 +1204,7 @@ def _run_panel_request(data, *, batch):
         result["executionMetadata"] = captured_metadata
         try:
             if batch:
-                result["runId"] = rh.record_run(result, source="panel", duration_ms=int((time.monotonic()-t0)*1000))
+                result["runId"] = rh.record_run(result, source="panel", duration_ms=int((time.monotonic() - t0) * 1000))
             else:
                 case_meta = cat._CAT.get(data.get("id"))
                 if not case_meta:
@@ -1102,24 +1212,47 @@ def _run_panel_request(data, *, batch):
                 if result.get("error"):
                     result["ok"] = False
                 result.setdefault("suite", case_meta.get("suite"))
-                result["runId"] = rh.record_case(result, source="panel", mode=case_meta.get("mode", "safe"),
-                                                duration_ms=int((time.monotonic()-t0)*1000))
+                result["runId"] = rh.record_case(
+                    result,
+                    source="panel",
+                    mode=case_meta.get("mode", "safe"),
+                    duration_ms=int((time.monotonic() - t0) * 1000),
+                )
             result["historySaved"] = True
         except Exception as exc:
             result["historySaved"] = False
             result["historyError"] = "历史保存失败，请查看服务日志"
-            logging.getLogger(__name__).error("案例/批次 %s 历史保存失败：%s", data.get("id") or data.get("suite"), redact_secrets(str(exc)))
+            logging.getLogger(__name__).error(
+                "案例/批次 %s 历史保存失败：%s", data.get("id") or data.get("suite"), redact_secrets(str(exc))
+            )
         return result
 
-    if data.get('background') is True:
-        identifier=jobs.start_background_job(kind='catalog-batch' if batch else 'catalog-case',request_id=data.get('requestId'),
-            payload={key:value for key,value in data.items() if key!='requestId'},operation=lambda _id,_store:execute(),metadata=metadata,
-            timeout_seconds=data.get('timeoutSeconds',1200))
-        job=jobs.get_store().get(identifier)
-        return {'ok':None,'status':'incomplete','pending':job['status'] in jobs.ACTIVE,'executionId':identifier,'executionStatus':job['status'],'result':job.get('result')}
-    return jobs.run_idempotent(kind="catalog-batch" if batch else "catalog-case", request_id=data.get("requestId"),
-                               payload={key: value for key, value in data.items() if key != "requestId"},
-                               operation=execute, metadata=metadata, timeout_seconds=data.get("timeoutSeconds",1200))
+    if data.get("background") is True:
+        identifier = jobs.start_background_job(
+            kind="catalog-batch" if batch else "catalog-case",
+            request_id=data.get("requestId"),
+            payload={key: value for key, value in data.items() if key != "requestId"},
+            operation=lambda _id, _store: execute(),
+            metadata=metadata,
+            timeout_seconds=data.get("timeoutSeconds", 1200),
+        )
+        job = jobs.get_store().get(identifier)
+        return {
+            "ok": None,
+            "status": "incomplete",
+            "pending": job["status"] in jobs.ACTIVE,
+            "executionId": identifier,
+            "executionStatus": job["status"],
+            "result": job.get("result"),
+        }
+    return jobs.run_idempotent(
+        kind="catalog-batch" if batch else "catalog-case",
+        request_id=data.get("requestId"),
+        payload={key: value for key, value in data.items() if key != "requestId"},
+        operation=execute,
+        metadata=metadata,
+        timeout_seconds=data.get("timeoutSeconds", 1200),
+    )
 
 
 class RedactingFormatter(logging.Formatter):
@@ -1129,10 +1262,10 @@ class RedactingFormatter(logging.Formatter):
 
 def main():
     parser = argparse.ArgumentParser(description="TestDock 当前项目面板")
-    parser.add_argument('--pack', default=cat.PACKS[0]['id'])
-    parser.add_argument('--port', type=int, default=PORT)
+    parser.add_argument("--pack", default=cat.PACKS[0]["id"])
+    parser.add_argument("--port", type=int, default=PORT)
     args = parser.parse_args()
-    if args.pack != cat.PACKS[0]['id'] or args.port != PORT:
+    if args.pack != cat.PACKS[0]["id"] or args.port != PORT:
         parser.error("启动标签与所选项目 / PLATFORM_PANEL_PORT 不一致")
     logging.basicConfig(level=logging.INFO)
     for handler in logging.getLogger().handlers:
@@ -1153,7 +1286,7 @@ def main():
     print("测试面板已启动: http://localhost:%d" % PORT)
     print("用例目录: 监听 *_cases.py 变更并自动热重载 (revision 轮询 /api/catalog/revision)")
     try:
-        httpd.serve_forever(poll_interval=.1)
+        httpd.serve_forever(poll_interval=0.1)
     finally:
         httpd.request_shutdown()
         httpd.wait_for_shutdown()

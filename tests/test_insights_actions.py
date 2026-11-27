@@ -16,16 +16,19 @@ class InsightsActionsTest(unittest.TestCase):
             {
                 "generatedAt": "2026-09-27",
                 "paths": [
-                    {"method": "GET", "path": "/cli/not-covered", "covered": False,
-                     "summaryLabel": "cli · 未覆盖", "apifoxModule": "用户"},
-                    {"method": "GET", "path": "/cli/candidate", "covered": True,
-                     "apifoxModule": "客户用户"},
+                    {
+                        "method": "GET",
+                        "path": "/cli/not-covered",
+                        "covered": False,
+                        "summaryLabel": "cli · 未覆盖",
+                        "apifoxModule": "用户",
+                    },
+                    {"method": "GET", "path": "/cli/candidate", "covered": True, "apifoxModule": "客户用户"},
                     {"method": "GET", "path": "/cli/covered", "covered": True},
                 ],
             },
             {
-                "R": {"expectedEndpoints": 3, "realizedEndpoints": 2,
-                      "topGaps": [("GET /cli/candidate", 4)]},
+                "R": {"expectedEndpoints": 3, "realizedEndpoints": 2, "topGaps": [("GET /cli/candidate", 4)]},
                 "F": {"expectedEndpoints": 1, "realizedEndpoints": 1, "topGaps": []},
             },
             [
@@ -34,23 +37,43 @@ class InsightsActionsTest(unittest.TestCase):
                 {"id": 11, "ts": 100, "status": "passed", "failed": 0},
             ],
             {
-                12: {"cases": [
-                    {"id": "N-R01", "status": "failed", "subs": [
-                        {"status": "failed", "label": "断言", "detail": "返回值不匹配"},
-                    ]},
-                    {"id": "N-R02", "status": "incomplete", "subs": [
-                        {"status": "incomplete", "label": "fixture", "detail": "未配置测试样本"},
-                    ]},
-                    {"id": "N-R03", "status": "passed", "subs": []},
-                    {"id": "N-R04", "status": "skipped", "subs": [
-                        {"status": "skipped", "label": "可选筛选", "detail": "已按配置跳过"},
-                    ]},
-                ]},
-                13: {"cases": [
-                    {"id": "N-S01", "status": "skipped", "subs": [
-                        {"status": "skipped", "label": "条件不满足", "detail": "缺少隔离样本"},
-                    ]},
-                ]},
+                12: {
+                    "cases": [
+                        {
+                            "id": "N-R01",
+                            "status": "failed",
+                            "subs": [
+                                {"status": "failed", "label": "断言", "detail": "返回值不匹配"},
+                            ],
+                        },
+                        {
+                            "id": "N-R02",
+                            "status": "incomplete",
+                            "subs": [
+                                {"status": "incomplete", "label": "fixture", "detail": "未配置测试样本"},
+                            ],
+                        },
+                        {"id": "N-R03", "status": "passed", "subs": []},
+                        {
+                            "id": "N-R04",
+                            "status": "skipped",
+                            "subs": [
+                                {"status": "skipped", "label": "可选筛选", "detail": "已按配置跳过"},
+                            ],
+                        },
+                    ]
+                },
+                13: {
+                    "cases": [
+                        {
+                            "id": "N-S01",
+                            "status": "skipped",
+                            "subs": [
+                                {"status": "skipped", "label": "条件不满足", "detail": "缺少隔离样本"},
+                            ],
+                        },
+                    ]
+                },
             },
         )
 
@@ -61,12 +84,12 @@ class InsightsActionsTest(unittest.TestCase):
         self.assertEqual(result["candidates"]["realizedEndpoints"], 3)
         self.assertTrue(result["candidates"]["available"])
         candidate = result["candidates"]["groups"][0]["items"][0]
-        self.assertEqual((candidate["series"], candidate["endpoint"], candidate["candidateCount"]),
-                         ("R", "GET /cli/candidate", 4))
+        self.assertEqual(
+            (candidate["series"], candidate["endpoint"], candidate["candidateCount"]), ("R", "GET /cli/candidate", 4)
+        )
         self.assertEqual(candidate["module"], "客户用户")
         self.assertEqual(result["history"]["runsWithIssues"], 2)
-        self.assertEqual([item["caseId"] for item in result["history"]["items"]],
-                         ["N-S01", "N-R01", "N-R02", "N-R04"])
+        self.assertEqual([item["caseId"] for item in result["history"]["items"]], ["N-S01", "N-R01", "N-R02", "N-R04"])
         self.assertEqual(result["history"]["items"][0]["reasonType"], "已跳过（查看原因）")
         self.assertIn("缺少隔离样本", result["history"]["items"][0]["reason"])
         self.assertEqual(result["history"]["items"][1]["reasonType"], "真失败")
@@ -78,8 +101,7 @@ class InsightsActionsTest(unittest.TestCase):
     def test_action_data_is_bounded_and_empty_sources_remain_valid(self):
         result = build_action_sections(
             {"paths": [{"method": "GET", "path": f"/u/{i}", "covered": False} for i in range(5)]},
-            {"R": {"expectedEndpoints": 0, "realizedEndpoints": 0,
-                   "topGaps": [(f"GET /c/{i}", i) for i in range(5)]}},
+            {"R": {"expectedEndpoints": 0, "realizedEndpoints": 0, "topGaps": [(f"GET /c/{i}", i) for i in range(5)]}},
             [],
             {},
             limits={"coverage": 2, "candidate_per_series": 3},
@@ -103,7 +125,10 @@ class InsightsActionsTest(unittest.TestCase):
     def test_partial_source_failures_keep_repair_hints_visible(self):
         server = (ROOT / "test-platform" / "server.py").read_text(encoding="utf-8")
         page = (ROOT / "test-platform" / "insights.html").read_text(encoding="utf-8")
-        self.assertIn("覆盖索引不可用；配置 PLATFORM_PACK_DATA_DIR 后运行 python3 scripts/gen_apifox_coverage_wiki.py 生成。", server)
+        self.assertIn(
+            "覆盖索引不可用；配置 PLATFORM_PACK_DATA_DIR 后运行 python3 scripts/gen_apifox_coverage_wiki.py 生成。",
+            server,
+        )
         self.assertIn("候选评分卡不可用", server)
         self.assertIn("运行历史暂不可用", server)
         self.assertIn("candidate.available?'候选评分卡中没有零用例端点。':'候选评分卡暂不可用", page)
@@ -123,7 +148,7 @@ class InsightsActionsTest(unittest.TestCase):
         self.assertGreaterEqual(page.count("{collapseByModule:true}"), 2)
         self.assertNotIn("details.open=true", page)
         coverage_loader = page[
-            page.index("async function loadCoverage(){"):page.index("async function loadEnvPreflight(){")
+            page.index("async function loadCoverage(){") : page.index("async function loadEnvPreflight(){")
         ]
         self.assertLess(
             coverage_loader.index("api('/api/insights/actions')"),

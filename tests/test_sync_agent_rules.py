@@ -32,11 +32,13 @@ class SyncAgentRulesTests(unittest.TestCase):
             cursor_text = rules.render_cursor(rules._as_rule(always_apply=True, body="demo"))
             cursor_file.write_text(cursor_text, encoding="utf-8")
 
-            with patch.object(rules, "ROOT", root), \
-                 patch.object(rules, "SRC_DIR", src), \
-                 patch.object(rules, "CURSOR_DIR", cursor), \
-                 patch.object(rules, "CLAUDE_DIR", claude), \
-                 redirect_stdout(io.StringIO()):
+            with (
+                patch.object(rules, "ROOT", root),
+                patch.object(rules, "SRC_DIR", src),
+                patch.object(rules, "CURSOR_DIR", cursor),
+                patch.object(rules, "CLAUDE_DIR", claude),
+                redirect_stdout(io.StringIO()),
+            ):
                 self.assertEqual(rules.sync(check=True), 1)
                 self.assertFalse(src.exists())
                 self.assertFalse(claude.exists())
@@ -55,12 +57,14 @@ class SyncAgentRulesTests(unittest.TestCase):
             for path in (*targets, *neighbors):
                 path.write_text("rule", encoding="utf-8")
 
-            with patch.object(rules, "ROOT", root), \
-                 patch.object(rules, "SRC_DIR", src), \
-                 patch.object(rules, "CURSOR_DIR", cursor), \
-                 patch.object(rules, "CLAUDE_DIR", claude), \
-                 patch.object(sys, "argv", ["sync_agent_rules.py", "--delete", "demo"]), \
-                 redirect_stdout(io.StringIO()):
+            with (
+                patch.object(rules, "ROOT", root),
+                patch.object(rules, "SRC_DIR", src),
+                patch.object(rules, "CURSOR_DIR", cursor),
+                patch.object(rules, "CLAUDE_DIR", claude),
+                patch.object(sys, "argv", ["sync_agent_rules.py", "--delete", "demo"]),
+                redirect_stdout(io.StringIO()),
+            ):
                 rules.main()
 
             self.assertTrue(all(not path.exists() for path in targets))
@@ -79,10 +83,12 @@ class SyncAgentRulesTests(unittest.TestCase):
             source.write_text("rule", encoding="utf-8")
             (cursor / "demo.mdc").mkdir()
 
-            with patch.object(rules, "SRC_DIR", src), \
-                 patch.object(rules, "CURSOR_DIR", cursor), \
-                 patch.object(rules, "CLAUDE_DIR", claude), \
-                 self.assertRaises(ValueError):
+            with (
+                patch.object(rules, "SRC_DIR", src),
+                patch.object(rules, "CURSOR_DIR", cursor),
+                patch.object(rules, "CLAUDE_DIR", claude),
+                self.assertRaises(ValueError),
+            ):
                 rules.delete_rule("demo")
 
             self.assertTrue(source.exists())

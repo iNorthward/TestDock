@@ -3,6 +3,7 @@
 
 项目筛选字段与策略由 Pack 显式声明。
 """
+
 from decimal import Decimal, DecimalException
 
 from response_envelope import get_response_envelope
@@ -112,12 +113,7 @@ def validate_page(d, params=None, rules=None):
     if not check_page_size(recs, params.get("size")):
         return False, f"records={len(recs)} 超过 size={params.get('size')}"
 
-    if (
-        not recs
-        and _has_positive_assertion(rules)
-        and not rules.get("require_empty")
-        and not rules.get("allow_empty")
-    ):
+    if not recs and _has_positive_assertion(rules) and not rules.get("require_empty") and not rules.get("allow_empty"):
         return False, "正向断言但结果为空：疑似筛选参数未生效或样本失效（确属预期请设 allow_empty 并注明理由）"
 
     status_val = rules.get("status_value", params.get("status"))
@@ -155,9 +151,7 @@ def validate_page(d, params=None, rules=None):
     if rules.get("require_zero_total"):
         envelope = get_response_envelope()
         raw_data = envelope.data(d) if envelope and isinstance(d, dict) else None
-        if (not isinstance(raw_data, dict)
-                or not isinstance(raw_data.get("records"), list)
-                or "total" not in raw_data):
+        if not isinstance(raw_data, dict) or not isinstance(raw_data.get("records"), list) or "total" not in raw_data:
             return False, "期望零结果，但分页响应缺少 records 列表或 total"
         raw_total = raw_data.get("total")
         try:

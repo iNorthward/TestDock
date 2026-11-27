@@ -15,6 +15,7 @@
 
 在 Cursor 或 Claude 里新增/修改规则后，在仓库根目录执行本脚本即可两边对齐。
 """
+
 from __future__ import annotations
 
 import argparse
@@ -252,8 +253,7 @@ def _pick_canonical(
         base_fp = fps[others[0]]
         if all(fps[o] == base_fp for o in others[1:]) and fps[minority] != base_fp:
             print(
-                f"imported {stem} from {minority} "
-                f"({', '.join(others)} unchanged)",
+                f"imported {stem} from {minority} ({', '.join(others)} unchanged)",
                 file=sys.stderr,
             )
             return present[minority]
@@ -263,8 +263,7 @@ def _pick_canonical(
         others = [k for k in present if k != prefer and fps[k] != fps[prefer]]
         if others:
             print(
-                f"resolved {stem}: --prefer {prefer} "
-                f"(conflict with {', '.join(others)})",
+                f"resolved {stem}: --prefer {prefer} (conflict with {', '.join(others)})",
                 file=sys.stderr,
             )
         return chosen
@@ -387,11 +386,7 @@ def sync(*, check: bool = False, prefer: str = "src") -> int:
         current_cursor = cursor_path.read_text(encoding="utf-8") if cursor_path.exists() else None
         current_claude = claude_path.read_text(encoding="utf-8") if claude_path.exists() else None
 
-        if (
-            current_src != expected_src
-            or current_cursor != expected_cursor
-            or current_claude != expected_claude
-        ):
+        if current_src != expected_src or current_cursor != expected_cursor or current_claude != expected_claude:
             changed = True
             if check:
                 if current_src != expected_src:

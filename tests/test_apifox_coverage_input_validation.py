@@ -30,9 +30,14 @@ class ApifoxCoverageInputValidationTests(unittest.TestCase):
                     coverage_wiki.load_apifox_summaries()
                 self.assertIsNone(coverage_wiki._apifox_ops)
 
-                index.write_text(json.dumps({
-                    "paths": {"/demo": {"get": {"summary": "demo read"}}},
-                }), encoding="utf-8")
+                index.write_text(
+                    json.dumps(
+                        {
+                            "paths": {"/demo": {"get": {"summary": "demo read"}}},
+                        }
+                    ),
+                    encoding="utf-8",
+                )
                 self.assertEqual(
                     coverage_wiki.load_apifox_summaries(),
                     {("GET", "/demo"): "demo read"},
@@ -53,13 +58,15 @@ class ApifoxCoverageInputValidationTests(unittest.TestCase):
             coverage_path.write_text("prior coverage", encoding="utf-8")
             stderr = io.StringIO()
 
-            with patch.object(coverage_wiki, "APIFOX_INDEX", index), \
-                    patch.object(coverage_wiki, "OUT", output_dir), \
-                    patch.object(coverage_wiki, "COVERAGE_JSON", coverage_path), \
-                    patch.object(coverage_wiki, "collect", side_effect=AssertionError("must preflight OAS first")), \
-                    patch.object(sys, "argv", ["gen_apifox_coverage_wiki.py"]), \
-                    contextlib.redirect_stderr(stderr), \
-                    self.assertRaises(SystemExit) as raised:
+            with (
+                patch.object(coverage_wiki, "APIFOX_INDEX", index),
+                patch.object(coverage_wiki, "OUT", output_dir),
+                patch.object(coverage_wiki, "COVERAGE_JSON", coverage_path),
+                patch.object(coverage_wiki, "collect", side_effect=AssertionError("must preflight OAS first")),
+                patch.object(sys, "argv", ["gen_apifox_coverage_wiki.py"]),
+                contextlib.redirect_stderr(stderr),
+                self.assertRaises(SystemExit) as raised,
+            ):
                 coverage_wiki.main()
 
             self.assertEqual(raised.exception.code, 2)
@@ -71,12 +78,17 @@ class ApifoxCoverageInputValidationTests(unittest.TestCase):
     def test_malformed_path_item_does_not_publish_partial_summary_cache(self):
         with tempfile.TemporaryDirectory() as td:
             index = Path(td) / "apifox-index.json"
-            index.write_text(json.dumps({
-                "paths": {
-                    "/valid": {"get": {}},
-                    "/invalid": None,
-                },
-            }), encoding="utf-8")
+            index.write_text(
+                json.dumps(
+                    {
+                        "paths": {
+                            "/valid": {"get": {}},
+                            "/invalid": None,
+                        },
+                    }
+                ),
+                encoding="utf-8",
+            )
             with patch.object(coverage_wiki, "APIFOX_INDEX", index):
                 with self.assertRaisesRegex(ValueError, r"paths\['/invalid'\]"):
                     coverage_wiki.load_apifox_summaries()

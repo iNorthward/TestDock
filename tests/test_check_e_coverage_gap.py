@@ -5,12 +5,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 
-from check_e_coverage_gap import analyze_gap, load_existing_e_cases  # noqa: E402
+from check_e_coverage_gap import analyze_gap  # noqa: E402
 
 
 class CheckECoverageGapTests(unittest.TestCase):
-
-
     def test_summary_counts_only_candidate_endpoints_in_scope(self):
         result = analyze_gap(
             {"candidate": {"endpoint": "POST /mgr/user/client/changeStatus", "kind": "no_token"}},

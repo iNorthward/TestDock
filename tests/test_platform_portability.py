@@ -1,4 +1,5 @@
 """Run declared Core plus demo in a copy with no Example Project code or assets."""
+
 import json
 import os
 from pathlib import Path
@@ -20,9 +21,10 @@ class PlatformPortabilityTests(unittest.TestCase):
                 target = root / relative
                 target.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(ROOT / relative, target)
-            shutil.copytree(ROOT / "examples/demo_pack", root / "examples/demo_pack",
-                            ignore=shutil.ignore_patterns("__pycache__"))
-            code = '''
+            shutil.copytree(
+                ROOT / "examples/demo_pack", root / "examples/demo_pack", ignore=shutil.ignore_patterns("__pycache__")
+            )
+            code = """
 import json, socket, sys, tempfile
 from pathlib import Path
 root = Path.cwd()
@@ -48,12 +50,21 @@ for relative in json.loads((root / "resources/platform-core-files.json").read_te
     if name in sys.modules:
         assert Path(sys.modules[name].__file__).resolve().is_relative_to(root), name
 print("portable demo passed")
-'''
+"""
             # -S prevents inherited sitecustomize from pre-importing the parent
             # checkout. The native offline sandbox still protects the process.
-            completed = subprocess.run([sys.executable, "-S", "-c", code], cwd=root,
-                                       env={"PATH": os.environ["PATH"], "PLATFORM_PACKS": "demo_pack",
-                                            "PLATFORM_ENV_FILE": "/dev/null", "PYTHONDONTWRITEBYTECODE": "1"},
-                                       capture_output=True, text=True, timeout=30)
+            completed = subprocess.run(
+                [sys.executable, "-S", "-c", code],
+                cwd=root,
+                env={
+                    "PATH": os.environ["PATH"],
+                    "PLATFORM_PACKS": "demo_pack",
+                    "PLATFORM_ENV_FILE": "/dev/null",
+                    "PYTHONDONTWRITEBYTECODE": "1",
+                },
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
             self.assertEqual(completed.returncode, 0, completed.stderr)
             self.assertEqual(completed.stdout.strip(), "portable demo passed")

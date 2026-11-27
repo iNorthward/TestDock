@@ -1,4 +1,5 @@
 """Prepared-request protocol checks; synthetic adapters and mocked owned I/O only."""
+
 from dataclasses import FrozenInstanceError
 from decimal import Decimal
 import hashlib
@@ -79,13 +80,19 @@ class PreparedRequestTests(unittest.TestCase):
         self.legacy_open = patch.object(api.OPENER, "open", side_effect=lambda *a, **kw: Response()).start()
 
     def session(self, **overrides):
-        options = {"base": "https://owned.invalid", "request_auth": self.auth,
-                   "request_signer": self.signer, "prepared_transport": self.transport}
+        options = {
+            "base": "https://owned.invalid",
+            "request_auth": self.auth,
+            "request_signer": self.signer,
+            "prepared_transport": self.transport,
+        }
         options.update(overrides)
         return api.ApiSession(**options)
 
     def assert_signature(self, request):
-        expected = hmac.new(b"synthetic-test-key", recipe.synthetic_signature_input(request), hashlib.sha256).hexdigest()
+        expected = hmac.new(
+            b"synthetic-test-key", recipe.synthetic_signature_input(request), hashlib.sha256
+        ).hexdigest()
         self.assertEqual(request.headers["X-Synthetic-Signature"], expected)
 
     def test_absent_empty_bytes_and_explicit_json_null_stay_distinct(self):
@@ -96,8 +103,10 @@ class PreparedRequestTests(unittest.TestCase):
         self.assertEqual([call[0].body for call in self.transport.calls], [None, b"", b"null"])
         for request, _ in self.transport.calls:
             self.assert_signature(request)
-        self.assertNotEqual(self.transport.calls[0][0].headers["X-Synthetic-Signature"],
-                            self.transport.calls[1][0].headers["X-Synthetic-Signature"])
+        self.assertNotEqual(
+            self.transport.calls[0][0].headers["X-Synthetic-Signature"],
+            self.transport.calls[1][0].headers["X-Synthetic-Signature"],
+        )
 
     def test_default_json_preserves_number_string_boolean_and_large_integer(self):
         data = {"id": 9007199254740993, "textId": "9007199254740993", "flag": False, "zero": 0}
@@ -113,7 +122,9 @@ class PreparedRequestTests(unittest.TestCase):
         data = {"label": "空 格+%", "amount": Decimal("123456789012345678.000000000000000001"), "flag": False}
         self.session(request_encoder=encoder).post("/write", data, with_token=False)
         request, _ = self.transport.calls[0]
-        self.assertEqual(request.body, '{"label":"空 格+%","amount":123456789012345678.000000000000000001,"flag":false}'.encode())
+        self.assertEqual(
+            request.body, '{"label":"空 格+%","amount":123456789012345678.000000000000000001,"flag":false}'.encode()
+        )
         encoder.encode.assert_called_once_with(data, method="POST", url="https://owned.invalid/write")
         self.assertIs(self.signer.calls[0].body, request.body)
         self.assertEqual(data["amount"], Decimal("123456789012345678.000000000000000001"))
@@ -135,7 +146,9 @@ class PreparedRequestTests(unittest.TestCase):
         self.assertEqual(self.transport.calls[1][0].body, b"null")
 
     def test_get_signer_reads_exact_final_path_and_encoded_query(self):
-        self.session().get("/read?existing=%25", params={"q": "空 格+%", "zero": 0, "many": ["one", "two"]}, with_token=False)
+        self.session().get(
+            "/read?existing=%25", params={"q": "空 格+%", "zero": 0, "many": ["one", "two"]}, with_token=False
+        )
         request = self.transport.calls[0][0]
         self.assertEqual(request.path, "/read")
         self.assertEqual(request.query, "existing=%25&q=%E7%A9%BA+%E6%A0%BC%2B%25&zero=0&many=one&many=two")
@@ -158,8 +171,12 @@ class PreparedRequestTests(unittest.TestCase):
             self.signer.calls[0].headers["X-Context"] = "changed"
 
     def test_repr_omits_url_auth_and_body(self):
-        request = api.prepare_request("POST", "https://owned.invalid/private?secret=query-value",
-                                      {"Authorization": "private-auth-value"}, raw_body=b"private-body-value")
+        request = api.prepare_request(
+            "POST",
+            "https://owned.invalid/private?secret=query-value",
+            {"Authorization": "private-auth-value"},
+            raw_body=b"private-body-value",
+        )
         for private in ("owned.invalid", "query-value", "private-auth-value", "private-body-value"):
             self.assertNotIn(private, repr(request))
 
@@ -196,11 +213,16 @@ class PreparedRequestTests(unittest.TestCase):
         self.assertFalse(self.transport.calls)
 
     def test_invalid_target_or_header_is_rejected_before_signer_and_send(self):
-        for url, headers in (("https://owned.invalid/a b", {}), ("https://owned.invalid/#fragment", {}),
-                             ("https://owned.invalid/\nsecret", {}), ("https://user:pass@owned.invalid/", {}),
-                             ("file:///tmp/example", {}), ("https://owned.invalid/", {"X-Value": "bad\r\nvalue"}),
-                             ("https://owned.invalid/", {"X-A": "one", "x-a": "two"}),
-                             ("https://owned.invalid/", {"Transfer-Encoding": "chunked"})):
+        for url, headers in (
+            ("https://owned.invalid/a b", {}),
+            ("https://owned.invalid/#fragment", {}),
+            ("https://owned.invalid/\nsecret", {}),
+            ("https://user:pass@owned.invalid/", {}),
+            ("file:///tmp/example", {}),
+            ("https://owned.invalid/", {"X-Value": "bad\r\nvalue"}),
+            ("https://owned.invalid/", {"X-A": "one", "x-a": "two"}),
+            ("https://owned.invalid/", {"Transfer-Encoding": "chunked"}),
+        ):
             with self.subTest(url=url), self.assertRaises((ValueError, TypeError)):
                 api.http("GET", url, headers, request_signer=self.signer, prepared_transport=self.transport)
         self.assertFalse(self.signer.calls)
@@ -210,7 +232,9 @@ class PreparedRequestTests(unittest.TestCase):
         request = api.prepare_request("POST", "https://owned.invalid/", {"Content-Length": "2"}, raw_body=b"{}")
         self.assertEqual(request.body, b"{}")
         with self.assertRaises(ValueError):
-            api.prepare_request("POST", "https://owned.invalid/", {"Content-Length": "1"}, raw_body=b"{}", request_signer=self.signer)
+            api.prepare_request(
+                "POST", "https://owned.invalid/", {"Content-Length": "1"}, raw_body=b"{}", request_signer=self.signer
+            )
         self.assertFalse(self.signer.calls)
 
     def test_signature_failure_or_invalid_signature_headers_never_send(self):
@@ -228,7 +252,9 @@ class PreparedRequestTests(unittest.TestCase):
     def test_existing_token_auth_is_used_and_final_headers_are_validated(self):
         tokens = Mock()
         tokens.get_token.return_value = "synthetic-token"
-        self.session(default_user="reader", token_provider=tokens).post("/write", {"ok": True}, extra_headers={"X-Context": "selected"})
+        self.session(default_user="reader", token_provider=tokens).post(
+            "/write", {"ok": True}, extra_headers={"X-Context": "selected"}
+        )
         request = self.transport.calls[0][0]
         tokens.get_token.assert_called_once_with("reader", "")
         self.assertEqual(request.headers["Authorization"], "Bearer synthetic-token")
@@ -301,8 +327,10 @@ class PreparedRequestTests(unittest.TestCase):
         self.assertEqual(sent.full_url, expected.url)
         self.assertIs(sent.data, self.signer.calls[1].body)
         self.assertEqual(sent.data, expected.body)
-        self.assertEqual({key.lower(): value for key, value in sent.header_items()},
-                         {key.lower(): value for key, value in expected.headers.items()})
+        self.assertEqual(
+            {key.lower(): value for key, value in sent.header_items()},
+            {key.lower(): value for key, value in expected.headers.items()},
+        )
         self.assertEqual(self.open.call_args.kwargs["timeout"], 7)
         self.legacy_open.assert_not_called()
 
@@ -342,7 +370,13 @@ class PreparedRequestTests(unittest.TestCase):
         for code in (301, 302, 303, 307, 308):
             for target in ("https://owned.invalid/new", "https://other.invalid/new"):
                 self.assertIsNone(handler.redirect_request(None, None, code, "", {}, target))
-        error = urllib.error.HTTPError("https://owned.invalid/write", 302, "Found", {"Content-Type": "application/json"}, io.BytesIO(b'{"redirect":true}'))
+        error = urllib.error.HTTPError(
+            "https://owned.invalid/write",
+            302,
+            "Found",
+            {"Content-Type": "application/json"},
+            io.BytesIO(b'{"redirect":true}'),
+        )
         self.open.side_effect = error
         result = self.session(prepared_transport=None).post("/write", {}, with_token=False)
         self.assertEqual(result, (302, {"redirect": True}))
@@ -356,7 +390,13 @@ class PreparedRequestTests(unittest.TestCase):
         self.assertEqual(self.open.call_count, 1)
         self.assertEqual(len(self.signer.calls), 1)
         self.open.reset_mock()
-        self.open.side_effect = urllib.error.HTTPError("https://owned.invalid/write", 401, "Denied", {"Content-Type": "application/json"}, io.BytesIO(b'{"denied":true}'))
+        self.open.side_effect = urllib.error.HTTPError(
+            "https://owned.invalid/write",
+            401,
+            "Denied",
+            {"Content-Type": "application/json"},
+            io.BytesIO(b'{"denied":true}'),
+        )
         result = self.session(prepared_transport=None).post("/write", {}, with_token=False)
         self.assertEqual(result, (401, {"denied": True}))
         self.assertEqual(self.open.call_count, 1)
@@ -372,8 +412,14 @@ class PreparedRequestTests(unittest.TestCase):
     def test_cancellation_is_checked_after_signing_before_io(self):
         with patch.object(execution_jobs, "checkpoint", side_effect=[None, RuntimeError("synthetic cancellation")]):
             with self.assertRaisesRegex(RuntimeError, "synthetic cancellation"):
-                api.http("POST", "https://owned.invalid/write", {}, data={},
-                         request_signer=self.signer, prepared_transport=self.transport)
+                api.http(
+                    "POST",
+                    "https://owned.invalid/write",
+                    {},
+                    data={},
+                    request_signer=self.signer,
+                    prepared_transport=self.transport,
+                )
         self.assertEqual(len(self.signer.calls), 1)
         self.assertFalse(self.transport.calls)
 
@@ -385,7 +431,9 @@ class PreparedRequestTests(unittest.TestCase):
         status, body = session.get("/read", with_token=False)
         self.assertEqual(status, 200)
         self.assertEqual(body["amount"], Decimal("0.123456789012345678"))
-        self.open.side_effect = urllib.error.HTTPError("https://owned.invalid/read", 400, "Bad Request", {}, io.BytesIO(b'{"amount":0.123456789012345678}'))
+        self.open.side_effect = urllib.error.HTTPError(
+            "https://owned.invalid/read", 400, "Bad Request", {}, io.BytesIO(b'{"amount":0.123456789012345678}')
+        )
         status, body = session.get("/read", with_token=False)
         self.assertEqual(status, 400)
         self.assertEqual(body["amount"], Decimal("0.123456789012345678"))
@@ -417,13 +465,20 @@ class PreparedRequestTests(unittest.TestCase):
             with self.subTest(limit=limit):
                 response = Response(payload, content_type="application/octet-stream")
                 response.read = Mock(wraps=response.read)
-                self.open.side_effect = lambda *args, **kwargs: response
+                self.open.side_effect = lambda *args, **kwargs: response  # noqa: B023
                 status, body = session.get("/attachment", max_response_bytes=limit, with_token=False)
                 self.assertEqual(status, 200)
                 self.assertEqual(response.read.call_args_list[0].args, (limit + 1,))
                 if limit < len(payload):
-                    self.assertEqual(body, {"_parse_error": True, "_response_too_large": True,
-                                            "_max_bytes": limit, "_content_type": "application/octet-stream"})
+                    self.assertEqual(
+                        body,
+                        {
+                            "_parse_error": True,
+                            "_response_too_large": True,
+                            "_max_bytes": limit,
+                            "_content_type": "application/octet-stream",
+                        },
+                    )
                     self.assertEqual(response.read.call_count, 1)
                 else:
                     self.assertIsInstance(body, api.AttachmentResponse)
@@ -442,7 +497,9 @@ class PreparedRequestTests(unittest.TestCase):
     def test_bounded_response_keeps_json_errors_and_rejects_truncated_attachment(self):
         session = self.session(prepared_transport=None)
         self.open.side_effect = urllib.error.HTTPError(
-            "https://owned.invalid/attachment", 422, "Invalid",
+            "https://owned.invalid/attachment",
+            422,
+            "Invalid",
             {"Content-Type": "application/problem+json", "Content-Disposition": "attachment"},
             io.BytesIO(b'{"invalid":false,"amount":"1.00"}'),
         )

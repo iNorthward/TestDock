@@ -10,6 +10,7 @@
 输入：sync_db_schema.compare_schemas 的 diff，或 data/db_schema_patrol_cache.json
 输出：stdout JSON + pack 配置的 Schema 巡检报告目录（--write-report）
 """
+
 from __future__ import annotations
 
 import argparse
@@ -24,8 +25,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "scripts"))
-from project_inputs import (business_knowledge_subpath, init_project_pack,
-                            pack_data_path, project_input_path)  # noqa: E402
+from project_inputs import business_knowledge_subpath, init_project_pack, pack_data_path, project_input_path  # noqa: E402
 
 PACKS = init_project_pack(ROOT)
 
@@ -41,6 +41,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 from atomic_file import atomic_write_text  # noqa: E402
 from report_hand_section import preserve_hand_section, wrap_hand_section
 
+
 def _source_label(path):
     path = Path(path).resolve()
     try:
@@ -52,7 +53,8 @@ def _source_label(path):
 def _scan_dirs(root, packs):
     """Include active project sources without scanning unselected Packs."""
     return (
-        root / "test-platform", root / "scripts",
+        root / "test-platform",
+        root / "scripts",
         *(pack["root"] for pack in packs),
         *(root / "adapters" / pack["id"] for pack in packs),
         *((root / relative).resolve() for pack in packs for relative in pack.get("case_dirs", [])),
@@ -72,6 +74,7 @@ def _schema_cache_label() -> str:
         return str(SCHEMA_CACHE.relative_to(ROOT))
     except ValueError:
         return str(SCHEMA_CACHE)
+
 
 # SQL / Python 中常见的表引用模式
 TABLE_PATTERNS = (
@@ -127,17 +130,21 @@ def _scan_table(table: str, files: list[Path]) -> list[dict]:
         lines = text.splitlines()
         matched_lines: list[int] = []
         for i, line in enumerate(lines, 1):
-            if any(pat.search(line) for pat in patterns) or re.search(rf"(?<![\w])['\"]{re.escape(table)}['\"](?![\w])", line, re.I):
+            if any(pat.search(line) for pat in patterns) or re.search(
+                rf"(?<![\w])['\"]{re.escape(table)}['\"](?![\w])", line, re.I
+            ):
                 matched_lines.append(i)
         if matched_lines:
             rel = _source_label(fp)
             module = _guess_module(rel)
-            hits.append({
-                "file": rel,
-                "module": module,
-                "lines": matched_lines[:8],
-                "lineCount": len(matched_lines),
-            })
+            hits.append(
+                {
+                    "file": rel,
+                    "module": module,
+                    "lines": matched_lines[:8],
+                    "lineCount": len(matched_lines),
+                }
+            )
     return hits
 
 
@@ -152,7 +159,10 @@ def _token_re(name: str) -> re.Pattern:
 
 def _table_lines(lines: list[str], table: str) -> set[int]:
     t = re.escape(table)
-    pat = re.compile(rf"\b(?:FROM|JOIN|UPDATE|INTO)\s+[`\"']?{t}[`\"']?(?![A-Za-z0-9_])|(?<![A-Za-z0-9_])['\"]{t}['\"](?![A-Za-z0-9_])", re.I)
+    pat = re.compile(
+        rf"\b(?:FROM|JOIN|UPDATE|INTO)\s+[`\"']?{t}[`\"']?(?![A-Za-z0-9_])|(?<![A-Za-z0-9_])['\"]{t}['\"](?![A-Za-z0-9_])",
+        re.I,
+    )
     return {i for i, line in enumerate(lines) if pat.search(line)}
 
 
@@ -176,8 +186,11 @@ def _scan_column(table: str, column: str, table_files: list[dict], files: list[P
         if SCHEMA_CACHE is None:
             raise FileNotFoundError("PLATFORM_SCHEMA_JSON 未配置")
         schema = json.loads(SCHEMA_CACHE.read_text(encoding="utf-8"))
-        duplicate_tables.update(t["name"] for t in schema.get("tables", [])
-                                if any(c.get("COLUMN_NAME") == column for c in t.get("columns", [])))
+        duplicate_tables.update(
+            t["name"]
+            for t in schema.get("tables", [])
+            if any(c.get("COLUMN_NAME") == column for c in t.get("columns", []))
+        )
     except Exception:
         pass
     for fp in files:
@@ -201,13 +214,37 @@ def _scan_column(table: str, column: str, table_files: list[dict], files: list[P
                     candidates.add(i + 1)
         # 没有表名的同名列（例如 panel.html 里的 create_time）不算引用，也不算歧义。
         if local_ambiguous:
-            ambiguous.append({"file": _source_label(fp), "module": _guess_module(_source_label(fp)), "lines": sorted(local_ambiguous)[:6]})
+            ambiguous.append(
+                {
+                    "file": _source_label(fp),
+                    "module": _guess_module(_source_label(fp)),
+                    "lines": sorted(local_ambiguous)[:6],
+                }
+            )
         if candidates:
             rel = _source_label(fp)
-            hits.append({"file": rel, "module": _guess_module(rel), "lines": sorted(candidates)[:6], "lineCount": len(candidates)})
-        elif table_refs and len({candidate for candidate in duplicate_tables if _table_lines(lines, candidate)}) == 1 and _field_map_hits("\n".join(lines), variants):
+            hits.append(
+                {
+                    "file": rel,
+                    "module": _guess_module(rel),
+                    "lines": sorted(candidates)[:6],
+                    "lineCount": len(candidates),
+                }
+            )
+        elif (
+            table_refs
+            and len({candidate for candidate in duplicate_tables if _table_lines(lines, candidate)}) == 1
+            and _field_map_hits("\n".join(lines), variants)
+        ):
             rel = _source_label(fp)
-            hits.append({"file": rel, "module": _guess_module(rel), "lines": sorted(x + 1 for x in table_refs)[:6], "lineCount": len(table_refs)})
+            hits.append(
+                {
+                    "file": rel,
+                    "module": _guess_module(rel),
+                    "lines": sorted(x + 1 for x in table_refs)[:6],
+                    "lineCount": len(table_refs),
+                }
+            )
     return hits, ambiguous
 
 
@@ -258,7 +295,11 @@ def _column_severity(change: str, refs: list[dict], index_only: bool = False, vo
     if index_only:
         return "cache_only", "仅索引成员变化，同步缓存即可"
     if change == "removed_column":
-        return ("must_fix", "删除列 → 更新 SELECT/FIELD_MAP/R 断言/面板工具 SQL") if refs else ("cache_only", "库结构变化，无真实列引用")
+        return (
+            ("must_fix", "删除列 → 更新 SELECT/FIELD_MAP/R 断言/面板工具 SQL")
+            if refs
+            else ("cache_only", "库结构变化，无真实列引用")
+        )
     if change == "added_column":
         if vo_match:
             return "must_fix", "补 FIELD_MAP 与 D 对账"
@@ -273,6 +314,7 @@ def _load_vo_matches() -> dict[str, list[dict]] | None:
         return None
     try:
         from apifox_contract_audit import covered_ops, endpoint_schema_names, load_ops_from_oas
+
         data = json.loads(APIFOX_INDEX.read_text(encoding="utf-8"))
         ops = load_ops_from_oas(data)
         comps = (data.get("components") or {}).get("schemas") or {}
@@ -282,8 +324,10 @@ def _load_vo_matches() -> dict[str, list[dict]] | None:
             if not spec:
                 continue
             for schema in endpoint_schema_names(spec, comps):
-                for field in (comps.get(schema, {}).get("properties") or {}):
-                    out.setdefault(field, []).append({"schema": schema, "field": field, "endpoints": [f"{method} {path}"]})
+                for field in comps.get(schema, {}).get("properties") or {}:
+                    out.setdefault(field, []).append(
+                        {"schema": schema, "field": field, "endpoints": [f"{method} {path}"]}
+                    )
         return out
     except Exception:
         return None
@@ -294,6 +338,7 @@ def _case_mapping(column: str, matches: list[dict]) -> dict:
     endpoints = sorted({ep for match in matches for ep in match.get("endpoints", [])})
     try:
         from gen_apifox_coverage_wiki import collect, discover_modules
+
         _, path_index, _ = collect()
         module_map = {label: TP_PATH for _name, label, TP_PATH, _doc in discover_modules()}
         for endpoint in endpoints:
@@ -314,13 +359,31 @@ def _case_mapping(column: str, matches: list[dict]) -> dict:
                 except (OSError, SyntaxError):
                     continue
                 for node in ast.walk(tree):
-                    if isinstance(node, ast.Assign) and isinstance(node.value, ast.Dict) and any(isinstance(t, ast.Name) and (t.id == "FIELD_MAP" or t.id.endswith("_FIELD_MAP")) for t in node.targets):
+                    if (
+                        isinstance(node, ast.Assign)
+                        and isinstance(node.value, ast.Dict)
+                        and any(
+                            isinstance(t, ast.Name) and (t.id == "FIELD_MAP" or t.id.endswith("_FIELD_MAP"))
+                            for t in node.targets
+                        )
+                    ):
                         for key, value in zip(node.value.keys, node.value.values):
                             if any(isinstance(x, ast.Constant) and x.value in fields for x in (key, value)):
-                                hits.append({"file": _source_label(fp), "field": next(x.value for x in (key, value) if isinstance(x, ast.Constant) and x.value in fields)})
+                                hits.append(
+                                    {
+                                        "file": _source_label(fp),
+                                        "field": next(
+                                            x.value
+                                            for x in (key, value)
+                                            if isinstance(x, ast.Constant) and x.value in fields
+                                        ),
+                                    }
+                                )
         return {"caseIds": sorted(case_ids), "fieldMapHits": hits[:8]}
     except Exception:
         return {"caseIds": [], "fieldMapHits": []}
+
+
 def audit_impact(diff: dict, files: list[Path] | None = None) -> dict:
     """根据 schema diff 扫描代码影响面。"""
     files = files or _iter_py_files()
@@ -330,27 +393,31 @@ def audit_impact(diff: dict, files: list[Path] | None = None) -> dict:
     for tname in diff.get("new_tables") or []:
         refs = _scan_table(tname, files)
         severity = "review" if refs else "optional"
-        impacts.append({
-            "table": tname,
-            "change": "new_table",
-            "detail": "新增表",
-            "action": "核对现有 SQL" if refs else "新增表无表级引用",
-            "fileRefs": refs,
-            "severity": severity,
-            "columnImpacts": [],
-        })
+        impacts.append(
+            {
+                "table": tname,
+                "change": "new_table",
+                "detail": "新增表",
+                "action": "核对现有 SQL" if refs else "新增表无表级引用",
+                "fileRefs": refs,
+                "severity": severity,
+                "columnImpacts": [],
+            }
+        )
 
     for tname in diff.get("removed_tables") or []:
         refs = _scan_table(tname, files)
-        impacts.append({
-            "table": tname,
-            "change": "removed_table",
-            "detail": "删除表",
-            "action": _action_hint("removed_table"),
-            "fileRefs": refs,
-            "severity": "must_fix" if refs else "cache_only",
-            "columnImpacts": [],
-        })
+        impacts.append(
+            {
+                "table": tname,
+                "change": "removed_table",
+                "detail": "删除表",
+                "action": _action_hint("removed_table"),
+                "fileRefs": refs,
+                "severity": "must_fix" if refs else "cache_only",
+                "columnImpacts": [],
+            }
+        )
 
     for mod in diff.get("modified_tables") or []:
         tname = mod["name"]
@@ -363,13 +430,18 @@ def audit_impact(diff: dict, files: list[Path] | None = None) -> dict:
             severity, action = _column_severity("removed_column", col_refs)
             if ambiguous and not col_refs:
                 severity, action = "review", "同名列，需人工确认属于哪张表"
-            col_impacts.append({
-                "column": c,
-                "change": "removed_column",
-                "action": action, "severity": severity, "ambiguousRefs": ambiguous,
-                "voMatch": vm, **mapping,
-                "fileRefs": col_refs,
-            })
+            col_impacts.append(
+                {
+                    "column": c,
+                    "change": "removed_column",
+                    "action": action,
+                    "severity": severity,
+                    "ambiguousRefs": ambiguous,
+                    "voMatch": vm,
+                    **mapping,
+                    "fileRefs": col_refs,
+                }
+            )
         for c in mod.get("added_columns") or []:
             col_refs, ambiguous = _scan_column(tname, c, refs, files)
             vm = None if vo_matches is None else vo_matches.get(c) or vo_matches.get(_camel(c)) or []
@@ -377,29 +449,42 @@ def audit_impact(diff: dict, files: list[Path] | None = None) -> dict:
             severity, action = _column_severity("added_column", col_refs, vo_match=vm)
             if ambiguous and not col_refs:
                 severity, action = "review", "同名列，需人工确认属于哪张表"
-            col_impacts.append({
-                "column": c,
-                "change": "added_column",
-                "action": action if vo_matches is not None else "未读到 Apifox 索引，未做 VO 对照",
-                "severity": severity, "voMatch": vm, "ambiguousRefs": ambiguous, **mapping,
-                "fileRefs": col_refs,
-            })
+            col_impacts.append(
+                {
+                    "column": c,
+                    "change": "added_column",
+                    "action": action if vo_matches is not None else "未读到 Apifox 索引，未做 VO 对照",
+                    "severity": severity,
+                    "voMatch": vm,
+                    "ambiguousRefs": ambiguous,
+                    **mapping,
+                    "fileRefs": col_refs,
+                }
+            )
         for ch in mod.get("changed_columns") or []:
             c = ch["name"]
             col_refs, ambiguous = _scan_column(tname, c, refs, files)
             severity, action = _column_severity("changed_column", col_refs, ch.get("indexOnly"))
             if ambiguous and not col_refs and not ch.get("indexOnly"):
                 severity, action = "review", "同名列，需人工确认属于哪张表"
-            col_impacts.append({
-                "column": c,
-                "change": "changed_column",
-                "before": ch.get("before"),
-                "after": ch.get("after"),
-                "action": action, "severity": severity, "indexOnly": bool(ch.get("indexOnly")),
-                "changedKeys": [k for k in (ch.get("before") or {}) if (ch.get("before") or {}).get(k) != (ch.get("after") or {}).get(k)],
-                "ambiguousRefs": ambiguous,
-                "fileRefs": col_refs,
-            })
+            col_impacts.append(
+                {
+                    "column": c,
+                    "change": "changed_column",
+                    "before": ch.get("before"),
+                    "after": ch.get("after"),
+                    "action": action,
+                    "severity": severity,
+                    "indexOnly": bool(ch.get("indexOnly")),
+                    "changedKeys": [
+                        k
+                        for k in (ch.get("before") or {})
+                        if (ch.get("before") or {}).get(k) != (ch.get("after") or {}).get(k)
+                    ],
+                    "ambiguousRefs": ambiguous,
+                    "fileRefs": col_refs,
+                }
+            )
         detail_parts = []
         if mod.get("added_columns"):
             detail_parts.append("新增列 " + ", ".join(f"`{x}`" for x in mod["added_columns"]))
@@ -407,37 +492,45 @@ def audit_impact(diff: dict, files: list[Path] | None = None) -> dict:
             detail_parts.append("删除列 " + ", ".join(f"`{x}`" for x in mod["removed_columns"]))
         if mod.get("changed_columns"):
             detail_parts.append("变更列 " + ", ".join(f"`{x['name']}`" for x in mod["changed_columns"]))
-        impacts.append({
-            "table": tname,
-            "change": "modified_table",
-            "detail": "；".join(detail_parts) or "结构变更",
-            "action": "见各列影响",
-            "fileRefs": refs,
-            "columnImpacts": col_impacts,
-        })
+        impacts.append(
+            {
+                "table": tname,
+                "change": "modified_table",
+                "detail": "；".join(detail_parts) or "结构变更",
+                "action": "见各列影响",
+                "fileRefs": refs,
+                "columnImpacts": col_impacts,
+            }
+        )
 
     affected_files: dict[str, dict] = {}
     for imp in impacts:
         if imp.get("change") != "modified_table" and imp.get("severity") in ("must_fix", "review"):
             for ref in imp.get("fileRefs") or []:
-                affected_files.setdefault(ref["file"], {"file": ref["file"], "module": ref["module"], "tables": set(), "columns": set()})
+                affected_files.setdefault(
+                    ref["file"], {"file": ref["file"], "module": ref["module"], "tables": set(), "columns": set()}
+                )
                 affected_files[ref["file"]]["tables"].add(imp["table"])
         for ci in imp.get("columnImpacts") or []:
             if ci.get("severity") not in ("must_fix", "review"):
                 continue
             for ref in ci.get("fileRefs") or []:
-                affected_files.setdefault(ref["file"], {"file": ref["file"], "module": ref["module"], "tables": set(), "columns": set()})
+                affected_files.setdefault(
+                    ref["file"], {"file": ref["file"], "module": ref["module"], "tables": set(), "columns": set()}
+                )
                 affected_files[ref["file"]]["tables"].add(imp["table"])
                 affected_files[ref["file"]]["columns"].add(ci["column"])
 
     affected_list = []
     for v in sorted(affected_files.values(), key=lambda x: x["file"]):
-        affected_list.append({
-            "file": v["file"],
-            "module": v["module"],
-            "tables": sorted(v["tables"]),
-            "columns": sorted(v["columns"]),
-        })
+        affected_list.append(
+            {
+                "file": v["file"],
+                "module": v["module"],
+                "tables": sorted(v["tables"]),
+                "columns": sorted(v["columns"]),
+            }
+        )
 
     severity_counts = {s: 0 for s in ("must_fix", "review", "cache_only", "optional")}
     for imp in impacts:
@@ -486,7 +579,9 @@ def render_report(patrol: dict, impact: dict, audit_date: str) -> str:
 
     lines += ["## 变更明细", ""]
     for imp in impact.get("impacts") or []:
-        tag = {"new_table": "新增表", "removed_table": "删除表", "modified_table": "修改表"}.get(imp["change"], imp["change"])
+        tag = {"new_table": "新增表", "removed_table": "删除表", "modified_table": "修改表"}.get(
+            imp["change"], imp["change"]
+        )
         lines.append(f"### `{imp['table']}`（{tag}）")
         lines.append("")
         lines.append(f"- {imp['detail']}")
@@ -506,18 +601,33 @@ def render_report(patrol: dict, impact: dict, audit_date: str) -> str:
                     change_text = "仅索引成员变化"
                 elif ci.get("before") is not None:
                     before, after = ci["before"], ci["after"]
-                    change_text = "、".join(k for k in before.keys() | after.keys() if before.get(k) != after.get(k)) or change
+                    change_text = (
+                        "、".join(k for k in before.keys() | after.keys() if before.get(k) != after.get(k)) or change
+                    )
                 else:
                     change_text = {"added_column": "新增", "removed_column": "删除"}.get(change, change)
                 refs = ci.get("fileRefs") or []
-                ref_text = ", ".join(f"`{x['file']}`" for x in refs[:4]) if refs else "同名列，未归属" if ci.get("ambiguousRefs") else "无"
-                lines.append(f"| `{ci['column']}` | {change_text} | {ci.get('severity', 'review')} | {ref_text} | {ci['action']} |")
+                ref_text = (
+                    ", ".join(f"`{x['file']}`" for x in refs[:4])
+                    if refs
+                    else "同名列，未归属"
+                    if ci.get("ambiguousRefs")
+                    else "无"
+                )
+                lines.append(
+                    f"| `{ci['column']}` | {change_text} | {ci.get('severity', 'review')} | {ref_text} | {ci['action']} |"
+                )
             lines.append("")
         lines.append("")
 
     aff = impact.get("affectedFiles") or []
     if aff:
-        lines += ["## 受影响文件汇总（交 Agent 逐项修复）", "", "| 文件 | 模块 | 涉及表 | 涉及列 |", "| --- | --- | --- | --- |"]
+        lines += [
+            "## 受影响文件汇总（交 Agent 逐项修复）",
+            "",
+            "| 文件 | 模块 | 涉及表 | 涉及列 |",
+            "| --- | --- | --- | --- |",
+        ]
         for a in aff:
             cols = ", ".join(f"`{c}`" for c in (a.get("columns") or [])[:5]) or "—"
             tabs = ", ".join(f"`{t}`" for t in (a.get("tables") or [])[:3])
@@ -528,25 +638,49 @@ def render_report(patrol: dict, impact: dict, audit_date: str) -> str:
     lines += ["## 索引与外键", "", "级别：`cache_only`。同步缓存，不要为此改断言。", ""]
     if index_changes:
         for entry in index_changes:
-            lines.append(f"- `{entry['table']}`：索引/外键新增 {len(entry.get('added') or [])}，删除 {len(entry.get('removed') or [])}")
+            lines.append(
+                f"- `{entry['table']}`：索引/外键新增 {len(entry.get('added') or [])}，删除 {len(entry.get('removed') or [])}"
+            )
     else:
         lines.append("无变化。")
     vo_matches = _load_vo_matches() or {}
-    lines += ["", "## 与 Apifox 契约对照", "", "| 库列（表.列） | 契约字段 | 用例 / FIELD_MAP | 结论 |", "| --- | --- | --- | --- |"]
+    lines += [
+        "",
+        "## 与 Apifox 契约对照",
+        "",
+        "| 库列（表.列） | 契约字段 | 用例 / FIELD_MAP | 结论 |",
+        "| --- | --- | --- | --- |",
+    ]
     for imp in impact.get("impacts") or []:
         for ci in imp.get("columnImpacts") or []:
             if ci["change"] not in ("added_column", "removed_column"):
                 continue
             matches = ci.get("voMatch") or vo_matches.get(ci["column"]) or vo_matches.get(_camel(ci["column"])) or []
-            contract = ", ".join(f"{m['schema']}.{m.get('field', ci['column'])}" for m in matches) if matches else "契约中无此字段"
+            contract = (
+                ", ".join(f"{m['schema']}.{m.get('field', ci['column'])}" for m in matches)
+                if matches
+                else "契约中无此字段"
+            )
             mapping = ci.get("caseIds", [])
             field_hits = ci.get("fieldMapHits", [])
             usage = ", ".join(mapping[:8]) or "无用例"
             if field_hits:
                 usage += " / " + ", ".join(x["file"] for x in field_hits[:4])
-            conclusion = "必须补映射" if ci["change"] == "added_column" and matches else "库先于文档" if ci["change"] == "added_column" else "契约有、库列已删需改断言" if matches else "仅缓存"
+            conclusion = (
+                "必须补映射"
+                if ci["change"] == "added_column" and matches
+                else "库先于文档"
+                if ci["change"] == "added_column"
+                else "契约有、库列已删需改断言"
+                if matches
+                else "仅缓存"
+            )
             lines.append(f"| `{imp['table']}.{ci['column']}` | {contract} | {usage} | {conclusion} |")
-    if not any(ci.get("change") in ("added_column", "removed_column") for imp in impact.get("impacts", []) for ci in imp.get("columnImpacts", [])):
+    if not any(
+        ci.get("change") in ("added_column", "removed_column")
+        for imp in impact.get("impacts", [])
+        for ci in imp.get("columnImpacts", [])
+    ):
         lines.append("| — | 本轮无新增/删除列 | — | 仅缓存 |")
     lines.append("")
     lines += [
@@ -566,8 +700,11 @@ def render_agent_prompt(patrol: dict, impact: dict, report_path: str | None) -> 
         return ""
 
     diff = patrol.get("diff") or {}
-    report = report_path or (str(REPORT_DIR / f"{date.today().isoformat()}.md")
-                             if REPORT_DIR else "[incomplete] 未配置 PLATFORM_SCHEMA_REPORT_SUBDIR")
+    report = report_path or (
+        str(REPORT_DIR / f"{date.today().isoformat()}.md")
+        if REPORT_DIR
+        else "[incomplete] 未配置 PLATFORM_SCHEMA_REPORT_SUBDIR"
+    )
     new_n = len(diff.get("new_tables") or [])
     rem_n = len(diff.get("removed_tables") or [])
     mod_n = len(diff.get("modified_tables") or [])
@@ -597,10 +734,14 @@ def render_agent_prompt(patrol: dict, impact: dict, report_path: str | None) -> 
 
     if removed_cols:
         sample = ", ".join(removed_cols[:8])
-        lines.append(f"· 删除列 {len(removed_cols)} 个（{sample}{'…' if len(removed_cols) > 8 else ''}）→ 从 SELECT/FIELD_MAP/断言中移除")
+        lines.append(
+            f"· 删除列 {len(removed_cols)} 个（{sample}{'…' if len(removed_cols) > 8 else ''}）→ 从 SELECT/FIELD_MAP/断言中移除"
+        )
     if changed_cols:
         sample = ", ".join(changed_cols[:8])
-        lines.append(f"· 变更列 {len(changed_cols)} 个（{sample}{'…' if len(changed_cols) > 8 else ''}）→ 核对 reconcile 与 WHERE 口径")
+        lines.append(
+            f"· 变更列 {len(changed_cols)} 个（{sample}{'…' if len(changed_cols) > 8 else ''}）→ 核对 reconcile 与 WHERE 口径"
+        )
 
     if aff:
         lines.append(f"· 受影响代码文件 {len(aff)} 个 → 逐项修复：")
@@ -633,11 +774,15 @@ def run_audit(patrol: dict | None = None, write_report: bool = False) -> dict:
         return {"ok": False, "error": "无巡检缓存，请先执行数据库巡检"}
 
     diff = patrol.get("diff") or {}
-    digest_payload = {k: diff.get(k, []) for k in ("new_tables", "removed_tables", "modified_tables", "index_changes", "fk_changes")}
+    digest_payload = {
+        k: diff.get(k, []) for k in ("new_tables", "removed_tables", "modified_tables", "index_changes", "fk_changes")
+    }
     # Strip volatile estimates and retain only stable structural values.
     for table in digest_payload.get("modified_tables", []):
         table.pop("rows_est", None)
-    patrol["diffDigest"] = hashlib.sha256(json.dumps(digest_payload, sort_keys=True, ensure_ascii=False, default=str).encode()).hexdigest()[:16]
+    patrol["diffDigest"] = hashlib.sha256(
+        json.dumps(digest_payload, sort_keys=True, ensure_ascii=False, default=str).encode()
+    ).hexdigest()[:16]
     old = _load_patrol_cache()
     patrol["undigested"] = bool(patrol.get("has_changes") and old and old.get("diffDigest") == patrol["diffDigest"])
     impact = audit_impact(diff)
@@ -672,7 +817,9 @@ def run_audit(patrol: dict | None = None, write_report: bool = False) -> dict:
 
 def main():
     parser = argparse.ArgumentParser(description="数据库 Schema 变更影响分析")
-    parser.add_argument("--from-patrol-cache", action="store_true", help="读取所选 pack 数据目录中的 db_schema_patrol_cache.json")
+    parser.add_argument(
+        "--from-patrol-cache", action="store_true", help="读取所选 pack 数据目录中的 db_schema_patrol_cache.json"
+    )
     parser.add_argument("--dry-run", action="store_true", help="即时对比线上与缓存并分析（需 DB 连接）")
     parser.add_argument("--write-report", action="store_true", help="写入 Schema巡检报告")
     parser.add_argument("--json", action="store_true", help="输出 JSON")
@@ -682,6 +829,7 @@ def main():
     if args.dry_run:
         sys.path.insert(0, str(ROOT / "scripts"))
         import sync_db_schema as sds  # noqa: E402
+
         result = sds.sync_schema(dry_run=True, json_output=False)
         patrol = {
             "ok": True,

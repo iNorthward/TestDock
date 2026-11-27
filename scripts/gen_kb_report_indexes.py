@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """Refresh indexes for the selected pack's optional knowledge documents."""
+
 from __future__ import annotations
 
 import json
@@ -12,8 +13,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
-from project_inputs import (business_knowledge_path, business_knowledge_subpath,
-                            pack_data_path, project_input_setting)  # noqa: E402
+from project_inputs import business_knowledge_path, business_knowledge_subpath, pack_data_path, project_input_setting  # noqa: E402
 
 KB = business_knowledge_path()
 APIFOX_DIR = business_knowledge_subpath("PLATFORM_APIFOX_REPORT_SUBDIR")
@@ -30,8 +30,7 @@ PLAN_DOC = business_knowledge_path(str(_PLAN_REL)) if _PLAN_REL else None
 from gen_apifox_coverage_wiki import MODULE_META  # noqa: E402
 
 MODULE_LINKS: dict[str, tuple[str, str]] = {
-    label: (module.removesuffix("_cases"), doc)
-    for module, (label, doc) in MODULE_META.items()
+    label: (module.removesuffix("_cases"), doc) for module, (label, doc) in MODULE_META.items()
 }
 
 
@@ -105,8 +104,9 @@ def write_apifox_index() -> None:
         return
     stems = _list_report_stems(APIFOX_DIR, exclude={"索引", "报告清单"})
     plan = f"- 巡检计划：{_wiki_link(APIFOX_DIR, PLAN_DOC)}\n" if PLAN_DOC else ""
-    coverage = (f"- 覆盖清单：{_wiki_link(APIFOX_DIR, (COVERAGE_DIR or APIFOX_DIR) / '覆盖清单.md')}\n"
-                if COVERAGE_DIR else "")
+    coverage = (
+        f"- 覆盖清单：{_wiki_link(APIFOX_DIR, (COVERAGE_DIR or APIFOX_DIR) / '覆盖清单.md')}\n" if COVERAGE_DIR else ""
+    )
     body = f"""# Apifox 契约巡检报告清单
 
 {_knowledge_header(APIFOX_DIR)}按日保存契约巡检报告。此类产物不进入知识图谱。
@@ -189,16 +189,21 @@ def write_interface_profile_index() -> None:
         method, api_path = m.group(1).upper(), m.group(2).strip()
         mods = coverage.get((method, api_path), [])
         mod = mods[0] if mods else ""
-        rows.append((method, f"`{api_path}`", _wiki_link(PROFILE_DIR, path),
-                     _doc_wiki_link(mod, PROFILE_DIR),
-                     _coverage_wiki_link(mod, PROFILE_DIR) if mod else "—"))
+        rows.append(
+            (
+                method,
+                f"`{api_path}`",
+                _wiki_link(PROFILE_DIR, path),
+                _doc_wiki_link(mod, PROFILE_DIR),
+                _coverage_wiki_link(mod, PROFILE_DIR) if mod else "—",
+            )
+        )
 
-    table = "\n".join(
-        f"| {method} | {api} | {profile} | {doc} | {cov} |"
-        for method, api, profile, doc, cov in rows
-    ) or "| — | — | — | — | — |"
-    coverage_link = (_wiki_link(PROFILE_DIR, (COVERAGE_DIR or PROFILE_DIR) / "覆盖清单.md")
-                     if COVERAGE_DIR else "—")
+    table = (
+        "\n".join(f"| {method} | {api} | {profile} | {doc} | {cov} |" for method, api, profile, doc, cov in rows)
+        or "| — | — | — | — | — |"
+    )
+    coverage_link = _wiki_link(PROFILE_DIR, (COVERAGE_DIR or PROFILE_DIR) / "覆盖清单.md") if COVERAGE_DIR else "—"
     body = f"""# 接口画像清单
 
 {_knowledge_header(PROFILE_DIR)}单接口结构化沉淀（参数 / 数据口径 / 权限 / 用例规划），作为编写候选用例前的事实源。

@@ -1,4 +1,5 @@
 """Project-wide timezone policy for PLATFORM local tools and services."""
+
 from __future__ import annotations
 
 import os
@@ -43,9 +44,7 @@ def configure_timezone(env_file: Path | str | None = None) -> ZoneInfo:
             if separator and key.strip() == "TZ":
                 configured = parse_env_value(value)
     if configured and configured != PROJECT_TIMEZONE:
-        raise ValueError(
-            f"PLATFORM requires TZ={PROJECT_TIMEZONE}; found a different timezone in {path}"
-        )
+        raise ValueError(f"PLATFORM requires TZ={PROJECT_TIMEZONE}; found a different timezone in {path}")
 
     os.environ["TZ"] = PROJECT_TIMEZONE
     if hasattr(time, "tzset"):

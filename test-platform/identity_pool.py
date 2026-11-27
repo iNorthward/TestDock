@@ -4,6 +4,7 @@
 The core only knows the pool schema. Identity values and role names belong to
 the selected pack's data file.
 """
+
 from __future__ import annotations
 
 import json
@@ -19,6 +20,7 @@ from threading import RLock
 
 POOL_VERSION = 1
 from resource_pool_config import valid_category, selected_definition
+
 _LOCK = RLock()
 
 
@@ -82,10 +84,14 @@ def validate_pool(data: dict) -> dict:
                 if not valid_category(row.get("category")):
                     raise ValueError(f"账号池 {location}.category 无效")
                 role, roles = row.get("role"), row.get("roles", [])
-                if (role is not None and (not isinstance(role, str) or not role.strip() or role != role.strip())
-                        or not isinstance(roles, list)
-                        or any(not isinstance(r, str) or not r.strip() or r != r.strip() for r in roles)
-                        or len(set(roles)) != len(roles) or not (role or roles)):
+                if (
+                    role is not None
+                    and (not isinstance(role, str) or not role.strip() or role != role.strip())
+                    or not isinstance(roles, list)
+                    or any(not isinstance(r, str) or not r.strip() or r != r.strip() for r in roles)
+                    or len(set(roles)) != len(roles)
+                    or not (role or roles)
+                ):
                     raise ValueError(f"账号池 {location} 需要有效的 role / roles")
                 stages = row.get("stages", {})
                 if not isinstance(stages, dict) or any(not isinstance(v, dict) for v in stages.values()):
@@ -105,17 +111,23 @@ def validate_pool(data: dict) -> dict:
     for index, scene in enumerate(pool["scenarios"]):
         for alias, value in scene.get("identity_refs", {}).items():
             ids = value if isinstance(value, list) else [value]
-            if (not isinstance(alias, str) or not alias.strip() or not ids
-                    or any(not isinstance(i, str) or i not in identity_ids for i in ids)
-                    or len(set(ids)) != len(ids)):
+            if (
+                not isinstance(alias, str)
+                or not alias.strip()
+                or not ids
+                or any(not isinstance(i, str) or i not in identity_ids for i in ids)
+                or len(set(ids)) != len(ids)
+            ):
                 raise ValueError(f"账号池 scenarios[{index}].identity_refs 引用无效或不唯一")
     if not isinstance(pool.get("settings", {}), dict):
         raise ValueError("账号池 settings 必须是对象")
     password = pool.get("settings", {}).get("default_password")
     if password is not None and not isinstance(password, str):
         raise ValueError("账号池 settings.default_password 必须是字符串")
-    for row, key in [(pool.get("settings", {}), "default_password_ref"),
-                     *((row, "password_ref") for row in pool["identities"])]:
+    for row, key in [
+        (pool.get("settings", {}), "default_password_ref"),
+        *((row, "password_ref") for row in pool["identities"]),
+    ]:
         if key in row and (not isinstance(row[key], str) or not re.fullmatch(r"env:[A-Z][A-Z0-9_]*", row[key])):
             raise ValueError("密码引用须为 env:UPPERCASE_KEY")
     try:
@@ -143,8 +155,15 @@ def distinct_role_ready(pool: dict, category: str, role: str, required: dict) ->
     for rule in required.get("distinct_roles", []):
         if rule.get("category") != category or rule.get("role") != role:
             continue
-        if rule.get("unique") and sum(1 for row in pool["identities"] if identity_active(row)
-                                      and row.get("category") == category and _has_role(row, role)) != 1:
+        if (
+            rule.get("unique")
+            and sum(
+                1
+                for row in pool["identities"]
+                if identity_active(row) and row.get("category") == category and _has_role(row, role)
+            )
+            != 1
+        ):
             return False
         own = select_role(pool, category, role)
         other = select_role(pool, rule.get("other_category", category), rule["other_role"])
@@ -225,8 +244,11 @@ def _read_file(path: Path) -> dict:
             return empty_pool()
         path = template
     try:
-        data = json.loads(path.read_text(encoding="utf-8"), parse_constant=_reject_json_constant,
-                          object_pairs_hook=_unique_json_object)
+        data = json.loads(
+            path.read_text(encoding="utf-8"),
+            parse_constant=_reject_json_constant,
+            object_pairs_hook=_unique_json_object,
+        )
     except (OSError, ValueError) as exc:
         raise RuntimeError("账号池文件无法读取或不是有效 JSON") from exc
     return validate_pool(data)
@@ -271,8 +293,9 @@ def identity_with_password(identity: dict, *, pack_id: str | None = None) -> dic
     if not isinstance(identity, dict) or not identity_active(identity):
         raise IdentityUnavailable("identity", "login_identity")
     resolved = deepcopy(identity)
-    password = (_password_reference(resolved["password_ref"]) if resolved.get("password_ref")
-                else resolved.get("password"))
+    password = (
+        _password_reference(resolved["password_ref"]) if resolved.get("password_ref") else resolved.get("password")
+    )
     if password:
         resolved["password"] = password
     if not isinstance(password, str) or not password.strip():
@@ -284,7 +307,8 @@ def identity_with_password(identity: dict, *, pack_id: str | None = None) -> dic
     if not password:
         roles = resolved.get("roles") or [resolved.get("role") or "login_identity"]
         raise IdentityUnavailable(
-            resolved.get("category") or "identity", roles[0],
+            resolved.get("category") or "identity",
+            roles[0],
             reason="缺少 password（可用池默认密码），无法登录",
         )
     return resolved
@@ -311,7 +335,9 @@ def save_pool(data: dict, *, pack_id: str | None = None) -> None:
     pool = validate_pool(data)
     path = pool_path(pack_id)
     with _write_lock(path):
-        if isinstance(data, PoolSnapshot) and (data.source_path != path.resolve() or data.signature != _signature(path)):
+        if isinstance(data, PoolSnapshot) and (
+            data.source_path != path.resolve() or data.signature != _signature(path)
+        ):
             raise PoolConflict("账号池快照已过期或属于其他项目，请重新读取；未覆盖新数据")
         _save_file(pool, path)
 
@@ -329,7 +355,9 @@ def update_pool(mutator, *, pack_id: str | None = None, expected: dict | None = 
     """Read, mutate, validate and replace under one process/thread lock."""
     path = pool_path(pack_id)
     with _write_lock(path):
-        if isinstance(expected, PoolSnapshot) and (expected.source_path != path.resolve() or expected.signature != _signature(path)):
+        if isinstance(expected, PoolSnapshot) and (
+            expected.source_path != path.resolve() or expected.signature != _signature(path)
+        ):
             raise PoolConflict("账号池视图已过期，请重新读取；未覆盖新数据")
         pool = _read_file(path)
         result = mutator(pool)
@@ -354,27 +382,38 @@ def get_identity(category: str, role: str, *, required: bool = False, pack_id: s
     return deepcopy(match) if match is not None else None
 
 
-def find_identity(*, username=None, uid=None, user_id=None, identity_id=None,
-                  category=None, role=None, pack_id: str | None = None):
+def find_identity(
+    *, username=None, uid=None, user_id=None, identity_id=None, category=None, role=None, pack_id: str | None = None
+):
     """Every supplied selector must match the same active pool identity."""
-    selectors = {k: v for k, v in {"id": identity_id, "uid": uid, "user_id": user_id,
-                                   "username": username}.items() if v is not None and v != ""}
+    selectors = {
+        k: v
+        for k, v in {"id": identity_id, "uid": uid, "user_id": user_id, "username": username}.items()
+        if v is not None and v != ""
+    }
     if not selectors:
         return None
     if any(type(v) not in (str, int) for v in selectors.values()):
         raise IdentityUnavailable(category or "identity", role or "lookup", reason="查询条件类型无效")
     matches = []
     for row in load_pool(pack_id=pack_id)["identities"]:
-        if not identity_active(row) or (category and row.get("category") != category) or (role and not _has_role(row, role)):
+        if (
+            not identity_active(row)
+            or (category and row.get("category") != category)
+            or (role and not _has_role(row, role))
+        ):
             continue
         if all(
             str(value) in {str(row[k]) for k in ("username", "email", "login_name", "uid") if row.get(k) is not None}
-            if field == "username" else row.get(field) is not None and str(row[field]) == str(value)
+            if field == "username"
+            else row.get(field) is not None and str(row[field]) == str(value)
             for field, value in selectors.items()
         ):
             matches.append(row)
     if len(matches) > 1:
-        raise IdentityUnavailable(category or "identity", role or "lookup", reason="身份查询匹配不唯一；请限定 category 或身份 id")
+        raise IdentityUnavailable(
+            category or "identity", role or "lookup", reason="身份查询匹配不唯一；请限定 category 或身份 id"
+        )
     return deepcopy(matches[0]) if matches else None
 
 
@@ -384,7 +423,8 @@ def get_scenario(name: str, *, required: bool = False, pack_id: str | None = Non
     # Keep existing case fixture_scenario names working after their records are
     # classified into the dedicated fixture collection.
     matches = [
-        row for row in [*pool["scenarios"], *pool["fixtures"]]
+        row
+        for row in [*pool["scenarios"], *pool["fixtures"]]
         if isinstance(row, dict) and row.get("name") == name and identity_active(row)
     ]
     if len(matches) > 1:
@@ -417,8 +457,10 @@ def _ref_ids(value) -> list:
 def ensure_scenario_ready(name: str, *, pack_id: str | None = None) -> dict:
     """Require a declared scene and all fields/references that its pack needs."""
     pool = load_pool(pack_id=pack_id)
-    scene = next((row for row in [*pool["scenarios"], *pool["fixtures"]]
-                  if row.get("name") == name and identity_active(row)), None)
+    scene = next(
+        (row for row in [*pool["scenarios"], *pool["fixtures"]] if row.get("name") == name and identity_active(row)),
+        None,
+    )
     if scene is None:
         raise IdentityUnavailable("scenario", name)
     required = requirements(pack_id)
@@ -427,8 +469,7 @@ def ensure_scenario_ready(name: str, *, pack_id: str | None = None) -> dict:
     needs = describe_pool_entry(name, "scenario", required)["needs"]
     data = scene.get("data") if isinstance(scene.get("data"), dict) else {}
     refs = scene.get("identity_refs") if isinstance(scene.get("identity_refs"), dict) else {}
-    missing_fields = [field for field in needs["fields"]
-                      if data.get(field) in (None, "", [])]
+    missing_fields = [field for field in needs["fields"] if data.get(field) in (None, "", [])]
     missing_refs = []
     identities = {row["id"]: row for row in pool["identities"] if identity_active(row)}
     for alias in needs["refs"]:
@@ -440,8 +481,7 @@ def ensure_scenario_ready(name: str, *, pack_id: str | None = None) -> dict:
     return deepcopy(scene)
 
 
-def case_scenario_value(case: dict, field: str = "id", *, required: bool = True,
-                        pack_id: str | None = None):
+def case_scenario_value(case: dict, field: str = "id", *, required: bool = True, pack_id: str | None = None):
     """Read a case's named pool scenario without exposing missing values."""
     name = str((case or {}).get("fixture_scenario") or "")
     if not name:
@@ -485,12 +525,14 @@ def requirements(pack_id: str | None = None) -> dict:
         pack = packs[0] if len(packs) == 1 else None
     value = (pack or {}).get("identity_requirements") or {}
     definition = selected_definition(pack_id)
-    ids = [c['id'] for c in definition['categories'] if c['storage'] == 'identities']
+    ids = [c["id"] for c in definition["categories"] if c["storage"] == "identities"]
     return {
         **{key: list(value.get(key) or []) for key in ids},
         "_identity_categories": ids,
         "distinct_roles": list(value.get("distinct_roles") or []),
-        "password_default_categories": list((pack or {}).get("identity_password_policy", {}).get("default_categories") or []),
+        "password_default_categories": list(
+            (pack or {}).get("identity_password_policy", {}).get("default_categories") or []
+        ),
         "scenario": list(value.get("scenario") or []),
         "scenario_fields": dict(value.get("scenario_fields") or {}),
         "scenario_refs": dict(value.get("scenario_refs") or {}),
@@ -498,22 +540,51 @@ def requirements(pack_id: str | None = None) -> dict:
     }
 
 
-
 def _safe_identity(row: dict, identities: list[dict] | None = None) -> dict:
     """Return display fields only; credentials never cross the panel API."""
     definition = selected_definition()
-    display = next((c['display_fields'] for c in definition['categories'] if c['id'] == row.get('category')), [])
-    safe = redact_secrets({key: row.get(key) for key in dict.fromkeys([
-        'id', 'category', 'role', 'roles', 'username', 'login_name', 'email', 'status', 'created_at', 'updated_at', *display
-    ]) if row.get(key) not in (None, '', [])}) | {'stages': sorted((row.get('stages') or {}).keys())}
-    fields = definition['relationship_fields']
-    related = [other for other in (identities or []) if other is not row and any(
-        row.get(field) not in (None, '') and other.get(field) not in (None, '')
-        and str(row[field]) == str(other[field]) for field in fields)]
+    display = next((c["display_fields"] for c in definition["categories"] if c["id"] == row.get("category")), [])
+    safe = redact_secrets(
+        {
+            key: row.get(key)
+            for key in dict.fromkeys(
+                [
+                    "id",
+                    "category",
+                    "role",
+                    "roles",
+                    "username",
+                    "login_name",
+                    "email",
+                    "status",
+                    "created_at",
+                    "updated_at",
+                    *display,
+                ]
+            )
+            if row.get(key) not in (None, "", [])
+        }
+    ) | {"stages": sorted((row.get("stages") or {}).keys())}
+    fields = definition["relationship_fields"]
+    related = [
+        other
+        for other in (identities or [])
+        if other is not row
+        and any(
+            row.get(field) not in (None, "")
+            and other.get(field) not in (None, "")
+            and str(row[field]) == str(other[field])
+            for field in fields
+        )
+    ]
     if related:
         safe["related_identities"] = [
-            {"id": other.get("id"), "category": other.get("category"),
-             "role": other.get("role"), "roles": other.get("roles") or []}
+            {
+                "id": other.get("id"),
+                "category": other.get("category"),
+                "role": other.get("role"),
+                "roles": other.get("roles") or [],
+            }
             for other in related
         ]
     return safe
@@ -525,11 +596,31 @@ def redact_secrets(value):
         return {
             key: redact_secrets(item)
             for key, item in value.items()
-            if "".join(c for c in str(key).casefold() if c.isalnum()) not in {
-                "password", "defaultpassword", "passwordref", "defaultpasswordref", "passwordhash", "paypassword", "passwd", "secret", "token",
-                "credential", "apikey", "apisecret", "accesskey", "accesskeyid", "secretaccesskey",
-                "clientsecret", "accesstoken", "refreshtoken", "authorization", "privatekey",
-                "mfasecret", "otpsecret", "totpsecret",
+            if "".join(c for c in str(key).casefold() if c.isalnum())
+            not in {
+                "password",
+                "defaultpassword",
+                "passwordref",
+                "defaultpasswordref",
+                "passwordhash",
+                "paypassword",
+                "passwd",
+                "secret",
+                "token",
+                "credential",
+                "apikey",
+                "apisecret",
+                "accesskey",
+                "accesskeyid",
+                "secretaccesskey",
+                "clientsecret",
+                "accesstoken",
+                "refreshtoken",
+                "authorization",
+                "privatekey",
+                "mfasecret",
+                "otpsecret",
+                "totpsecret",
             }
         }
     if isinstance(value, (list, tuple)):
@@ -538,15 +629,18 @@ def redact_secrets(value):
         value = re.sub(r"(?i)\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]+", r"\1 [redacted]", value)
         value = re.sub(
             r"(?i)(\b(?:password|passwd|token|access_token|refresh_token|api_key|client_secret|secret)\b"
-            r"[\"']?\s*[:=]\s*[\"']?)([^\s,;\"'&}]+)", r"\1[redacted]", value)
+            r"[\"']?\s*[:=]\s*[\"']?)([^\s,;\"'&}]+)",
+            r"\1[redacted]",
+            value,
+        )
         return re.sub(r"\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b", "[redacted]", value)
     return value
 
 
 def panel_snapshot(pack_id: str | None = None) -> dict:
     definition = selected_definition(pack_id)
-    if not definition['enabled']:
-        return {**definition, 'categories': {}, 'maintenance': {'summary': {}, 'findings': []}}
+    if not definition["enabled"]:
+        return {**definition, "categories": {}, "maintenance": {"summary": {}, "findings": []}}
     pool = load_pool(pack_id=pack_id)
     required = requirements(pack_id)
     identities = [row for row in pool["identities"] if isinstance(row, dict)]
@@ -559,7 +653,9 @@ def panel_snapshot(pack_id: str | None = None) -> dict:
         present = set()
         for role in roles:
             try:
-                if select_role(pool, category, role) is not None and distinct_role_ready(pool, category, role, required):
+                if select_role(pool, category, role) is not None and distinct_role_ready(
+                    pool, category, role, required
+                ):
                     present.add(role)
             except IdentityUnavailable:
                 pass
@@ -579,8 +675,12 @@ def panel_snapshot(pack_id: str | None = None) -> dict:
     def scene_description(name, collection):
         if describe_pool_entry:
             return describe_pool_entry(str(name or ""), collection, required)
-        return {"title": str(name or "使用位置待配置"), "purpose": "使用位置待配置",
-                "suite": "", "needs": {"fields": [], "refs": [], "preconditions": ["使用位置待配置"]}}
+        return {
+            "title": str(name or "使用位置待配置"),
+            "purpose": "使用位置待配置",
+            "suite": "",
+            "needs": {"fields": [], "refs": [], "preconditions": ["使用位置待配置"]},
+        }
 
     def missing_reference_aliases(row):
         aliases = scene_description(row.get("name"), "scenario").get("needs", {}).get("refs", [])
@@ -589,7 +689,12 @@ def panel_snapshot(pack_id: str | None = None) -> dict:
         for alias in aliases:
             target = refs.get(alias)
             target_ids = target if isinstance(target, list) else [target]
-            if not target_ids or any(not identity_id or identity_id not in identities_by_id or not identity_active(identities_by_id[identity_id]) for identity_id in target_ids):
+            if not target_ids or any(
+                not identity_id
+                or identity_id not in identities_by_id
+                or not identity_active(identities_by_id[identity_id])
+                for identity_id in target_ids
+            ):
                 missing.append(alias)
         return missing
 
@@ -602,9 +707,11 @@ def panel_snapshot(pack_id: str | None = None) -> dict:
             missing_scenarios.append(name)
             continue
         data = row.get("data") if isinstance(row.get("data"), dict) else {}
-        refs = row.get("identity_refs") if isinstance(row.get("identity_refs"), dict) else {}
-        missing_fields = [field for field in scene_description(name, "scenario").get("needs", {}).get("fields", [])
-                          if data.get(field) in (None, "", [])]
+        missing_fields = [
+            field
+            for field in scene_description(name, "scenario").get("needs", {}).get("fields", [])
+            if data.get(field) in (None, "", [])
+        ]
         missing_refs = missing_reference_aliases(row)
         if missing_fields or missing_refs:
             missing_scenarios.append(name)
@@ -612,29 +719,32 @@ def panel_snapshot(pack_id: str | None = None) -> dict:
         "count": len(scenarios),
         "missing": missing_scenarios,
         "scenarios": [
-            redact_secrets({
-                "id": row.get("id"),
-                "name": row.get("name"),
-                "status": row.get("status") or "active",
-                **scene_description(row.get("name"), "scenario"),
-                "identity_refs": row.get("identity_refs") or {},
-                "references": {
-                    alias: (
-                        [_safe_identity(identities_by_id.get(identity_id, {})) for identity_id in identity_ids]
-                        if isinstance(identity_ids, list)
-                        else _safe_identity(identities_by_id.get(identity_ids, {}))
-                    )
-                    for alias, identity_ids in (row.get("identity_refs") or {}).items()
-                },
-                "missing_references": missing_reference_aliases(row),
-                "missing_fields": [
-                    field for field in scene_description(row.get("name"), "scenario").get("needs", {}).get("fields", [])
-                    if (row.get("data") if isinstance(row.get("data"), dict) else {}).get(field) in (None, "", [])
-                ],
-                "data_fields": sorted((row.get("data") or {}).keys()),
-                "created_at": row.get("created_at"),
-                "updated_at": row.get("updated_at"),
-            })
+            redact_secrets(
+                {
+                    "id": row.get("id"),
+                    "name": row.get("name"),
+                    "status": row.get("status") or "active",
+                    **scene_description(row.get("name"), "scenario"),
+                    "identity_refs": row.get("identity_refs") or {},
+                    "references": {
+                        alias: (
+                            [_safe_identity(identities_by_id.get(identity_id, {})) for identity_id in identity_ids]
+                            if isinstance(identity_ids, list)
+                            else _safe_identity(identities_by_id.get(identity_ids, {}))
+                        )
+                        for alias, identity_ids in (row.get("identity_refs") or {}).items()
+                    },
+                    "missing_references": missing_reference_aliases(row),
+                    "missing_fields": [
+                        field
+                        for field in scene_description(row.get("name"), "scenario").get("needs", {}).get("fields", [])
+                        if (row.get("data") if isinstance(row.get("data"), dict) else {}).get(field) in (None, "", [])
+                    ],
+                    "data_fields": sorted((row.get("data") or {}).keys()),
+                    "created_at": row.get("created_at"),
+                    "updated_at": row.get("updated_at"),
+                }
+            )
             for row in scenarios
         ],
     }
@@ -642,19 +752,22 @@ def panel_snapshot(pack_id: str | None = None) -> dict:
         "count": len(fixtures),
         "missing": [],
         "fixtures": [
-            redact_secrets({
-                "id": row.get("id"),
-                "name": row.get("name"),
-                "status": row.get("status") or "active",
-                **scene_description(row.get("name"), "fixture"),
-                "missing_fields": [
-                    field for field in scene_description(row.get("name"), "fixture").get("needs", {}).get("fields", [])
-                    if (row.get("data") if isinstance(row.get("data"), dict) else {}).get(field) in (None, "", [])
-                ],
-                "data_fields": sorted((row.get("data") or {}).keys()),
-                "created_at": row.get("created_at"),
-                "updated_at": row.get("updated_at"),
-            })
+            redact_secrets(
+                {
+                    "id": row.get("id"),
+                    "name": row.get("name"),
+                    "status": row.get("status") or "active",
+                    **scene_description(row.get("name"), "fixture"),
+                    "missing_fields": [
+                        field
+                        for field in scene_description(row.get("name"), "fixture").get("needs", {}).get("fields", [])
+                        if (row.get("data") if isinstance(row.get("data"), dict) else {}).get(field) in (None, "", [])
+                    ],
+                    "data_fields": sorted((row.get("data") or {}).keys()),
+                    "created_at": row.get("created_at"),
+                    "updated_at": row.get("updated_at"),
+                }
+            )
             for row in fixtures
         ],
     }
@@ -664,46 +777,76 @@ def panel_snapshot(pack_id: str | None = None) -> dict:
         maintenance = audit_pack(pack_id=pack_id, pool=pool)
     except Exception as exc:
         maintenance = {
-            "summary": {"missing_roles": 0, "missing_scenarios": 0, "missing_fixtures": 0,
-                        "incomplete_entries": 0, "duplicate_names": 0, "files_scanned": 0},
-            "findings": [{"type": "audit_unavailable", "name": type(exc).__name__,
-                          "title": "账号池静态审计暂不可用", "purpose": "读取静态缺口与建议",
-                          "needs": {"fields": [], "refs": [], "preconditions": ["检查审计错误后重试"]},
-                          "suggestion": "运行 scripts/identity_pool_audit.py audit 检查静态缺口。"}],
+            "summary": {
+                "missing_roles": 0,
+                "missing_scenarios": 0,
+                "missing_fixtures": 0,
+                "incomplete_entries": 0,
+                "duplicate_names": 0,
+                "files_scanned": 0,
+            },
+            "findings": [
+                {
+                    "type": "audit_unavailable",
+                    "name": type(exc).__name__,
+                    "title": "账号池静态审计暂不可用",
+                    "purpose": "读取静态缺口与建议",
+                    "needs": {"fields": [], "refs": [], "preconditions": ["检查审计错误后重试"]},
+                    "suggestion": "运行 scripts/identity_pool_audit.py audit 检查静态缺口。",
+                }
+            ],
         }
     visible = {}
-    for category in definition['categories']:
-        key = category['id'] if category['storage'] == 'identities' else ('scenario' if category['storage'] == 'scenarios' else 'fixture')
-        visible[category['id']] = {**categories.get(key, {}), 'label': category['label'], 'storage': category['storage']}
-    return {**definition, "version": pool.get("version", POOL_VERSION), "categories": visible,
-            "settings": {"default_password_configured": bool((pool.get("settings") or {}).get("default_password")
-                                                              or (pool.get("settings") or {}).get("default_password_ref"))},
-            "maintenance": maintenance}
+    for category in definition["categories"]:
+        key = (
+            category["id"]
+            if category["storage"] == "identities"
+            else ("scenario" if category["storage"] == "scenarios" else "fixture")
+        )
+        visible[category["id"]] = {
+            **categories.get(key, {}),
+            "label": category["label"],
+            "storage": category["storage"],
+        }
+    return {
+        **definition,
+        "version": pool.get("version", POOL_VERSION),
+        "categories": visible,
+        "settings": {
+            "default_password_configured": bool(
+                (pool.get("settings") or {}).get("default_password")
+                or (pool.get("settings") or {}).get("default_password_ref")
+            )
+        },
+        "maintenance": maintenance,
+    }
 
 
 def upsert_identities(identities: list[dict], *, pack_id: str | None = None) -> list[dict]:
     """Register linked identities atomically; validation failure saves none of them."""
-    if not isinstance(identities, list) or any(not isinstance(r, dict) or not r.get("id")
-                                              or not valid_category(r.get("category")) for r in identities):
+    if not isinstance(identities, list) or any(
+        not isinstance(r, dict) or not r.get("id") or not valid_category(r.get("category")) for r in identities
+    ):
         raise ValueError("身份登记需要对象数组、稳定 id 和有效 category")
     from pack_registry import load_packs
+
     packs = [p for p in load_packs() if not pack_id or p.get("id") == pack_id]
     policy = (packs[0].get("identity_registration_policy") or {}) if len(packs) == 1 else {}
     definition = selected_definition(pack_id)
-    allowed = {c['id'] for c in definition['categories'] if c['storage'] == 'identities'}
-    if not definition['enabled'] or any(row['category'] not in allowed for row in identities):
-        raise ValueError('身份分类未由当前 Pack 启用或声明')
+    allowed = {c["id"] for c in definition["categories"] if c["storage"] == "identities"}
+    if not definition["enabled"] or any(row["category"] not in allowed for row in identities):
+        raise ValueError("身份分类未由当前 Pack 启用或声明")
+
     def mutate(pool):
         rows, saved = pool["identities"], []
         for identity in identities:
-            restriction = policy.get('existing_only', {}).get(identity['category'])
+            restriction = policy.get("existing_only", {}).get(identity["category"])
             if restriction:
-                roles = set([identity['role']] if identity.get('role') else []) | set(identity.get('roles') or [])
-                existing = [r for r in rows if r.get('category') == identity['category']]
-                match = next((r for r in existing if r['id'] == identity['id']), None)
-                if (not match or roles != {restriction.get('role')}
-                        or restriction.get('unique') and len(existing) != 1):
-                    raise ValueError(restriction.get('message') or '只允许更新 Pack 声明的已有身份')
+                roles = set([identity["role"]] if identity.get("role") else []) | set(identity.get("roles") or [])
+                existing = [r for r in rows if r.get("category") == identity["category"]]
+                match = next((r for r in existing if r["id"] == identity["id"]), None)
+                if not match or roles != {restriction.get("role")} or restriction.get("unique") and len(existing) != 1:
+                    raise ValueError(restriction.get("message") or "只允许更新 Pack 声明的已有身份")
             current = next((r for r in rows if r["id"] == identity["id"]), None)
             if current is not None:
                 if current["category"] != identity["category"]:
@@ -719,6 +862,7 @@ def upsert_identities(identities: list[dict], *, pack_id: str | None = None) -> 
                 rows.append(current)
             saved.append(current)
         return saved
+
     return update_pool(mutate, pack_id=pack_id)
 
 
@@ -729,6 +873,7 @@ def upsert_identity(identity: dict, *, pack_id: str | None = None) -> dict:
 def upsert_scenario(scenario: dict, *, pack_id: str | None = None) -> dict:
     if not isinstance(scenario, dict) or not scenario.get("id") or not scenario.get("name"):
         raise ValueError("场景记录需要稳定 id 和 name")
+
     def mutate(pool):
         # A legacy fixture remains a fixture when edited through its case name.
         current = next((r for kind in ("scenarios", "fixtures") for r in pool[kind] if r["id"] == scenario["id"]), None)
@@ -737,4 +882,5 @@ def upsert_scenario(scenario: dict, *, pack_id: str | None = None) -> dict:
             return current
         pool["scenarios"].append(deepcopy(scenario))
         return scenario
+
     return update_pool(mutate, pack_id=pack_id)

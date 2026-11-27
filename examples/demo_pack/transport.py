@@ -1,4 +1,5 @@
 """Fake HTTP transport that never opens a socket."""
+
 from __future__ import annotations
 
 from urllib.parse import urlsplit

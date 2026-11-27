@@ -12,6 +12,7 @@
 
 SQL 与业务口径由调用方传入（软删/tenant/状态），本模块不拼全局 WHERE。
 """
+
 from __future__ import annotations
 
 from typing import Any, Mapping, Optional, Sequence, Tuple, Union

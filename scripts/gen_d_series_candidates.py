@@ -20,6 +20,7 @@
   python3 scripts/gen_d_series_candidates.py --prefix /v1/items
   python3 scripts/gen_d_series_candidates.py --covered-only --json
 """
+
 from __future__ import annotations
 
 import argparse
@@ -32,6 +33,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 sys.path.insert(0, str(ROOT / "scripts"))
 from project_inputs import pack_data_path, project_input_path, project_input_setting  # noqa: E402
+
 LOCAL_OAS = project_input_path("PLATFORM_OAS_BASELINE", required=False)
 COVERAGE_JSON = pack_data_path("coverage.json")
 from candidate_inputs import load_coverage as _load_coverage, load_openapi_snapshot, iter_openapi_operations  # noqa: E402
@@ -90,8 +92,7 @@ def derive_for_op(method: str, path: str, spec: dict, cov: dict, schema_tables: 
     all_query = [p for p in (spec.get("parameters") or []) if p.get("in") == "query"]
     params = [p for p in all_query if p["name"] not in SKIP_PARAMS]
 
-    is_list = bool(re.search(LIST_PATH_PATTERN, path, re.I)
-                   or any(p["name"] in ("current", "size") for p in all_query))
+    is_list = bool(re.search(LIST_PATH_PATTERN, path, re.I) or any(p["name"] in ("current", "size") for p in all_query))
     is_detail = bool(re.search(DETAIL_PATTERN, path, re.I) or re.search(r"\{[^}]+\}", path))
     is_aggregate = bool(re.search(AGGREGATE_PATTERN, path, re.I))
     if not (is_list or is_detail or is_aggregate):
@@ -106,17 +107,24 @@ def derive_for_op(method: str, path: str, spec: dict, cov: dict, schema_tables: 
     ep = f"{method} {path}"
 
     if table0:
-        where, where_args, soft_col, tenant_col = _where_skeleton(table0, schema_tables)
+        where, where_args, soft_col, _tenant_col = _where_skeleton(table0, schema_tables)
     else:
-        where, where_args, soft_col, tenant_col = None, (), None, None
+        where, where_args, soft_col, _tenant_col = None, (), None, None
 
     candidates: list[dict] = []
 
     def add(kind, desc, expect, helper, param=None, **extra):
-        c = {"kind": kind, "desc": desc, "expect": expect, "helper": helper,
-             "table": table_hint, "tableResolved": bool(table0),
-             "uncertain": True, "confirmation": "表存在不证明接口映射；先确认 Pack 的表关联、字段映射和隔离口径",
-             "key": candidate_key(ep, kind, param)}
+        c = {
+            "kind": kind,
+            "desc": desc,
+            "expect": expect,
+            "helper": helper,
+            "table": table_hint,
+            "tableResolved": bool(table0),
+            "uncertain": True,
+            "confirmation": "表存在不证明接口映射；先确认 Pack 的表关联、字段映射和隔离口径",
+            "key": candidate_key(ep, kind, param),
+        }
         if param:
             c["param"] = param
         if active:
@@ -127,15 +135,26 @@ def derive_for_op(method: str, path: str, spec: dict, cov: dict, schema_tables: 
     # 分页列表：total 对账 + 样本回查
     if is_list and not is_detail:
         if table0:
-            add("total_reconcile", f"分页 total 与 DB COUNT 一致（口径：{where}）",
-                "api.total == db_count(同筛选口径)", "reconcile_page_total",
-                db={"table": table0, "where": where, "args": where_args})
+            add(
+                "total_reconcile",
+                f"分页 total 与 DB COUNT 一致（口径：{where}）",
+                "api.total == db_count(同筛选口径)",
+                "reconcile_page_total",
+                db={"table": table0, "where": where, "args": where_args},
+            )
         else:
-            add("total_reconcile", "分页 total 与 DB COUNT 一致（先确认表名与软删/租户口径）",
+            add(
+                "total_reconcile",
+                "分页 total 与 DB COUNT 一致（先确认表名与软删/租户口径）",
                 "api.total == db_count(同口径)；**表未确认前勿写 SQL，避免对错表假绿**",
-                "reconcile_page_total")
-        add("sample_in_records", "DB 取样本 id → 精准查询 → 样本在结果中",
-            "sample_id ∈ api.records", "sample_in_records + F 样本")
+                "reconcile_page_total",
+            )
+        add(
+            "sample_in_records",
+            "DB 取样本 id → 精准查询 → 样本在结果中",
+            "sample_id ∈ api.records",
+            "sample_in_records + F 样本",
+        )
 
         # 枚举字段：逐值 GROUP BY 对账（高价值，防某一态漏统计）
         for p in params:
@@ -143,26 +162,41 @@ def derive_for_op(method: str, path: str, spec: dict, cov: dict, schema_tables: 
             if enum_vals or re.search(ENUM_NAME_PATTERN, p["name"], re.I):
                 vh = f"（枚举≈{enum_vals[:6]}）" if enum_vals else "（枚举全集查 DB/Wiki）"
                 col = re.sub(r"([A-Z])", r"_\1", p["name"]).lower()  # camelCase → snake_case 列名提示
-                add("enum_group_reconcile",
-                    f"按 {p['name']} 逐值对账{vh}", param=p["name"],
+                add(
+                    "enum_group_reconcile",
+                    f"按 {p['name']} 逐值对账{vh}",
+                    param=p["name"],
                     expect=f"每个值：api count({p['name']}=v) == DB COUNT GROUP BY `{col}`（列名 snake_case，需确认实际列）",
-                    helper="reconcile_page_total(逐值)")
+                    helper="reconcile_page_total(逐值)",
+                )
 
         # 时间窗口对账（稳定历史窗口，防并发抖动）
         if any(re.search(TIME_PARAM_PATTERN, p["name"], re.I) for p in params):
-            add("time_window_reconcile", "稳定历史时间窗口内 total 与 DB COUNT 一致",
-                "api.total(窗口) == db_count(时间列 in 窗口 AND 软删口径)", "reconcile_page_total",
-                note="窗口右界取今日0点，规避活跃写入抖动")
+            add(
+                "time_window_reconcile",
+                "稳定历史时间窗口内 total 与 DB COUNT 一致",
+                "api.total(窗口) == db_count(时间列 in 窗口 AND 软删口径)",
+                "reconcile_page_total",
+                note="窗口右界取今日0点，规避活跃写入抖动",
+            )
 
     # 详情/嵌套：字段映射对账
     if is_detail:
-        add("record_fields_reconcile", "详情字段与 DB 同行映射一致（FIELD_MAP）",
-            "api.data.<字段> == db_row.<列>（金额/时间单位对齐）", "reconcile_record_fields / reconcile_aggregate")
+        add(
+            "record_fields_reconcile",
+            "详情字段与 DB 同行映射一致（FIELD_MAP）",
+            "api.data.<字段> == db_row.<列>（金额/时间单位对齐）",
+            "reconcile_record_fields / reconcile_aggregate",
+        )
 
     # 统计/概览：聚合对账（口径需人工确认，禁止双空假绿）
     if is_aggregate:
-        add("aggregate_reconcile", "聚合字段与 DB SUM/COUNT 一致（口径需人工确认）",
-            "api 聚合 == DB SUM/COUNT；双空判失败除非 allow_both_null=True", "reconcile_aggregate")
+        add(
+            "aggregate_reconcile",
+            "聚合字段与 DB SUM/COUNT 一致（口径需人工确认）",
+            "api 聚合 == DB SUM/COUNT；双空判失败除非 allow_both_null=True",
+            "reconcile_aggregate",
+        )
 
     if not candidates:
         return None
@@ -211,9 +245,11 @@ def main():
 
     total_cand = sum(r["candidateCount"] for r in results)
     no_table = sum(1 for r in results if not r["tables"])
-    print(f"读接口 {len(results)} 个，派生 D 候选 {total_cand} 条"
-          + (f"（前缀 {args.prefix}）" if args.prefix else "")
-          + f"；未推断到表 {no_table} 个（需人工补表名）\n")
+    print(
+        f"读接口 {len(results)} 个，派生 D 候选 {total_cand} 条"
+        + (f"（前缀 {args.prefix}）" if args.prefix else "")
+        + f"；未推断到表 {no_table} 个（需人工补表名）\n"
+    )
     for r in results[:12]:
         flag = f"已覆盖 {r['existingCaseCount']} 条" if r["covered"] else "★ 未覆盖"
         tbl = ", ".join(r["tables"]) or "表?"

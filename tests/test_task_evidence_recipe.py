@@ -17,7 +17,10 @@ class TaskEvidenceRecipeTests(unittest.TestCase):
             output = Path(temporary) / "example"
             completed = subprocess.run(
                 [sys.executable, "-B", str(ROOT / "examples/task_evidence/demo.py"), "--output", str(output)],
-                env={**os.environ, "PLATFORM_ENV_FILE": os.devnull}, capture_output=True, text=True, timeout=40,
+                env={**os.environ, "PLATFORM_ENV_FILE": os.devnull},
+                capture_output=True,
+                text=True,
+                timeout=40,
             )
             self.assertEqual(completed.returncode, 0, completed.stderr)
             summary = json.loads((output / "summary.json").read_bytes())
@@ -26,8 +29,10 @@ class TaskEvidenceRecipeTests(unittest.TestCase):
             self.assertEqual(summary["changedInputEvidenceStatus"], "stale")
             runs = summary["runs"]
             self.assertEqual(len({run["runId"] for run in runs.values()}), 4)
-            self.assertEqual({name: row["status"] for name, row in runs.items()},
-                             {"success": "passed", "failed": "failed", "cancelled": "incomplete", "lost_response": "incomplete"})
+            self.assertEqual(
+                {name: row["status"] for name, row in runs.items()},
+                {"success": "passed", "failed": "failed", "cancelled": "incomplete", "lost_response": "incomplete"},
+            )
 
             success = output / runs["success"]["runId"]
             self.assertIsNone(json.loads((success / "first-report.json").read_bytes())["cleanup"]["ok"])
@@ -56,8 +61,12 @@ class TaskEvidenceRecipeTests(unittest.TestCase):
             self.assertIsNone(unknown["phases"][0]["ok"])
             self.assertIs(unknown["phases"][1]["ok"], True)
             self.assertIsNone(unknown["cleanup"]["ok"])
-            self.assertEqual(before["evidence"]["import.json"], hashlib.sha256((directory / "import.json").read_bytes()).hexdigest())
-            self.assertEqual(hashlib.sha256((directory / "input.json").read_bytes()).hexdigest(), unknown["inputSha256"])
+            self.assertEqual(
+                before["evidence"]["import.json"], hashlib.sha256((directory / "import.json").read_bytes()).hexdigest()
+            )
+            self.assertEqual(
+                hashlib.sha256((directory / "input.json").read_bytes()).hexdigest(), unknown["inputSha256"]
+            )
             with sqlite3.connect(directory / "execution_jobs.db") as connection:
                 self.assertEqual(connection.execute("SELECT COUNT(*) FROM execution_jobs").fetchone()[0], 1)
             database = output / "history/run_history.db"

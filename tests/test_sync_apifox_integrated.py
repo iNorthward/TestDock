@@ -14,11 +14,14 @@ import sync_apifox_integrated as wrapper  # noqa: E402
 class SyncApifoxIntegratedTests(unittest.TestCase):
     def test_forwards_all_supported_options_and_propagates_exit_code(self):
         argv = [
-            "sync_apifox_integrated.py", "--json", "--skip-fetch", "--skip-safe",
-            "--skip-safe-reason=ui", "--advance-baseline",
+            "sync_apifox_integrated.py",
+            "--json",
+            "--skip-fetch",
+            "--skip-safe",
+            "--skip-safe-reason=ui",
+            "--advance-baseline",
         ]
-        with patch.object(sys, "argv", argv), \
-                patch.object(wrapper.subprocess, "call", return_value=7) as call:
+        with patch.object(sys, "argv", argv), patch.object(wrapper.subprocess, "call", return_value=7) as call:
             with self.assertRaises(SystemExit) as raised:
                 wrapper.main()
 
@@ -30,8 +33,7 @@ class SyncApifoxIntegratedTests(unittest.TestCase):
 
     def test_does_not_silently_discard_unknown_options(self):
         argv = ["sync_apifox_integrated.py", "--unknown-option"]
-        with patch.object(sys, "argv", argv), \
-                patch.object(wrapper.subprocess, "call", return_value=2) as call:
+        with patch.object(sys, "argv", argv), patch.object(wrapper.subprocess, "call", return_value=2) as call:
             with self.assertRaises(SystemExit) as raised:
                 wrapper.main()
 

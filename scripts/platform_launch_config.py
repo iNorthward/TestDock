@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Resolve a launch context without installing adapters or importing cases."""
+
 from __future__ import annotations
 
 import sys
@@ -23,28 +24,30 @@ def _launch_pack():
     defaults = pack.get("config_defaults", {})
     if not isinstance(defaults, dict):
         raise RuntimeError("Pack config_defaults 必须是对象")
-    return pack, panel_port(default=defaults.get('PLATFORM_PANEL_PORT', 8801))
+    return pack, panel_port(default=defaults.get("PLATFORM_PANEL_PORT", 8801))
 
 
 def launch_configuration():
     pack, port = _launch_pack()
-    return pack['id'], port
+    return pack["id"], port
 
 
 def launch_run_directory():
     pack, port = _launch_pack()
-    legacy = os.environ.get('PLATFORM_PANEL_LEGACY_PORT') or pack.get('config_defaults', {}).get('PLATFORM_PANEL_LEGACY_PORT')
+    legacy = os.environ.get("PLATFORM_PANEL_LEGACY_PORT") or pack.get("config_defaults", {}).get(
+        "PLATFORM_PANEL_LEGACY_PORT"
+    )
     if legacy:
         if not legacy.isascii() or not legacy.isdecimal() or not 1 <= int(legacy) <= 65535:
-            raise ValueError('PLATFORM_PANEL_LEGACY_PORT 须为合法端口')
+            raise ValueError("PLATFORM_PANEL_LEGACY_PORT 须为合法端口")
         if port == int(legacy):
-            return ROOT / '.run'
-    return ROOT / '.run' / f"{pack['id']}-{port}"
+            return ROOT / ".run"
+    return ROOT / ".run" / f"{pack['id']}-{port}"
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--run-dir', action='store_true')
+    parser.add_argument("--run-dir", action="store_true")
     args = parser.parse_args()
     if args.run_dir:
         print(launch_run_directory())

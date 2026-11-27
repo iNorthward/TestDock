@@ -2,7 +2,6 @@ import os
 import subprocess
 import sys
 import tempfile
-import threading
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -31,12 +30,15 @@ class ExecutionGuardTests(unittest.TestCase):
                     return True
             except guard.ExecutionBusy:
                 return False
+
         with guard.resource_guard(exclusive=["one"], shared=["domain"]), ThreadPoolExecutor(2) as executor:
-            self.assertFalse(executor.submit(probe,"one").result())
-            self.assertTrue(executor.submit(probe,"two").result())
+            self.assertFalse(executor.submit(probe, "one").result())
+            self.assertTrue(executor.submit(probe, "two").result())
+
             def unknown_scope():
                 with guard.resource_guard(exclusive=["domain"]):
                     pass
+
             with self.assertRaises(guard.ExecutionBusy):
                 executor.submit(unknown_scope).result()
         self.assertTrue(probe("one"))
@@ -60,12 +62,14 @@ class ExecutionGuardTests(unittest.TestCase):
 
     def test_partial_acquisition_and_runner_exception_release_locks(self):
         with guard.resource_guard(exclusive=["z"]), ThreadPoolExecutor(1) as executor:
+
             def fails():
-                with guard.resource_guard(exclusive=["a","z"]):
+                with guard.resource_guard(exclusive=["a", "z"]):
                     pass
+
             with self.assertRaises(guard.ExecutionBusy):
                 executor.submit(fails).result()
-            self.assertTrue(executor.submit(self._probe,"a").result())
+            self.assertTrue(executor.submit(self._probe, "a").result())
         with self.assertRaises(RuntimeError):
             with guard.resource_guard(exclusive=["a"]):
                 raise RuntimeError("runner")
@@ -81,17 +85,22 @@ try:
 except g.ExecutionBusy: sys.exit(23)
 """
         with guard.resource_guard(exclusive=["one"]):
-            proc = subprocess.run([sys.executable,"-c",source,str(self.directory)], cwd=ROOT,
-                                  env={**os.environ,"PYTHONPATH":str(ROOT/"test-platform")},capture_output=True,text=True)
-            self.assertEqual(proc.returncode,23,proc.stderr)
+            proc = subprocess.run(
+                [sys.executable, "-c", source, str(self.directory)],
+                cwd=ROOT,
+                env={**os.environ, "PYTHONPATH": str(ROOT / "test-platform")},
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(proc.returncode, 23, proc.stderr)
         with guard.resource_guard(shared=["one"]), self.assertRaises(guard.ExecutionBusy):
             with guard.resource_guard(exclusive=["one"]):
                 pass
 
     def test_fork_does_not_inherit_execution_lease_permission(self):
         with guard.resource_guard(exclusive=["one"]):
-            pid=os.fork()
-            if pid==0:
+            pid = os.fork()
+            if pid == 0:
                 try:
                     self._probe("one")
                 except guard.ExecutionBusy:
@@ -99,20 +108,25 @@ except g.ExecutionBusy: sys.exit(23)
                 except BaseException:
                     os._exit(24)
                 os._exit(0)
-            _pid,status=os.waitpid(pid,0)
-            self.assertEqual(os.waitstatus_to_exitcode(status),23)
+            _pid, status = os.waitpid(pid, 0)
+            self.assertEqual(os.waitstatus_to_exitcode(status), 23)
 
     def test_unlock_failure_still_closes_all_leases_and_restores_context(self):
         original = guard.fcntl.flock
         failed = False
+
         def flock(fd, mode):
             nonlocal failed
             if mode == guard.fcntl.LOCK_UN and not failed:
                 failed = True
                 raise OSError("synthetic unlock failure")
             return original(fd, mode)
-        with patch.object(guard.fcntl, "flock", side_effect=flock), \
-             patch.object(guard.os, "close", wraps=os.close) as close, self.assertRaises(OSError):
+
+        with (
+            patch.object(guard.fcntl, "flock", side_effect=flock),
+            patch.object(guard.os, "close", wraps=os.close) as close,
+            self.assertRaises(OSError),
+        ):
             with guard.resource_guard(exclusive=["one", "two"]):
                 pass
         self.assertEqual(close.call_count, 2)

@@ -8,6 +8,7 @@
 禁止在 *_cases.py 再本地定义 ``is_ok`` / ``is_reject``。
 拒绝断言、注入 payload 仍从 ``security_helpers`` 导入。
 """
+
 from __future__ import annotations
 
 from response_envelope import get_response_envelope
@@ -26,12 +27,7 @@ def api_data(d):
 
 def is_http_ok(status, d) -> bool:
     """成功响应必须同时有 2xx HTTP 状态和 success=true 业务信封。"""
-    return (
-        isinstance(status, int)
-        and not isinstance(status, bool)
-        and 200 <= status < 300
-        and is_ok(d)
-    )
+    return isinstance(status, int) and not isinstance(status, bool) and 200 <= status < 300 and is_ok(d)
 
 
 def api_msg(d, limit=60) -> str:

@@ -52,28 +52,35 @@ class InterfaceProfileOperationSelectionTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
             oas_path = root / "oas.json"
-            oas_path.write_text(json.dumps({
-                "paths": {
-                    "/mgr/demo": {
-                        "summary": "Path Item metadata precedes method",
-                        "get": {"summary": "read"},
+            oas_path.write_text(
+                json.dumps(
+                    {
+                        "paths": {
+                            "/mgr/demo": {
+                                "summary": "Path Item metadata precedes method",
+                                "get": {"summary": "read"},
+                            }
+                        }
                     }
-                }
-            }), encoding="utf-8")
+                ),
+                encoding="utf-8",
+            )
             profile_dir = root / "profiles"
             profile_dir.mkdir()
             existing = profile_dir / "get_mgr_demo.md"
             existing.write_text("human-confirmed content", encoding="utf-8")
             argv = ["gen_interface_profile.py", "--path", "/mgr/demo", "--force"]
 
-            with patch.object(profile, "LOCAL_OAS", oas_path), \
-                    patch.object(profile, "SCHEMA_JSON", root / "missing-schema.json"), \
-                    patch.object(profile, "COVERAGE_JSON", root / "missing-coverage.json"), \
-                    patch.object(profile, "OUT_DIR", profile_dir), \
-                    patch.object(sys, "argv", argv), \
-                    patch.object(atomic_file.os, "replace", side_effect=OSError("replace failed")), \
-                    contextlib.redirect_stdout(io.StringIO()), \
-                    self.assertRaisesRegex(OSError, "replace failed"):
+            with (
+                patch.object(profile, "LOCAL_OAS", oas_path),
+                patch.object(profile, "SCHEMA_JSON", root / "missing-schema.json"),
+                patch.object(profile, "COVERAGE_JSON", root / "missing-coverage.json"),
+                patch.object(profile, "OUT_DIR", profile_dir),
+                patch.object(sys, "argv", argv),
+                patch.object(atomic_file.os, "replace", side_effect=OSError("replace failed")),
+                contextlib.redirect_stdout(io.StringIO()),
+                self.assertRaisesRegex(OSError, "replace failed"),
+            ):
                 profile.main()
 
             self.assertEqual(existing.read_text(encoding="utf-8"), "human-confirmed content")

@@ -1,4 +1,5 @@
 """Temporary, synthetic pools for tests; never read the developer's local pool."""
+
 import sys
 import tempfile
 import unittest
@@ -23,17 +24,26 @@ class IdentityPoolTestCase(unittest.TestCase):
         identity_pool.save_pool(identity_pool.empty_pool())
 
     def identity(self, category, role, **fields):
-        return identity_pool.upsert_identity({
-            "id": f"{category}-{role}", "category": category, "role": role,
-            "username": f"{role}@example.test", "password": "SYNTHETIC_PASSWORD",
-            **fields,
-        })
+        return identity_pool.upsert_identity(
+            {
+                "id": f"{category}-{role}",
+                "category": category,
+                "role": role,
+                "username": f"{role}@example.test",
+                "password": "SYNTHETIC_PASSWORD",
+                **fields,
+            }
+        )
 
     def scene(self, name, *, refs=None, **data):
-        return identity_pool.upsert_scenario({
-            "id": f"scene-{name}", "name": name,
-            "identity_refs": refs or {}, "data": data,
-        })
+        return identity_pool.upsert_scenario(
+            {
+                "id": f"scene-{name}",
+                "name": name,
+                "identity_refs": refs or {},
+                "data": data,
+            }
+        )
 
     @contextmanager
     def pool_inputs(self, values, *, clear=False):
@@ -54,22 +64,31 @@ class IdentityPoolTestCase(unittest.TestCase):
                     scenes.setdefault(name, {})[field] = value
                 elif parts[0] == "identity" and len(parts) == 4:
                     category, role, field = parts[1:]
-                    identities.setdefault((category,role), {})[field] = value
+                    identities.setdefault((category, role), {})[field] = value
                 else:
                     flags[key] = value
             refs = {}
-            for (category,role), fields in identities.items():
-                current = identity_pool.get_identity(category,role) or {
-                    "id": f"{category}-{role}", "category":category,"role":role,
-                    "username":f"{role}@example.test","password":"SYNTHETIC_PASSWORD"}
+            for (category, role), fields in identities.items():
+                current = identity_pool.get_identity(category, role) or {
+                    "id": f"{category}-{role}",
+                    "category": category,
+                    "role": role,
+                    "username": f"{role}@example.test",
+                    "password": "SYNTHETIC_PASSWORD",
+                }
                 current.update(fields)
                 identity = identity_pool.upsert_identity(current)
-                for name, alias in getattr(self,"scene_identity_refs",{}).get((category,role),[]):
-                    refs.setdefault(name,{})[alias]=identity["id"]
+                for name, alias in getattr(self, "scene_identity_refs", {}).get((category, role), []):
+                    refs.setdefault(name, {})[alias] = identity["id"]
             for name in scenes.keys() | refs.keys():
-                current=identity_pool.get_scenario(name) or {"id":"scene-"+name,"name":name,"data":{},"identity_refs":{}}
-                current["data"].update(scenes.get(name,{}))
-                current["identity_refs"].update(refs.get(name,{}))
+                current = identity_pool.get_scenario(name) or {
+                    "id": "scene-" + name,
+                    "name": name,
+                    "data": {},
+                    "identity_refs": {},
+                }
+                current["data"].update(scenes.get(name, {}))
+                current["identity_refs"].update(refs.get(name, {}))
                 identity_pool.upsert_scenario(current)
             with patch.dict("os.environ", flags, clear=clear):
                 yield

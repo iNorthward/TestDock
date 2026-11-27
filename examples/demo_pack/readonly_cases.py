@@ -1,29 +1,34 @@
 """A single synthetic, read-only example for trying the platform offline."""
+
 from __future__ import annotations
 
 from api_client import ApiSession
 from examples.demo_pack.transport import MockTransport
 from response_envelope import get_response_envelope
 
-SUITES = [{
-    "id": "demo-readonly",
-    "name": "Demo · 离线只读样例",
-    "parent": "demo",
-    "endpoint": "GET /health (mock transport)",
-    "account": "offline fixture",
-    "hasCleanup": False,
-}]
+SUITES = [
+    {
+        "id": "demo-readonly",
+        "name": "Demo · 离线只读样例",
+        "parent": "demo",
+        "endpoint": "GET /health (mock transport)",
+        "account": "offline fixture",
+        "hasCleanup": False,
+    }
+]
 
-CATALOG = [{
-    "id": "DEMO-R01",
-    "suite": "demo-readonly",
-    "group": "DEMO·只读",
-    "desc": "通过 mock transport 读取本地 health fixture",
-    "mode": "safe",
-    "expect": "read",
-    "api": [],
-    "expected": "返回 status=ready；不访问网络、数据库或真实业务服务",
-}]
+CATALOG = [
+    {
+        "id": "DEMO-R01",
+        "suite": "demo-readonly",
+        "group": "DEMO·只读",
+        "desc": "通过 mock transport 读取本地 health fixture",
+        "mode": "safe",
+        "expect": "read",
+        "api": [],
+        "expected": "返回 status=ready；不访问网络、数据库或真实业务服务",
+    }
+]
 CAT = {case["id"]: case for case in CATALOG}
 RUNNER_API = {"read": []}
 
@@ -50,11 +55,13 @@ def _read_fixture(_case):
     return {
         "ok": True,
         "status": "passed",
-        "subs": [{
-            "label": "GET /health",
-            "ok": True,
-            "detail": f"via mock; source={data.get('source')}; calls={len(transport.calls)}",
-        }],
+        "subs": [
+            {
+                "label": "GET /health",
+                "ok": True,
+                "detail": f"via mock; source={data.get('source')}; calls={len(transport.calls)}",
+            }
+        ],
     }
 
 

@@ -1,4 +1,5 @@
 """Strict JSON predicates and explicitly registered project wire rules."""
+
 from __future__ import annotations
 
 import re
@@ -34,10 +35,12 @@ _PLAIN_DECIMAL = re.compile(r"^-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?$")
 
 class JsonDecimal(Decimal):
     """An exact fractional JSON number, distinct from an unvalidated DB Decimal."""
+
     def __new__(cls, token):
         if not isinstance(token, str) or not re.fullmatch(
-                r'-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?', token, flags=re.ASCII):
-            raise ValueError('JsonDecimal 只接受原始 JSON 数值 token')
+            r"-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?", token, flags=re.ASCII
+        ):
+            raise ValueError("JsonDecimal 只接受原始 JSON 数值 token")
         value = super().__new__(cls, token)
         value.json_token = token
         return value
@@ -45,13 +48,16 @@ class JsonDecimal(Decimal):
 
 def lossless_json_loads(text):
     """Explicit transport strategy; integers stay int and strings stay strings."""
+
     def invalid_constant(token):
-        raise json.JSONDecodeError('非法 JSON 数值常量 ' + token, text, 0)
+        raise json.JSONDecodeError("非法 JSON 数值常量 " + token, text, 0)
+
     def number(token):
         try:
             return JsonDecimal(token)
         except (InvalidOperation, ValueError, OverflowError):
-            raise json.JSONDecodeError('JSON 数值超出精确解码器支持范围', text, 0) from None
+            raise json.JSONDecodeError("JSON 数值超出精确解码器支持范围", text, 0) from None
+
     return json.loads(text, parse_float=number, parse_constant=invalid_constant)
 
 
@@ -131,9 +137,14 @@ def schema_wire_errors(value, schema_name, *, _path="", _depth=0) -> list[str]:
     if not isinstance(value, dict):
         return [f"{_path or schema_name}: 不是 JSON object"]
     model = models[schema_name]
-    parsers = {"int64_string": int64_string, "decimal_string": finite_decimal_string,
-               "json_integer": json_integer, "json_number": json_number_amount,
-               "decimal_text": finite_decimal_text, **_PROJECT_WIRE_RULES}
+    parsers = {
+        "int64_string": int64_string,
+        "decimal_string": finite_decimal_string,
+        "json_integer": json_integer,
+        "json_number": json_number_amount,
+        "decimal_text": finite_decimal_text,
+        **_PROJECT_WIRE_RULES,
+    }
     errors = []
     for field, facts in model["fields"].items():
         rule = facts["wire"]
@@ -150,7 +161,9 @@ def schema_wire_errors(value, schema_name, *, _path="", _depth=0) -> list[str]:
                 errors.append(f"{_path + field}: 不是 JSON array")
                 continue
             for index, item in enumerate(child):
-                errors.extend(schema_wire_errors(item, ref["schema"], _path=f"{_path}{field}[{index}].", _depth=_depth + 1))
+                errors.extend(
+                    schema_wire_errors(item, ref["schema"], _path=f"{_path}{field}[{index}].", _depth=_depth + 1)
+                )
         else:
             errors.extend(schema_wire_errors(child, ref["schema"], _path=f"{_path}{field}.", _depth=_depth + 1))
     return errors

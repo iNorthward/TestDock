@@ -18,6 +18,7 @@
 
 会话会缓存本模块级 token；认证与请求头由项目注册的 adapter 提供。
 """
+
 from __future__ import annotations
 
 import json
@@ -35,6 +36,7 @@ from typing import Any, Mapping, Optional, Protocol
 
 import env_config as ec
 
+
 class SameOriginRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, request, response, code, message, headers, new_url):
         if _origin(request.full_url) != _origin(new_url):
@@ -44,7 +46,12 @@ class SameOriginRedirect(urllib.request.HTTPRedirectHandler):
 
 def _origin(url):
     parsed = urllib.parse.urlsplit(url)
-    if parsed.scheme not in ("http", "https") or not parsed.hostname or parsed.username is not None or parsed.password is not None:
+    if (
+        parsed.scheme not in ("http", "https")
+        or not parsed.hostname
+        or parsed.username is not None
+        or parsed.password is not None
+    ):
         raise ValueError("请求 URL 须为无凭据的 HTTP(S) 地址")
     return parsed.scheme.lower(), parsed.hostname.lower(), parsed.port or (443 if parsed.scheme == "https" else 80)
 
@@ -62,13 +69,15 @@ class NoPreparedRedirect(urllib.request.HTTPRedirectHandler):
 
 PREPARED_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoPreparedRedirect())
 _RAW_BODY_UNSET = object()
-_FILE_MEDIA_TYPES = frozenset({
-    "application/octet-stream",
-    "application/vnd.ms-excel",
-    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-    "application/zip",
-    "application/pdf",
-})
+_FILE_MEDIA_TYPES = frozenset(
+    {
+        "application/octet-stream",
+        "application/vnd.ms-excel",
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "application/zip",
+        "application/pdf",
+    }
+)
 
 
 @dataclass(frozen=True)
@@ -108,8 +117,11 @@ def _prepared_headers(headers, body):
             if value.lower() != "close":
                 raise ValueError("准备请求 Connection 只允许 close")
             value = "close"
-        if (lower == "content-length" and body is not _RAW_BODY_UNSET
-                and value != str(len(body) if body is not None else 0)):
+        if (
+            lower == "content-length"
+            and body is not _RAW_BODY_UNSET
+            and value != str(len(body) if body is not None else 0)
+        ):
             raise ValueError("Content-Length 与准备正文不一致")
         names.add(lower)
         result[name] = value
@@ -154,6 +166,7 @@ class PreparedRequest:
     def query(self):
         return urllib.parse.urlsplit(self.url).query
 
+
 # Adapter registrations shared by the selected Pack; adapters own token caches.
 _TOKEN_PROVIDER = None
 _REQUEST_AUTH = None
@@ -177,8 +190,7 @@ class RequestAuthProvider(Protocol):
 class HttpTransport(Protocol):
     """HTTP transport contract; packs can inject an offline fake transport."""
 
-    def request(self, method: str, url: str, headers: Mapping[str, str], *,
-                data=None, timeout=DEFAULT_TIMEOUT): ...
+    def request(self, method: str, url: str, headers: Mapping[str, str], *, data=None, timeout=DEFAULT_TIMEOUT): ...
 
 
 class RequestEncoder(Protocol):
@@ -211,8 +223,13 @@ class PreparedHttpTransport(Protocol):
 
 
 def _preparation_enabled(data, raw_body, request_encoder, request_signer, prepared_transport):
-    return (data is JSON_NULL or raw_body is not _RAW_BODY_UNSET or request_encoder is not None
-            or request_signer is not None or prepared_transport is not None)
+    return (
+        data is JSON_NULL
+        or raw_body is not _RAW_BODY_UNSET
+        or request_encoder is not None
+        or request_signer is not None
+        or prepared_transport is not None
+    )
 
 
 def _validate_transport(transport, prepared_transport, prepared):
@@ -231,8 +248,9 @@ def _validate_response_limit(limit, transport, prepared_transport):
         raise ValueError("max_response_bytes 仅适用于平台默认 HTTP 传输")
 
 
-def prepare_request(method, url, headers, *, data=None, raw_body=_RAW_BODY_UNSET,
-                    request_encoder=None, request_signer=None):
+def prepare_request(
+    method, url, headers, *, data=None, raw_body=_RAW_BODY_UNSET, request_encoder=None, request_signer=None
+):
     """Encode once, freeze, then append signature headers without changing intent.
 
     data=None has no body; data=JSON_NULL encodes null; raw_body=b'' is an
@@ -268,6 +286,7 @@ def prepare_request(method, url, headers, *, data=None, raw_body=_RAW_BODY_UNSET
 
 class ResponseDecoder(Protocol):
     """The selected Adapter explicitly chooses JSON decoding for an operation."""
+
     def decode_json(self, text: str, *, method: str, url: str) -> Any: ...
 
 
@@ -338,46 +357,68 @@ def http(
     prepared = _preparation_enabled(data, raw_body, request_encoder, request_signer, prepared_transport)
     _validate_transport(transport, prepared_transport, prepared)
     if prepared:
-        request = prepare_request(method, url, headers, data=data, raw_body=raw_body,
-                                  request_encoder=request_encoder, request_signer=request_signer)
+        request = prepare_request(
+            method,
+            url,
+            headers,
+            data=data,
+            raw_body=raw_body,
+            request_encoder=request_encoder,
+            request_signer=request_signer,
+        )
         validator = request_auth or _REQUEST_AUTH
         if validate_auth and validator is not None:
             validator.validate_headers(request.headers)
         checkpoint()
         if prepared_transport is not None:
             return prepared_transport.request_prepared(request, timeout=timeout)
-        req = urllib.request.Request(request.url, data=request.body, headers=dict(request.headers), method=request.method)
+        req = urllib.request.Request(
+            request.url, data=request.body, headers=dict(request.headers), method=request.method
+        )
         if req.full_url != request.url or req.get_method() != request.method or req.data != request.body:
             raise ValueError("传输改变了准备请求")
-        return _send_http(req, PREPARED_OPENER, timeout=timeout, response_decoder=response_decoder,
-                          max_response_bytes=max_response_bytes, hide_transport_details=True)
+        return _send_http(
+            req,
+            PREPARED_OPENER,
+            timeout=timeout,
+            response_decoder=response_decoder,
+            max_response_bytes=max_response_bytes,
+            hide_transport_details=True,
+        )
     validator = request_auth or _REQUEST_AUTH
     if validate_auth and validator is not None:
         validator.validate_headers(headers)
     if transport is not None:
         return transport.request(
-            method, url, dict(headers), data=data, timeout=timeout,
+            method,
+            url,
+            dict(headers),
+            data=data,
+            timeout=timeout,
         )
     body = json.dumps(data).encode() if data is not None else None
     req = urllib.request.Request(url, data=body, headers=dict(headers), method=method)
-    return _send_http(req, OPENER, timeout=timeout, response_decoder=response_decoder,
-                      max_response_bytes=max_response_bytes)
+    return _send_http(
+        req, OPENER, timeout=timeout, response_decoder=response_decoder, max_response_bytes=max_response_bytes
+    )
 
 
 def _send_http(req, opener, *, timeout, response_decoder, max_response_bytes, hide_transport_details=False):
     method, url = req.get_method(), req.full_url
     try:
         with opener.open(req, timeout=timeout) as r:
-            return _decode_response(r.status, r, method=method, url=url, decoder=response_decoder,
-                                    max_response_bytes=max_response_bytes)
+            return _decode_response(
+                r.status, r, method=method, url=url, decoder=response_decoder, max_response_bytes=max_response_bytes
+            )
     except urllib.error.HTTPError as e:
         try:
             with e:
-                return _decode_response(e.code, e, method=method, url=url, decoder=response_decoder,
-                                        max_response_bytes=max_response_bytes)
+                return _decode_response(
+                    e.code, e, method=method, url=url, decoder=response_decoder, max_response_bytes=max_response_bytes
+                )
         except (TimeoutError, socket.timeout):
             return 0, {"_transport_error": True, "_error": "HTTP 请求超时"}
-    except (TimeoutError, socket.timeout) as e:
+    except (TimeoutError, socket.timeout):
         return 0, {"_transport_error": True, "_error": "HTTP 请求超时"}
     except urllib.error.URLError as e:
         detail = "HTTP 连接失败；未自动重发" if hide_transport_details else str(e.reason or e)
@@ -394,7 +435,7 @@ def _read_bounded_response(response, limit):
     return None
 
 
-def _decode_response(status, response, *, method='', url='', decoder=None, max_response_bytes=None):
+def _decode_response(status, response, *, method="", url="", decoder=None, max_response_bytes=None):
     headers = getattr(response, "headers", {}) or {}
     content_type = str(headers.get("Content-Type", ""))
     content_disposition = str(headers.get("Content-Disposition", ""))
@@ -408,23 +449,33 @@ def _decode_response(status, response, *, method='', url='', decoder=None, max_r
         except IncompleteRead:
             return status, {"_parse_error": True, "_response_incomplete": True, "_content_type": content_type}
         if raw is None:
-            return status, {"_parse_error": True, "_response_too_large": True,
-                            "_max_bytes": max_response_bytes, "_content_type": content_type}
+            return status, {
+                "_parse_error": True,
+                "_response_too_large": True,
+                "_max_bytes": max_response_bytes,
+                "_content_type": content_type,
+            }
         has_body = method.upper() != "HEAD" and status not in (204, 205, 304)
         # urllib's sized reads can return early on a truncated fixed-length
         # body. A valid JSON prefix must not pass in that case either.
         if has_body and getattr(response, "length", None) not in (None, 0):
             return status, {"_parse_error": True, "_response_incomplete": True, "_content_type": content_type}
         disposition = content_disposition.split(";", 1)[0].strip().lower()
-        if (successful and has_body
-                and not media_type.endswith(("/json", "+json"))
-                and (disposition == "attachment" or media_type in _FILE_MEDIA_TYPES)):
+        if (
+            successful
+            and has_body
+            and not media_type.endswith(("/json", "+json"))
+            and (disposition == "attachment" or media_type in _FILE_MEDIA_TYPES)
+        ):
             return status, AttachmentResponse(content_type, raw)
     try:
         decoded = raw.decode("utf-8-sig")
         strategy = decoder or _RESPONSE_DECODER
-        value = (strategy.decode_json(decoded, method=method, url=url) if strategy is not None
-                 else json.loads(decoded)) if decoded.strip() else {}
+        value = (
+            (strategy.decode_json(decoded, method=method, url=url) if strategy is not None else json.loads(decoded))
+            if decoded.strip()
+            else {}
+        )
         return status, value
     except (UnicodeDecodeError, json.JSONDecodeError):
         is_file = "attachment" in content_disposition.lower() or media_type in _FILE_MEDIA_TYPES
@@ -496,8 +547,11 @@ class ApiSession:
         request_signer: Optional[RequestSigner] = None,
         prepared_transport: Optional[PreparedHttpTransport] = None,
     ):
-        _validate_transport(transport, prepared_transport,
-                            _preparation_enabled(None, _RAW_BODY_UNSET, request_encoder, request_signer, prepared_transport))
+        _validate_transport(
+            transport,
+            prepared_transport,
+            _preparation_enabled(None, _RAW_BODY_UNSET, request_encoder, request_signer, prepared_transport),
+        )
         self.tenant = tenant
         # Pool role references are lazy; truth-testing them reads project data
         # during adapter bootstrap and can recursively initialize the pack.
@@ -613,9 +667,10 @@ class ApiSession:
 
         checkpoint()
         _validate_response_limit(max_response_bytes, self.transport, self.prepared_transport)
-        prepared = _preparation_enabled(data, raw_body, self.request_encoder, self.request_signer, self.prepared_transport)
-        _validate_transport(self.transport, self.prepared_transport,
-                            prepared)
+        prepared = _preparation_enabled(
+            data, raw_body, self.request_encoder, self.request_signer, self.prepared_transport
+        )
+        _validate_transport(self.transport, self.prepared_transport, prepared)
         url = _abs_url(self.base, path_or_url, params)
         if prepared:
             if not isinstance(method, str):
@@ -627,10 +682,20 @@ class ApiSession:
                 raise ValueError("跨源 URL 已拒绝；显式 allow_external=True 才可发送无认证请求")
             if extra_headers:
                 raise ValueError("跨源请求禁止自定义请求头")
-            return http(method, url, {"Content-Type": "application/json"}, data=data,
-                        timeout=timeout, transport=self.transport, response_decoder=self.response_decoder,
-                        validate_auth=False, raw_body=raw_body, request_encoder=self.request_encoder,
-                        prepared_transport=self.prepared_transport, max_response_bytes=max_response_bytes)
+            return http(
+                method,
+                url,
+                {"Content-Type": "application/json"},
+                data=data,
+                timeout=timeout,
+                transport=self.transport,
+                response_decoder=self.response_decoder,
+                validate_auth=False,
+                raw_body=raw_body,
+                request_encoder=self.request_encoder,
+                prepared_transport=self.prepared_transport,
+                max_response_bytes=max_response_bytes,
+            )
         if with_token and token is None:
             user = self.resolve_user(username)
             has_role_reference = hasattr(user, "category") and hasattr(user, "role")
@@ -651,11 +716,18 @@ class ApiSession:
             extra=extra_headers,
         )
         return http(
-            method, url, hdrs, data=data, timeout=timeout,
-            request_auth=self.request_auth, transport=self.transport,
+            method,
+            url,
+            hdrs,
+            data=data,
+            timeout=timeout,
+            request_auth=self.request_auth,
+            transport=self.transport,
             response_decoder=self.response_decoder,
-            raw_body=raw_body, request_encoder=self.request_encoder,
-            request_signer=self.request_signer, prepared_transport=self.prepared_transport,
+            raw_body=raw_body,
+            request_encoder=self.request_encoder,
+            request_signer=self.request_signer,
+            prepared_transport=self.prepared_transport,
             max_response_bytes=max_response_bytes,
         )
 
@@ -674,8 +746,11 @@ class ApiSession:
 
 def cli_session(username=None, *, role=None, base=None) -> ApiSession:
     """CLI 会话。username 优先；否则按 pack 角色取池身份。"""
-    user = (username if hasattr(username, "category") and hasattr(username, "role")
-            else (username or "").strip() or ec.cli_user(role))
+    user = (
+        username
+        if hasattr(username, "category") and hasattr(username, "role")
+        else (username or "").strip() or ec.cli_user(role)
+    )
     return ApiSession(tenant=ec.CLI_TENANT, default_user=user, base=base, role="cli")
 
 
@@ -732,8 +807,7 @@ def ensure_tokens(*, cli_user=None, cli_role=None, need_cli=True, need_mgr=True)
     返回 (cli_token_or_None, mgr_token_or_None)。
     """
     session = configure_cli(cli_user, role=cli_role) if need_cli else None
-    return (session.ensure_token() if session else None,
-            mgr.ensure_token() if need_mgr else None)
+    return (session.ensure_token() if session else None, mgr.ensure_token() if need_mgr else None)
 
 
 def cli_token(username=None, *, role=None) -> str:

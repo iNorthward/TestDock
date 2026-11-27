@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 """Static identity-pool gap analysis shared by the CLI and read-only panel."""
+
 from __future__ import annotations
 
 import ast
@@ -10,7 +11,6 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 ISOLATED_ROLE_RE = re.compile(r"(?:^|_)(?:isolated|isolation)(?:_|$)|isolated", re.I)
-
 
 
 def _literal(node):
@@ -59,8 +59,11 @@ def _metadata_override(requirements: dict, section: str, name: str) -> dict:
     table = _pack_notes(requirements).get(section)
     value = table.get(name) if isinstance(table, dict) else None
     if not isinstance(value, dict) and isinstance(table, dict):
-        matches = [(prefix, candidate) for prefix, candidate in table.items()
-                   if isinstance(prefix, str) and name.startswith(prefix + ".") and isinstance(candidate, dict)]
+        matches = [
+            (prefix, candidate)
+            for prefix, candidate in table.items()
+            if isinstance(prefix, str) and name.startswith(prefix + ".") and isinstance(candidate, dict)
+        ]
         if matches:
             value = max(matches, key=lambda item: len(item[0]))[1]
     return value if isinstance(value, dict) else {}
@@ -71,8 +74,11 @@ def _named_requirement(table, name):
         return []
     value = table.get(name)
     if value is None:
-        matches = [(prefix, candidate) for prefix, candidate in table.items()
-                   if isinstance(prefix, str) and name.startswith(prefix + ".")]
+        matches = [
+            (prefix, candidate)
+            for prefix, candidate in table.items()
+            if isinstance(prefix, str) and name.startswith(prefix + ".")
+        ]
         if matches:
             value = max(matches, key=lambda item: len(item[0]))[1]
     return value or []
@@ -109,15 +115,21 @@ def _fixture_title(name: str, requirements: dict) -> str:
     prefix_labels = _audit_table(requirements, "scenario_prefix_labels")
     group_labels = _audit_table(requirements, "scenario_group_labels")
     subject_labels = _audit_table(requirements, "fixture_subject_labels")
-    group_label = next((label for prefix, label in sorted(prefix_labels.items(), key=lambda item: -len(item[0]))
-                        if value.startswith(prefix + ".")), group_labels.get(group, group or "业务"))
+    group_label = next(
+        (
+            label
+            for prefix, label in sorted(prefix_labels.items(), key=lambda item: -len(item[0]))
+            if value.startswith(prefix + ".")
+        ),
+        group_labels.get(group, group or "业务"),
+    )
     if leaf == "auth_probe":
         return f"{group_label} · 鉴权拒绝探针"
     if leaf.startswith("invalid_"):
-        subject = subject_labels.get(leaf[len("invalid_"):], leaf[len("invalid_"):])
+        subject = subject_labels.get(leaf[len("invalid_") :], leaf[len("invalid_") :])
         return f"{group_label} · 无效{subject}"
     if leaf.startswith("missing_"):
-        subject = subject_labels.get(leaf[len("missing_"):], leaf[len("missing_"):])
+        subject = subject_labels.get(leaf[len("missing_") :], leaf[len("missing_") :])
         return f"{group_label} · 缺失{subject}"
     subject = leaf.removeprefix("nonexistent_").removeprefix("nonexistent")
     subject = subject_labels.get(subject, subject or "数据")
@@ -138,7 +150,9 @@ def _scene_metadata(name: str, collection: str, requirements: dict) -> dict:
         title = override.get("title") or _fixture_title(name, requirements)
         purpose = override.get("purpose") or "SAFE 负向查询夹具"
         if not fields:
-            preconditions = preconditions or ["按 pack.identity_requirements.scenario_fields 声明查询字段；夹具不得引用登录身份。"]
+            preconditions = preconditions or [
+                "按 pack.identity_requirements.scenario_fields 声明查询字段；夹具不得引用登录身份。"
+            ]
         else:
             preconditions = preconditions or ["只用于负向/无效查询；不得充当真实身份或正向样本。"]
         refs = []
@@ -192,7 +206,7 @@ def scan_code(repo_root: Path, pack_root: Path | None = None) -> dict:
         try:
             pack = json.loads((pack_root / "pack.json").read_text(encoding="utf-8"))
             module_metadata = pack.get("module_metadata") or {}
-            for relative in pack.get('case_dirs', []):
+            for relative in pack.get("case_dirs", []):
                 candidate = (repo_root / relative).resolve()
                 if candidate.is_relative_to(repo_root.resolve()):
                     roots.append(candidate)
@@ -216,7 +230,9 @@ def scan_code(repo_root: Path, pack_root: Path | None = None) -> dict:
                 if name == "cli_user" and node.args:
                     role = _literal(node.args[0])
                     if isinstance(role, str):
-                        category = pack.get('config_defaults', {}).get('PLATFORM_DEFAULT_CLI_CATEGORY') or pack.get('identity_alias_policy', {}).get('category')
+                        category = pack.get("config_defaults", {}).get("PLATFORM_DEFAULT_CLI_CATEGORY") or pack.get(
+                            "identity_alias_policy", {}
+                        ).get("category")
                         if category:
                             _add_role(roles, category, role, source, "cli_user", suite=suite)
                 elif name == "get_identity" and len(node.args) >= 2:
@@ -245,8 +261,7 @@ def scan_code(repo_root: Path, pack_root: Path | None = None) -> dict:
         "roles": roles,
         "scenarios": {name: sorted(paths) for name, paths in scenarios.items()},
         "scenario_context": {
-            name: {key: sorted(value) for key, value in context.items()}
-            for name, context in scenario_context.items()
+            name: {key: sorted(value) for key, value in context.items()} for name, context in scenario_context.items()
         },
         "files_scanned": len(files),
     }
@@ -254,8 +269,10 @@ def scan_code(repo_root: Path, pack_root: Path | None = None) -> dict:
 
 def _add_role(target, category, role, source, source_kind, *, case=None, suite=None):
     key = (category, role)
-    item = target.setdefault(key, {"category": category, "role": role, "sources": set(), "source_kinds": set(),
-                                   "cases": set(), "suites": set()})
+    item = target.setdefault(
+        key,
+        {"category": category, "role": role, "sources": set(), "source_kinds": set(), "cases": set(), "suites": set()},
+    )
     item["sources"].add(source)
     item["source_kinds"].add(source_kind)
     _append_context(item, case=case, suite=suite)
@@ -277,23 +294,28 @@ def _roles_in_pool(pool):
 
 _FIXTURE_FACTORIES = {}
 
+
 def register_fixture_factory(pack_id, factory):
     if not isinstance(pack_id, str) or not pack_id or not callable(factory):
-        raise TypeError('fixture factory 需要明确 Pack id 与可调用实现')
+        raise TypeError("fixture factory 需要明确 Pack id 与可调用实现")
     if pack_id in _FIXTURE_FACTORIES and _FIXTURE_FACTORIES[pack_id] is not factory:
-        raise RuntimeError('当前 Pack 的 fixture factory 已注册')
+        raise RuntimeError("当前 Pack 的 fixture factory 已注册")
     _FIXTURE_FACTORIES[pack_id] = factory
 
+
 def is_negative_fixture(name: str, requirements=None) -> bool:
-    pattern = (requirements or {}).get('notes', {}).get('fixture_name_pattern')
-    return bool(pattern and re.search(pattern, str(name or ''), re.I))
+    pattern = (requirements or {}).get("notes", {}).get("fixture_name_pattern")
+    return bool(pattern and re.search(pattern, str(name or ""), re.I))
 
 
 def _identity_index(pool):
     from identity_pool import identity_active
 
-    return {str(row.get("id")): row for row in pool.get("identities", [])
-            if isinstance(row, dict) and row.get("id") not in (None, "") and identity_active(row)}
+    return {
+        str(row.get("id")): row
+        for row in pool.get("identities", [])
+        if isinstance(row, dict) and row.get("id") not in (None, "") and identity_active(row)
+    }
 
 
 def _satisfies_distinct_roles(category, role, rows, requirements):
@@ -313,14 +335,26 @@ def build_audit(*, pack_id: str, pack: dict, pool: dict, code_scan: dict, pool_f
     present_roles = _roles_in_pool(pool)
     required_roles = {}
     from resource_pool_config import identity_categories
+
     for category in identity_categories(pack):
         for role in requirements.get(category) or []:
-            _add_role(required_roles, category, str(role), str(Path("packs") / pack_id / "pack.json"), "identity_requirements")
+            _add_role(
+                required_roles, category, str(role), str(Path("packs") / pack_id / "pack.json"), "identity_requirements"
+            )
     for key, value in code_scan.get("roles", {}).items():
         for source in value.get("sources", ()):
             for kind in value.get("source_kinds", ()):
-                target = required_roles.setdefault(key, {"category": key[0], "role": key[1], "sources": set(),
-                                                          "source_kinds": set(), "cases": set(), "suites": set()})
+                target = required_roles.setdefault(
+                    key,
+                    {
+                        "category": key[0],
+                        "role": key[1],
+                        "sources": set(),
+                        "source_kinds": set(),
+                        "cases": set(),
+                        "suites": set(),
+                    },
+                )
                 target["sources"].add(source)
                 target["source_kinds"].add(kind)
                 target["cases"].update(value.get("cases", ()))
@@ -332,7 +366,10 @@ def build_audit(*, pack_id: str, pack: dict, pool: dict, code_scan: dict, pool_f
         category, role = key
         value = required_roles[key]
         key_is_present = key in present_roles and _satisfies_distinct_roles(
-            category, role, identity_rows, requirements,
+            category,
+            role,
+            identity_rows,
+            requirements,
         )
         if key_is_present:
             continue
@@ -343,39 +380,60 @@ def build_audit(*, pack_id: str, pack: dict, pool: dict, code_scan: dict, pool_f
         if not action:
             action = "先查池，再只读 SELECT 核验真实身份和所需字段；候选写池须用户确认，无法唯一核验时保持 incomplete。"
         meta = _role_metadata(category, role, requirements)
-        missing_roles.append({
-            "category": category, "role": role,
-            **meta,
-            "sources": sorted(value["sources"]),
-            "source_kinds": sorted(value["source_kinds"]),
-            "cases": sorted(value.get("cases", ())),
-            "suites": sorted(value.get("suites", ())),
-            "suggestion": action,
-        })
+        missing_roles.append(
+            {
+                "category": category,
+                "role": role,
+                **meta,
+                "sources": sorted(value["sources"]),
+                "source_kinds": sorted(value["source_kinds"]),
+                "cases": sorted(value.get("cases", ())),
+                "suites": sorted(value.get("suites", ())),
+                "suggestion": action,
+            }
+        )
 
     scenario_names = [row.get("name") for row in pool.get("scenarios", []) if isinstance(row, dict) and row.get("name")]
     fixture_names = [row.get("name") for row in pool.get("fixtures", []) if isinstance(row, dict) and row.get("name")]
-    known_names = {row["name"] for collection in ("scenarios", "fixtures")
-                   for row in pool.get(collection, [])
-                   if isinstance(row, dict) and row.get("name") and identity_active(row)}
+    known_names = {
+        row["name"]
+        for collection in ("scenarios", "fixtures")
+        for row in pool.get(collection, [])
+        if isinstance(row, dict) and row.get("name") and identity_active(row)
+    }
     requested_names = set(requirements.get("scenario") or []) | set(code_scan.get("scenarios", {}))
     missing_scenarios, missing_fixtures = [], []
     for name in sorted(requested_names - known_names):
         context = code_scan.get("scenario_context", {}).get(name, {})
-        metadata = _scene_metadata(name, "fixture" if is_negative_fixture(name, requirements) else "scenario", requirements)
+        metadata = _scene_metadata(
+            name, "fixture" if is_negative_fixture(name, requirements) else "scenario", requirements
+        )
         item = {
             "name": name,
             **metadata,
             "sources": code_scan.get("scenarios", {}).get(name, []),
             "cases": sorted(set(context.get("cases") or []) | set(metadata.get("cases") or [])),
-            "suites": sorted(set(context.get("suites") or []) | ({_scene_metadata(name, "scenario", requirements).get("suite")} if _scene_metadata(name, "scenario", requirements).get("suite") else set())),
+            "suites": sorted(
+                set(context.get("suites") or [])
+                | (
+                    {_scene_metadata(name, "scenario", requirements).get("suite")}
+                    if _scene_metadata(name, "scenario", requirements).get("suite")
+                    else set()
+                )
+            ),
             "fields": list((requirements.get("scenario_fields") or {}).get(name) or []),
         }
         if is_negative_fixture(name, requirements):
-            item["suggestion"] = "先查池和 audit；按 pack.scenario_fields 生成稳定哨兵并登记到 fixtures。先 dry-run，实际写池须用户确认。" if item["fields"] else "先查池和 audit；补齐 pack.scenario_fields 后再建立负向 fixture，写池须用户确认。"
+            item["suggestion"] = (
+                "先查池和 audit；按 pack.scenario_fields 生成稳定哨兵并登记到 fixtures。先 dry-run，实际写池须用户确认。"
+                if item["fields"]
+                else "先查池和 audit；补齐 pack.scenario_fields 后再建立负向 fixture，写池须用户确认。"
+            )
             missing_fixtures.append(item)
         else:
-            item["suggestion"] = "先查池和 audit，再只读 SELECT 测试库核验唯一、存活的正向样本；候选写入 scenario.identity_refs + data 须用户确认。查无候选或无法核验时才保持 incomplete。"
+            item["suggestion"] = (
+                "先查池和 audit，再只读 SELECT 测试库核验唯一、存活的正向样本；候选写入 scenario.identity_refs + data 须用户确认。查无候选或无法核验时才保持 incomplete。"
+            )
             missing_scenarios.append(item)
 
     identity_index = _identity_index(pool)
@@ -400,15 +458,25 @@ def build_audit(*, pack_id: str, pack: dict, pool: dict, code_scan: dict, pool_f
             unavailable = not identity_active(row)
             if missing_fields or missing_refs or unavailable:
                 context = code_scan.get("scenario_context", {}).get(name, {})
-                incomplete.append({"name": name, "collection": collection,
-                                   **_scene_metadata(name, collection.rstrip("s"), requirements),
-                                   "missing_fields": missing_fields, "missing_refs": missing_refs,
-                                   "status": row.get("status") or "active", "unavailable": unavailable,
-                                   "sources": code_scan.get("scenarios", {}).get(name, []),
-                                   "cases": list(context.get("cases") or []),
-                                   "suites": sorted(set(context.get("suites") or [])),
-                                   "suggestion": ("停用条目不能参与执行；先核对停用原因和用途，明确启用须用户确认。"
-                                                  if unavailable else "先查池和 audit，再只读 SELECT 核验缺失字段与身份关系；候选写池须用户确认。无法核验或没有候选时保持 incomplete。")})
+                incomplete.append(
+                    {
+                        "name": name,
+                        "collection": collection,
+                        **_scene_metadata(name, collection.rstrip("s"), requirements),
+                        "missing_fields": missing_fields,
+                        "missing_refs": missing_refs,
+                        "status": row.get("status") or "active",
+                        "unavailable": unavailable,
+                        "sources": code_scan.get("scenarios", {}).get(name, []),
+                        "cases": list(context.get("cases") or []),
+                        "suites": sorted(set(context.get("suites") or [])),
+                        "suggestion": (
+                            "停用条目不能参与执行；先核对停用原因和用途，明确启用须用户确认。"
+                            if unavailable
+                            else "先查池和 audit，再只读 SELECT 核验缺失字段与身份关系；候选写池须用户确认。无法核验或没有候选时保持 incomplete。"
+                        ),
+                    }
+                )
 
     name_counts = Counter(scenario_names + fixture_names)
     duplicate_names = []
@@ -417,14 +485,17 @@ def build_audit(*, pack_id: str, pack: dict, pool: dict, code_scan: dict, pool_f
             continue
         context = code_scan.get("scenario_context", {}).get(name, {})
         collection = "fixture" if all(kind == "fixtures" for kind, _ in entries.get(name, [])) else "scenario"
-        duplicate_names.append({
-            "name": name, "count": count,
-            "collections": [kind for kind, row in entries.get(name, [])],
-            **_scene_metadata(name, collection, requirements),
-            "sources": code_scan.get("scenarios", {}).get(name, []),
-            "cases": list(context.get("cases") or []),
-            "suites": sorted(set(context.get("suites") or [])),
-        })
+        duplicate_names.append(
+            {
+                "name": name,
+                "count": count,
+                "collections": [kind for kind, row in entries.get(name, [])],
+                **_scene_metadata(name, collection, requirements),
+                "sources": code_scan.get("scenarios", {}).get(name, []),
+                "cases": list(context.get("cases") or []),
+                "suites": sorted(set(context.get("suites") or [])),
+            }
+        )
     findings = []
     for row in missing_roles:
         findings.append({"type": "role", "name": "%s.%s" % (row["category"], row["role"]), **row})
@@ -435,7 +506,13 @@ def build_audit(*, pack_id: str, pack: dict, pool: dict, code_scan: dict, pool_f
     for row in incomplete:
         findings.append({"type": "incomplete_entry", "name": row["name"], **row})
     for row in duplicate_names:
-        findings.append({"type": "duplicate_name", "suggestion": "为每个样本赋唯一 name，并同步 fixture_scenario 引用；先核验各样本用途，修改池前须用户确认。", **row})
+        findings.append(
+            {
+                "type": "duplicate_name",
+                "suggestion": "为每个样本赋唯一 name，并同步 fixture_scenario 引用；先核验各样本用途，修改池前须用户确认。",
+                **row,
+            }
+        )
 
     return {
         "pack_id": pack_id,
@@ -457,31 +534,40 @@ def build_audit(*, pack_id: str, pack: dict, pool: dict, code_scan: dict, pool_f
     }
 
 
-
-
 def plan_safe_changes(*, pack: dict, pool: dict, audit: dict, code_scan: dict) -> dict:
     """Build a strictly bounded plan: eligible cli_user aliases and clear negative fixtures."""
     changes = {"append_roles": [], "add_fixtures": []}
     rows = [row for row in pool.get("identities", []) if isinstance(row, dict)]
-    alias = pack.get('identity_alias_policy') or {}
-    default_clients = [row for row in rows if alias.get('category') and alias.get('role')
-                       and row.get("category") == alias['category'] and
-                       (row.get("role") == alias['role'] or alias['role'] in (row.get("roles") or [])) and
-                       (row.get("username") or row.get("login_name") or row.get("email")) and
-                       (row.get("password") or (pool.get("settings") or {}).get("default_password")) and
-                       row.get("status") not in ("disabled", "inactive", "deleted")]
+    alias = pack.get("identity_alias_policy") or {}
+    default_clients = [
+        row
+        for row in rows
+        if alias.get("category")
+        and alias.get("role")
+        and row.get("category") == alias["category"]
+        and (row.get("role") == alias["role"] or alias["role"] in (row.get("roles") or []))
+        and (row.get("username") or row.get("login_name") or row.get("email"))
+        and (row.get("password") or (pool.get("settings") or {}).get("default_password"))
+        and row.get("status") not in ("disabled", "inactive", "deleted")
+    ]
     default_client = default_clients[0] if len(default_clients) == 1 else None
     role_sources = code_scan.get("roles", {})
     for gap in audit.get("missing_roles", []):
         key = (gap["category"], gap["role"])
         source = role_sources.get(key, {})
         role = gap["role"]
-        if (default_client and gap["category"] == alias.get("category") and alias.get("source_kind") in source.get("source_kinds", ())
-                and not ISOLATED_ROLE_RE.search(role)):
+        if (
+            default_client
+            and gap["category"] == alias.get("category")
+            and alias.get("source_kind") in source.get("source_kinds", ())
+            and not ISOLATED_ROLE_RE.search(role)
+        ):
             changes["append_roles"].append({"identity_id": default_client.get("id"), "role": role})
 
     requirement = pack.get("identity_requirements") or {}
-    existing = {row.get("name") for row in pool.get("scenarios", []) + pool.get("fixtures", []) if isinstance(row, dict)}
+    existing = {
+        row.get("name") for row in pool.get("scenarios", []) + pool.get("fixtures", []) if isinstance(row, dict)
+    }
     for gap in audit.get("missing_fixtures", []):
         name = gap["name"]
         fields = (requirement.get("scenario_fields") or {}).get(name) or []
@@ -490,9 +576,9 @@ def plan_safe_changes(*, pack: dict, pool: dict, audit: dict, code_scan: dict) -
         if not all(isinstance(field, str) and field for field in fields):
             continue
         stable_id = "fixture-%s" % hashlib.sha256(name.encode("utf-8")).hexdigest()[:12]
-        data = (requirement.get('fixture_templates') or {}).get(name)
+        data = (requirement.get("fixture_templates") or {}).get(name)
         if data is None:
-            factory = _FIXTURE_FACTORIES.get(pack.get('id'))
+            factory = _FIXTURE_FACTORIES.get(pack.get("id"))
             if factory is not None:
                 data = factory(name, fields)
         if not isinstance(data, dict) or any(field not in data for field in fields):
@@ -524,7 +610,9 @@ def apply_changes(pool: dict, changes: dict) -> tuple[dict, list[dict]]:
         fixtures.append(json.loads(json.dumps(fixture, ensure_ascii=False)))
         existing_names.add(fixture.get("name"))
         existing_ids.add(fixture.get("id"))
-        applied.append({"type": "add_fixture", "name": fixture.get("name"), "fields": sorted((fixture.get("data") or {}).keys())})
+        applied.append(
+            {"type": "add_fixture", "name": fixture.get("name"), "fields": sorted((fixture.get("data") or {}).keys())}
+        )
     return updated, applied
 
 
@@ -563,8 +651,13 @@ def audit_root(repo_root: Path, pack_id: str, *, pool: dict | None = None) -> tu
             pool = json.loads(pool_path.read_text(encoding="utf-8"))
         else:
             example = pool_path.with_name(pool_path.stem + ".example" + pool_path.suffix)
-            pool = json.loads(example.read_text(encoding="utf-8")) if example.exists() else {"identities": [], "scenarios": [], "fixtures": []}
+            pool = (
+                json.loads(example.read_text(encoding="utf-8"))
+                if example.exists()
+                else {"identities": [], "scenarios": [], "fixtures": []}
+            )
     scan = scan_code(repo_root, pack_root)
-    audit = build_audit(pack_id=pack_id, pack=pack, pool=pool,
-                        code_scan=scan, pool_file=_relative(pool_path, repo_root))
+    audit = build_audit(
+        pack_id=pack_id, pack=pack, pool=pool, code_scan=scan, pool_file=_relative(pool_path, repo_root)
+    )
     return audit, pack, pool, scan

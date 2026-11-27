@@ -3,9 +3,10 @@
 
 规范：docs/architecture/平台序列化与反序列化规范.md
 """
+
 from decimal import Decimal, DecimalException
 
-from page_filter_helpers import is_ok, page_records
+from page_filter_helpers import is_ok, page_records  # noqa: F401 - page_records stays importable from here
 from response_envelope import get_response_envelope
 
 
@@ -21,6 +22,7 @@ def api_total(d):
 
 def compare_totals(api_val, db_val):
     """分页 total 对账。返回 (ok, detail)。"""
+
     def count(value):
         if value is None or isinstance(value, bool):
             return None

@@ -12,6 +12,7 @@
   python3 scripts/run_apifox_inspection.py --json
   python3 scripts/run_apifox_inspection.py --skip-fetch --skip-safe
 """
+
 from __future__ import annotations
 
 import argparse
@@ -28,9 +29,14 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "scripts"))
 from timezone_config import configure_timezone, now_project_iso  # noqa: E402
-from project_inputs import (business_knowledge_path, business_knowledge_subpath,
-                            init_project_pack, pack_data_path,
-                            project_input_path, project_input_setting)  # noqa: E402
+from project_inputs import (
+    business_knowledge_path,
+    business_knowledge_subpath,
+    init_project_pack,
+    pack_data_path,
+    project_input_path,
+    project_input_setting,
+)  # noqa: E402
 
 init_project_pack(ROOT)
 configure_timezone()
@@ -55,6 +61,7 @@ from apifox_contract_audit import audit, removed_from_apifox  # noqa: E402
 from candidate_inputs import load_openapi_snapshot  # noqa: E402
 from report_hand_section import preserve_hand_section, wrap_hand_section  # noqa: E402
 
+
 def _source_label(path):
     path = Path(path).resolve()
     try:
@@ -66,7 +73,10 @@ def _source_label(path):
 def should_advance_baseline(audit_result: dict, skip_fetch: bool, force: bool = False) -> bool:
     if skip_fetch:
         return False
-    actionable = any(audit_result.get(k) for k in ("contract_diffs", "schema_diffs", "removed_from_apifox", "missing_in_apifox", "missing_in_local"))
+    actionable = any(
+        audit_result.get(k)
+        for k in ("contract_diffs", "schema_diffs", "removed_from_apifox", "missing_in_apifox", "missing_in_local")
+    )
     return force or not actionable
 
 
@@ -79,6 +89,7 @@ def _field_map_hits(modules: list[str], fields: list[str]) -> list[dict]:
     hits = []
     try:
         from gen_apifox_coverage_wiki import discover_modules
+
         module_paths = {label: TP / code_path for _name, label, code_path, _doc in discover_modules()}
     except Exception:
         module_paths = {}
@@ -96,9 +107,11 @@ def _field_map_hits(modules: list[str], fields: list[str]) -> list[dict]:
                 continue
             for node in ast.walk(tree):
                 value = None
-                names = []
                 if isinstance(node, ast.Assign) and isinstance(node.value, ast.Dict):
-                    if any(isinstance(t, ast.Name) and (t.id == "FIELD_MAP" or t.id.endswith("_FIELD_MAP")) for t in node.targets):
+                    if any(
+                        isinstance(t, ast.Name) and (t.id == "FIELD_MAP" or t.id.endswith("_FIELD_MAP"))
+                        for t in node.targets
+                    ):
                         value = node.value
                 elif isinstance(node, ast.AnnAssign) and isinstance(node.value, ast.Dict):
                     t = node.target
@@ -107,7 +120,11 @@ def _field_map_hits(modules: list[str], fields: list[str]) -> list[dict]:
                 if value:
                     for key, val in zip(value.keys, value.values):
                         for item in (key, val):
-                            if isinstance(item, ast.Constant) and isinstance(item.value, str) and item.value in variants:
+                            if (
+                                isinstance(item, ast.Constant)
+                                and isinstance(item.value, str)
+                                and item.value in variants
+                            ):
                                 hits.append({"file": _source_label(fp), "field": item.value})
             if len(hits) >= 8:
                 return hits[:8]
@@ -176,6 +193,7 @@ def step_b_audit() -> dict:
         item["caseIds"] = sorted(set(info.get("cases") or []))
         item["modules"] = sorted(set(info.get("modules") or []))
     from gen_apifox_coverage_wiki import collect
+
     _, full_index, _ = collect()
     for item in audit_result["schema_diffs"]:
         ids, modules = set(), set()
@@ -185,7 +203,11 @@ def step_b_audit() -> dict:
             modules.update(info.get("modules") or [])
         item["caseIds"] = sorted(ids)
         item["modules"] = sorted(modules)
-        fields = item.get("added", []) + item.get("removed", []) + [x["field"] for x in item.get("typeChanged", []) + item.get("constraintChanged", [])]
+        fields = (
+            item.get("added", [])
+            + item.get("removed", [])
+            + [x["field"] for x in item.get("typeChanged", []) + item.get("constraintChanged", [])]
+        )
         item["fieldMapHits"] = _field_map_hits(item["modules"], fields)
     dl = (apifox.get("info") or {}).get("x-download-time")
     return {
@@ -203,10 +225,15 @@ def step_b_audit() -> dict:
             "contractDiffs": len(audit_result["contract_diffs"]),
             "schemaDiffs": len(audit_result["schema_diffs"]),
             "schemaDiffSample": [
-                {"schema": d["schema"], "added": d["added"], "removed": d["removed"],
-                 "typeChanged": [t["field"] for t in d["typeChanged"]],
-                 "constraintChanged": [t["field"] for t in d.get("constraintChanged", [])],
-                 "caseIds": d.get("caseIds", [])[:12], "fieldMapHits": d.get("fieldMapHits", [])[:8]}
+                {
+                    "schema": d["schema"],
+                    "added": d["added"],
+                    "removed": d["removed"],
+                    "typeChanged": [t["field"] for t in d["typeChanged"]],
+                    "constraintChanged": [t["field"] for t in d.get("constraintChanged", [])],
+                    "caseIds": d.get("caseIds", [])[:12],
+                    "fieldMapHits": d.get("fieldMapHits", [])[:8],
+                }
                 for d in audit_result["schema_diffs"][:8]
             ],
         },
@@ -224,9 +251,15 @@ def step_c_safe(skip: bool, reason: str = "cli") -> dict:
     dur_ms = int((time.monotonic() - t0) * 1000)
     run_id = rh.record_run(result, source="inspection", duration_ms=dur_ms)
 
-    by_suite: dict[str, dict] = defaultdict(lambda: {
-        "passed": 0, "failed": [], "skipped": [], "incomplete": [], "total": 0,
-    })
+    by_suite: dict[str, dict] = defaultdict(
+        lambda: {
+            "passed": 0,
+            "failed": [],
+            "skipped": [],
+            "incomplete": [],
+            "total": 0,
+        }
+    )
     for c in result["cases"]:
         cid = c.get("id", "?")
         meta = cat._CAT.get(cid) or {}
@@ -236,10 +269,15 @@ def step_c_safe(skip: bool, reason: str = "cli") -> dict:
         if status == "passed":
             by_suite[suite]["passed"] += 1
         elif status in ("skipped", "incomplete"):
-            by_suite[suite][status].append({"id": cid, "detail": next(
-                (s.get("detail") for s in (c.get("subs") or []) if s.get("status") == status),
-                status,
-            )})
+            by_suite[suite][status].append(
+                {
+                    "id": cid,
+                    "detail": next(
+                        (s.get("detail") for s in (c.get("subs") or []) if s.get("status") == status),
+                        status,
+                    ),
+                }
+            )
         else:
             err = c.get("error") or next(
                 (s.get("detail") for s in (c.get("subs") or []) if s.get("status") == "failed"), "FAIL"
@@ -338,10 +376,13 @@ def render_report(today: str, b: dict, c: dict, d: dict) -> str:
     removed_ops = audit_r.get("removed_from_apifox") or []
     lint = d.get("catalogLint") or {}
     baseline_label = (
-        "已推进" if b.get("baselineAdvanced") else
-        "推进状态待确认（报告已写入，快照同步尚未确认）" if b.get("baselinePending") else
-        "未推进：存在未消化的契约差异" if b.get("undigested") else
-        "未推进：本轮未拉取在线契约"
+        "已推进"
+        if b.get("baselineAdvanced")
+        else "推进状态待确认（报告已写入，快照同步尚未确认）"
+        if b.get("baselinePending")
+        else "未推进：存在未消化的契约差异"
+        if b.get("undigested")
+        else "未推进：本轮未拉取在线契约"
     )
 
     lines = [
@@ -382,8 +423,9 @@ def render_report(today: str, b: dict, c: dict, d: dict) -> str:
     doc_txt = "通过" if d.get("docSyncOk") else f"有差异 — {d.get('docSyncSummary', '见 check_case_doc_sync.py')}"
     lines.append(f"| 文档 id 校验（strict） | {doc_txt} |")
     if lint:
-        lint_txt = ("0 error" if lint.get("ok") else f"{len(lint.get('errors') or [])} error") \
-            + f" / {len(lint.get('warnings') or [])} 提示"
+        lint_txt = (
+            "0 error" if lint.get("ok") else f"{len(lint.get('errors') or [])} error"
+        ) + f" / {len(lint.get('warnings') or [])} 提示"
         lines.append(f"| CATALOG 静态体检 | {lint_txt} |")
 
     lines += ["", "## 2. 契约变更", ""]
@@ -398,9 +440,12 @@ def render_report(today: str, b: dict, c: dict, d: dict) -> str:
             lines.append(f"- … 另有 {len(audit_r['contract_diffs']) - 15} 条")
         lines.append("")
     if schema_diffs:
-        lines += ["### schema 字段级（VO/DTO 增删字段、类型变更）", "",
-                  "| Schema | 新增 | 删除 | 类型变更 | 约束变更 | 用例 | 影响接口 |",
-                  "| --- | --- | --- | --- | --- | --- | --- |"]
+        lines += [
+            "### schema 字段级（VO/DTO 增删字段、类型变更）",
+            "",
+            "| Schema | 新增 | 删除 | 类型变更 | 约束变更 | 用例 | 影响接口 |",
+            "| --- | --- | --- | --- | --- | --- | --- |",
+        ]
         for sd in schema_diffs[:20]:
             added = ", ".join(f"`{x}`" for x in sd["added"]) or "—"
             removed_cols = ", ".join(f"`{x}`" for x in sd["removed"]) or "—"
@@ -411,7 +456,9 @@ def render_report(today: str, b: dict, c: dict, d: dict) -> str:
             eps = "<br>".join(f"`{e}`" for e in sd["endpoints"][:3])
             if len(sd.get("allEndpoints", sd["endpoints"])) > 3:
                 eps += f"<br>另有 {len(sd.get('allEndpoints', sd['endpoints'])) - 3} 个"
-            lines.append(f"| `{sd['schema']}` | {added} | {removed_cols} | {changed} | {constraints} | {cases}<br>{hits} | {eps} |")
+            lines.append(
+                f"| `{sd['schema']}` | {added} | {removed_cols} | {changed} | {constraints} | {cases}<br>{hits} | {eps} |"
+            )
         if len(schema_diffs) > 20:
             lines.append(f"| … 另有 {len(schema_diffs) - 20} 条 | | | | |")
 
@@ -439,7 +486,11 @@ def render_report(today: str, b: dict, c: dict, d: dict) -> str:
                         parts = field.split("_")
                         dbfields.add(parts[0] + "".join(x[:1].upper() + x[1:] for x in parts[1:]))
                 matches = sorted(fields & dbfields)
-                lines.append("本轮契约字段与未消化的库列无同名项。" if not matches else "同名字段：" + ", ".join(f"`{x}`" for x in matches))
+                lines.append(
+                    "本轮契约字段与未消化的库列无同名项。"
+                    if not matches
+                    else "同名字段：" + ", ".join(f"`{x}`" for x in matches)
+                )
         except Exception:
             lines.append("尚无数据库巡检缓存，未做列对照。")
 
@@ -455,8 +506,10 @@ def render_report(today: str, b: dict, c: dict, d: dict) -> str:
     if audit_r["missing_in_local"]:
         todo.append(f"- 本地基线缺 {len(audit_r['missing_in_local'])} 条已覆盖操作")
     if audit_r["contract_diffs"] or schema_diffs:
-        todo.append(f"- 契约变更 {len(audit_r['contract_diffs'])} 指纹级 / {len(schema_diffs)} 字段级 → "
-                    "对照 §2 更新 R 系列 VO 断言、D 系列 FIELD_MAP、LIVE payload 与查库工具")
+        todo.append(
+            f"- 契约变更 {len(audit_r['contract_diffs'])} 指纹级 / {len(schema_diffs)} 字段级 → "
+            "对照 §2 更新 R 系列 VO 断言、D 系列 FIELD_MAP、LIVE payload 与查库工具"
+        )
     if safe and safe.get("failedIds"):
         todo.append(f"- SAFE 失败 {len(safe['failedIds'])} 条 → 对照 MCP `$ref` 修 `*_cases.py` / `*_db.py`")
     if safe and (safe.get("skippedIds") or safe.get("incompleteIds")):
@@ -470,9 +523,14 @@ def render_report(today: str, b: dict, c: dict, d: dict) -> str:
     if lint and not lint.get("ok"):
         todo.append(f"- CATALOG 结构错误 {len(lint.get('errors') or [])} 处 → `python3 scripts/validate_catalog.py`")
     if c.get("skipped"):
-        todo.insert(0, f"- 动态验证未执行（{'勾选了跳过 SAFE' if c.get('skippedReason') == 'ui' else '命令行 --skip-safe'}）。静态契约无差异不等于用例已通过。")
+        todo.insert(
+            0,
+            f"- 动态验证未执行（{'勾选了跳过 SAFE' if c.get('skippedReason') == 'ui' else '命令行 --skip-safe'}）。静态契约无差异不等于用例已通过。",
+        )
     if b.get("undigested"):
-        todo.append("- 处理完代码后执行 `python3 scripts/run_apifox_inspection.py --advance-baseline`；在此之前同一批 diff 会重复出现。")
+        todo.append(
+            "- 处理完代码后执行 `python3 scripts/run_apifox_inspection.py --advance-baseline`；在此之前同一批 diff 会重复出现。"
+        )
     lines += ["", "## 4. 待办", ""]
     lines += todo if todo else (["_静态侧无待办；动态验证未执行。_"] if c.get("skipped") else ["_无待办。_"])
 
@@ -487,7 +545,13 @@ def render_report(today: str, b: dict, c: dict, d: dict) -> str:
             lines.append(f"- `{p}`")
 
     if safe:
-        lines += ["", "## 5. 模块 SAFE 结果", "", "| 套件 | 通过 | 失败 | 跳过 | 未完成 |", "| --- | --- | --- | --- | --- |"]
+        lines += [
+            "",
+            "## 5. 模块 SAFE 结果",
+            "",
+            "| 套件 | 通过 | 失败 | 跳过 | 未完成 |",
+            "| --- | --- | --- | --- | --- |",
+        ]
         for suite, s in safe.get("bySuite", {}).items():
             fail_n = len(s.get("failed") or [])
             skipped_n = len(s.get("skipped") or [])
@@ -568,7 +632,21 @@ def main():
         c = step_c_safe(args.skip_safe, args.skip_safe_reason)
         out["safe"] = c
         out["planSteps"]["C"]["result"] = {
-            k: c[k] for k in ("skipped", "status", "passed", "failed", "skippedCount", "incomplete", "total", "runId", "durationMs", "failedIds", "skippedIds", "incompleteIds")
+            k: c[k]
+            for k in (
+                "skipped",
+                "status",
+                "passed",
+                "failed",
+                "skippedCount",
+                "incomplete",
+                "total",
+                "runId",
+                "durationMs",
+                "failedIds",
+                "skippedIds",
+                "incompleteIds",
+            )
             if k in c
         }
 
@@ -595,7 +673,10 @@ def main():
         # state until the snapshot write actually succeeds.
         b["baselineAdvanced"] = False
         b["baselinePending"] = advance
-        actionable = any(audit_result.get(k) for k in ("contract_diffs", "schema_diffs", "removed_from_apifox", "missing_in_apifox", "missing_in_local"))
+        actionable = any(
+            audit_result.get(k)
+            for k in ("contract_diffs", "schema_diffs", "removed_from_apifox", "missing_in_apifox", "missing_in_local")
+        )
         b["undigested"] = bool(not advance and actionable and not args.advance_baseline)
         out["baselineAdvanced"] = False
         out["baselinePending"] = advance
@@ -604,17 +685,38 @@ def main():
         out["safe"] = c
         if b["undigested"] and not args.skip_fetch:
             UNDIGESTED.parent.mkdir(parents=True, exist_ok=True)
-            atomic_write_text(UNDIGESTED, json.dumps({"generatedAt": now_project_iso(), "baselineAdvanced": False,
-                "contractDiffs": len(audit_result["contract_diffs"]), "schemaDiffs": len(audit_result["schema_diffs"]),
-                "removedFromApifox": len(audit_result["removed_from_apifox"]), "missingInApifox": len(audit_result["missing_in_apifox"]),
-                "missingInLocal": len(audit_result["missing_in_local"]),
-                "contractDiffSample": audit_result["contract_diffs"][:8],
-                "schemaDiffSample": [{"schema": d["schema"], "added": d["added"], "removed": d["removed"],
-                    "typeChanged": d["typeChanged"], "constraintChanged": d.get("constraintChanged", []),
-                    "endpoints": d.get("endpoints", [])[:6], "caseIds": d.get("caseIds", [])[:12]} for d in audit_result["schema_diffs"][:8]],
-                "removedFromApifoxSample": audit_result["removed_from_apifox"][:8],
-                "missingInApifoxSample": audit_result["missing_in_apifox"][:8],
-                "missingInLocalSample": audit_result["missing_in_local"][:8]}, ensure_ascii=False, indent=2))
+            atomic_write_text(
+                UNDIGESTED,
+                json.dumps(
+                    {
+                        "generatedAt": now_project_iso(),
+                        "baselineAdvanced": False,
+                        "contractDiffs": len(audit_result["contract_diffs"]),
+                        "schemaDiffs": len(audit_result["schema_diffs"]),
+                        "removedFromApifox": len(audit_result["removed_from_apifox"]),
+                        "missingInApifox": len(audit_result["missing_in_apifox"]),
+                        "missingInLocal": len(audit_result["missing_in_local"]),
+                        "contractDiffSample": audit_result["contract_diffs"][:8],
+                        "schemaDiffSample": [
+                            {
+                                "schema": d["schema"],
+                                "added": d["added"],
+                                "removed": d["removed"],
+                                "typeChanged": d["typeChanged"],
+                                "constraintChanged": d.get("constraintChanged", []),
+                                "endpoints": d.get("endpoints", [])[:6],
+                                "caseIds": d.get("caseIds", [])[:12],
+                            }
+                            for d in audit_result["schema_diffs"][:8]
+                        ],
+                        "removedFromApifoxSample": audit_result["removed_from_apifox"][:8],
+                        "missingInApifoxSample": audit_result["missing_in_apifox"][:8],
+                        "missingInLocalSample": audit_result["missing_in_local"][:8],
+                    },
+                    ensure_ascii=False,
+                    indent=2,
+                ),
+            )
         elif not args.skip_fetch:
             UNDIGESTED.unlink(missing_ok=True)
 
@@ -631,6 +733,7 @@ def main():
         # diff 已捕获进报告 → 基线推进为本次在线契约，下轮 diff 从本轮起算
         if advance:
             from fetch_apifox_oas import sync_local_snapshot  # noqa: E402
+
             sync_local_snapshot()
             b["baselineAdvanced"] = True
             b["baselinePending"] = False
@@ -674,7 +777,10 @@ def main():
             m = __import__("re").match(r"^\[([^\]]+)\]", warning)
             groups[m.group(1) if m else "其他"] += 1
         if groups:
-            out["catalogWarningSummary"] = {"total": len(catalog_warnings), "top": sorted(groups.items(), key=lambda x: (-x[1], x[0]))[:3]}
+            out["catalogWarningSummary"] = {
+                "total": len(catalog_warnings),
+                "top": sorted(groups.items(), key=lambda x: (-x[1], x[0]))[:3],
+            }
         out["warnings"] = warnings
 
     except subprocess.TimeoutExpired:

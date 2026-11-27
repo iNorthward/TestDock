@@ -1,4 +1,5 @@
 """Nonblocking, reentrant POSIX resource guards shared by panel and local CLIs."""
+
 import errno
 import fcntl
 import hashlib
@@ -45,7 +46,7 @@ def resource_guard(*, exclusive=(), shared=()):
                 continue
             directory = lock_directory()
             directory.mkdir(parents=True, exist_ok=True, mode=0o700)
-            name = hashlib.sha256(key.encode("utf-8")).hexdigest()+".lock"
+            name = hashlib.sha256(key.encode("utf-8")).hexdigest() + ".lock"
             fd = os.open(directory / name, os.O_CREAT | os.O_RDWR, 0o600)
             try:
                 fcntl.flock(fd, mode | fcntl.LOCK_NB)

@@ -11,6 +11,7 @@ Agent/人工补全业务口径后确认，再据此写 R/F/D/E/LIVE 用例。接
   python3 scripts/gen_interface_profile.py --path /v1/items/page
   python3 scripts/gen_interface_profile.py --path /v1/items/page --method GET --force
 """
+
 from __future__ import annotations
 
 import argparse
@@ -26,8 +27,14 @@ from candidate_inputs import HTTP_METHODS, load_openapi_snapshot, iter_openapi_o
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from project_inputs import (business_knowledge_path, business_knowledge_subpath, init_project_pack,
-                            pack_data_path, project_input_path, project_input_setting)  # noqa: E402
+from project_inputs import (
+    business_knowledge_path,
+    business_knowledge_subpath,
+    init_project_pack,
+    pack_data_path,
+    project_input_path,
+    project_input_setting,
+)  # noqa: E402
 
 init_project_pack(ROOT)
 
@@ -39,6 +46,7 @@ COVERAGE_JSON = pack_data_path("coverage.json")
 KB_ROOT = business_knowledge_path()
 OUT_DIR = business_knowledge_subpath("PLATFORM_INTERFACE_PROFILE_SUBDIR")
 from platform_config import project_path  # noqa: E402
+
 SCHEMA_JSON = project_path("PLATFORM_SCHEMA_JSON")
 
 SKIP_PARAMS: set[str] = set()
@@ -77,8 +85,7 @@ def load_schema_tables() -> dict[str, dict]:
             # 恒为 None，导致 columns 变成 {None: ...}，软删/列检测长期失效。
             tables[name] = {
                 "comment": t.get("comment", ""),
-                "columns": {(c.get("COLUMN_NAME") or c.get("name")): c
-                            for c in t.get("columns", [])},
+                "columns": {(c.get("COLUMN_NAME") or c.get("name")): c for c in t.get("columns", [])},
             }
     return tables
 
@@ -90,8 +97,21 @@ def infer_tables_from_path(path: str, schema_tables: dict) -> list[str]:
     human confirmation. Project table prefixes are discovered from the schema.
     """
     operation_words = {
-        "page", "list", "query", "search", "detail", "info", "view", "create",
-        "update", "delete", "remove", "save", "publish", "export", "statistics",
+        "page",
+        "list",
+        "query",
+        "search",
+        "detail",
+        "info",
+        "view",
+        "create",
+        "update",
+        "delete",
+        "remove",
+        "save",
+        "publish",
+        "export",
+        "statistics",
     }
     path_tokens: list[str] = []
     for segment in path.strip("/").split("/"):
@@ -187,7 +207,7 @@ def render(method: str, path: str, spec: dict, schema_tables: dict) -> str:
         f"| 端 | {side} |",
         f"| Apifox 摘要 | {summary or '（待补）'} |",
         f"| 分页 | {'是' if has_page else '否'} |",
-        f"| 归属模块 | `test-platform/.../（待填）_cases.py` |",
+        "| 归属模块 | `test-platform/.../（待填）_cases.py` |",
         "",
         "## 参数（来自 OAS，禁止凭记忆增删）",
         "",
@@ -208,8 +228,11 @@ def render(method: str, path: str, spec: dict, schema_tables: dict) -> str:
     body = spec.get("requestBody", {}).get("content", {}).get("application/json", {}).get("schema", {})
     if body:
         ref = body.get("$ref", "")
-        lines += ["", f"> 请求体 schema：`{ref or 'inline'}`（写接口，body 字段见 OAS `$ref`，"
-                      f"必要时用 MCP `read_project_oas_ref_resources_uqn5vu` 展开）。"]
+        lines += [
+            "",
+            f"> 请求体 schema：`{ref or 'inline'}`（写接口，body 字段见 OAS `$ref`，"
+            f"必要时用 MCP `read_project_oas_ref_resources_uqn5vu` 展开）。",
+        ]
 
     lines += [
         "",
@@ -217,7 +240,8 @@ def render(method: str, path: str, spec: dict, schema_tables: dict) -> str:
         "",
         f"- **涉及表**：{table_hint}",
         "- **关联字段**：`（待补，查 Wiki 外键）`",
-        f"- **软删过滤**：`{soft_delete_col or 'is_deleted'} = 0`" + ("（推断）" if soft_delete_col else "（确认本表列名）"),
+        f"- **软删过滤**：`{soft_delete_col or 'is_deleted'} = 0`"
+        + ("（推断）" if soft_delete_col else "（确认本表列名）"),
         "- **租户过滤**：`（如适用）`",
         "- **业务态过滤**：`（发布态/审核态等）`",
         "- **金额/时间单位**：`（分/元 · 秒/毫秒）`",
@@ -226,13 +250,15 @@ def render(method: str, path: str, spec: dict, schema_tables: dict) -> str:
         "",
         f"- **鉴权端**：{side}",
         "- **越权面**：（水平越权资源 id？跨端？租户隔离？）",
-        "- **项目响应规则**：" + project_input_setting(
-            "PLATFORM_RESPONSE_RULE_GUIDANCE", default="（待确认：依据所选 Pack / Adapter 与接口契约填写）"),
+        "- **项目响应规则**："
+        + project_input_setting(
+            "PLATFORM_RESPONSE_RULE_GUIDANCE", default="（待确认：依据所选 Pack / Adapter 与接口契约填写）"
+        ),
         "",
         "## 用例规划（R/F/D/E/LIVE）",
         "",
         "- **R**：（契约 + 结构要点）",
-        f"- **F**：{'、'.join('`'+p['name']+'`' for p in query if p['name'] not in ('current','size')) or '（无筛选参数）'}",
+        f"- **F**：{'、'.join('`' + p['name'] + '`' for p in query if p['name'] not in ('current', 'size')) or '（无筛选参数）'}",
         "- **D**：（对账口径）",
         f"- **E**：见 `python3 scripts/gen_e_series_candidates.py --prefix {path}`",
         "- **LIVE**：（写路径候选，待用户描述）" if method != "GET" else "- **LIVE**：读接口无",
@@ -241,7 +267,9 @@ def render(method: str, path: str, spec: dict, schema_tables: dict) -> str:
         "",
         "| 日期 | 变更 |",
         "| --- | --- |",
-        f"| {date.today().isoformat()} | 首次生成骨架（自动推断表名" + (f"：{', '.join(inferred_tables[:2])}" if inferred_tables else "") + "） |",
+        f"| {date.today().isoformat()} | 首次生成骨架（自动推断表名"
+        + (f"：{', '.join(inferred_tables[:2])}" if inferred_tables else "")
+        + "） |",
         "",
         "## 相关链接",
         "",
@@ -272,8 +300,7 @@ def main():
         sys.exit(1)
 
     try:
-        normalized = {method.lower(): spec for method, path, spec in iter_openapi_operations(oas)
-                      if path == args.path}
+        normalized = {method.lower(): spec for method, path, spec in iter_openapi_operations(oas) if path == args.path}
         method, spec = select_operation(normalized, args.method)
     except ValueError as exc:
         print(f"路径 {args.path} 无有效 operation：{exc}", file=sys.stderr)
@@ -290,6 +317,7 @@ def main():
     # 刷新接口画像索引（双链到 index / 用例文档 / 覆盖清单）
     try:
         from gen_kb_report_indexes import write_interface_profile_index
+
         write_interface_profile_index()
     except Exception as exc:
         print(f"warn: 未刷新接口画像索引：{exc}", file=sys.stderr)

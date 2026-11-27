@@ -21,7 +21,8 @@ class FakeHistoryHandler:
         self.path = path
         self.responses = []
 
-    _diagnostic_allowed = lambda self, path: True
+    def _diagnostic_allowed(self, path):
+        return True
 
     def _json(self, status, payload):
         self.responses.append((status, payload))
@@ -29,13 +30,15 @@ class FakeHistoryHandler:
 
 class RunHistoryQueryBoundsTests(unittest.TestCase):
     def test_negative_limit_is_rejected_before_sqlite_limit_can_be_unbounded(self):
-        with tempfile.TemporaryDirectory() as td, \
-                patch.object(run_history, "DB_PATH", Path(td) / "history.db"):
+        with tempfile.TemporaryDirectory() as td, patch.object(run_history, "DB_PATH", Path(td) / "history.db"):
             for index in range(3):
-                run_history.record_case({
-                    "id": f"K-R0{index + 1}", "ok": True,
-                    "subs": [{"ok": True, "detail": "pass"}],
-                })
+                run_history.record_case(
+                    {
+                        "id": f"K-R0{index + 1}",
+                        "ok": True,
+                        "subs": [{"ok": True, "detail": "pass"}],
+                    }
+                )
 
             self.assertEqual(len(run_history.recent_runs(2)), 2)
             with self.assertRaisesRegex(ValueError, "limit"):

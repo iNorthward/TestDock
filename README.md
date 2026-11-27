@@ -37,6 +37,8 @@ PLATFORM_ENV_FILE=/dev/null python3 scripts/check_platform_isolation.py --demo-s
 PLATFORM_ENV_FILE=/dev/null python3 scripts/targeted_regression.py --group onboarding --group isolation
 ```
 
+平台自有 Python 代码的格式和 lint 由 `bash scripts/check_style.sh` 检查，`bash scripts/check.sh` 会在离线回归之前先运行它。首次使用先在隔离虚拟环境执行 `pip install -r requirements-dev.txt`，规则见根目录 `pyproject.toml`，格式问题用 `python3 -m ruff format .` 修复。退出码 0 为通过，1 为有发现，2 为未执行（找不到 ruff，或版本与 `requirements-dev.txt` 固定值不一致）。`packs/` 下的业务代码和文档里的示例代码不在检查范围内。
+
 所有接入资产先明确归属；不执行全量业务案例。需要数据库能力时在隔离虚拟环境安装 requirements.txt（PyMySQL 与 SQLAlchemy 连接池均为必需依赖；`python3 scripts/check_env.py` 会按包名提示缺项），并安装业务 Pack 自己的依赖。用法、会话清理与池满语义见[数据库连接池指南](docs/guides/数据库连接池.md)。发行不携带仓库元数据；接入项目按自己的版本管理策略维护。
 
 ## 显式 HTTP 接入与端到端自检

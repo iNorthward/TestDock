@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """审计账号池静态缺口；apply-safe 默认仅预览，写入须 --apply --confirm。"""
+
 from __future__ import annotations
 
 import argparse
@@ -19,13 +20,23 @@ import identity_pool_audit_core as auditlib
 def _print_audit(report: dict) -> None:
     summary = report["summary"]
     print("Pack: %s · 扫描 Python 文件 %s 个" % (report["pack_id"], summary["files_scanned"]))
-    print("缺口：角色 %s、场景 %s、夹具 %s；已有记录缺字段/引用 %s；重名 %s" % (
-        summary["missing_roles"], summary["missing_scenarios"], summary["missing_fixtures"],
-        summary["incomplete_entries"], summary["duplicate_names"],
-    ))
-    for title, key in (("缺少角色", "missing_roles"), ("缺少正向场景", "missing_scenarios"),
-                       ("缺少负向夹具", "missing_fixtures"), ("已有记录不完整", "incomplete_entries"),
-                       ("重复名称", "duplicate_names")):
+    print(
+        "缺口：角色 %s、场景 %s、夹具 %s；已有记录缺字段/引用 %s；重名 %s"
+        % (
+            summary["missing_roles"],
+            summary["missing_scenarios"],
+            summary["missing_fixtures"],
+            summary["incomplete_entries"],
+            summary["duplicate_names"],
+        )
+    )
+    for title, key in (
+        ("缺少角色", "missing_roles"),
+        ("缺少正向场景", "missing_scenarios"),
+        ("缺少负向夹具", "missing_fixtures"),
+        ("已有记录不完整", "incomplete_entries"),
+        ("重复名称", "duplicate_names"),
+    ):
         rows = report.get(key) or []
         if not rows:
             continue
@@ -63,6 +74,7 @@ def main(argv=None) -> int:
     try:
         if args.pack is None:
             from pack_registry import load_packs
+
             args.pack = load_packs()[0]["id"]
         report, pack, pool, scan = auditlib.audit_root(ROOT, args.pack)
     except Exception as exc:

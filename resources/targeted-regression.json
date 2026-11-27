@@ -133,12 +133,16 @@
         ".claude/rules/*",
         "scripts/offline_*.py",
         "scripts/offline_guard.cjs",
-        "scripts/check.sh"
+        "scripts/check.sh",
+        "scripts/check_style.sh",
+        "pyproject.toml",
+        "requirements-dev.txt"
       ],
       "python": [
         "test_targeted_regression",
         "test_sync_agent_rules",
-        "test_offline_regression_isolation"
+        "test_offline_regression_isolation",
+        "test_style_gate"
       ],
       "javascript": []
     },

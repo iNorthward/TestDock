@@ -19,9 +19,11 @@ class PanelPackLabelTests(unittest.TestCase):
         )
 
     def test_panel_summary_uses_only_selected_pack_names(self):
-        summaries = panel_pack_summaries([
-            {"id": "demo_pack", "display_name": "demo"},
-        ])
+        summaries = panel_pack_summaries(
+            [
+                {"id": "demo_pack", "display_name": "demo"},
+            ]
+        )
 
         self.assertEqual(summaries, [{"id": "demo_pack", "name": "demo"}])
 

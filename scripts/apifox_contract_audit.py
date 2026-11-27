@@ -9,6 +9,7 @@
 Apifox 最新索引通过 ``scripts/fetch_apifox_oas.py`` 获取；脚本在保存前会清除认证请求头示例中的令牌和 Basic 凭据。
 输出：stdout 摘要；完整报告由 run_apifox_inspection.py 写入 pack 配置目录。
 """
+
 from __future__ import annotations
 
 import argparse
@@ -26,6 +27,7 @@ LOCAL_OAS = project_input_path("PLATFORM_OAS_BASELINE", required=False)
 DEFAULT_APIFOX_INDEX = project_input_path("PLATFORM_APIFOX_INDEX", required=False)
 from candidate_inputs import HTTP_METHODS, load_openapi_snapshot  # noqa: E402
 from gen_apifox_coverage_wiki import collect, parse_http  # noqa: E402
+
 
 def contract_path_prefixes():
     value = project_input_setting("PLATFORM_CONTRACT_PATH_PREFIXES", default="")
@@ -91,8 +93,14 @@ def param_fingerprint(spec: dict) -> dict:
         schema = p.get("schema") or {}
         typ = _prop_type(schema) or _prop_type(p)
         enum = schema.get("enum", p.get("enum", [])) or []
-        query.append({"name": str(p.get("name", "")), "required": bool(p.get("required", False)),
-                      "type": typ, "enum": sorted(enum, key=lambda x: str(x))})
+        query.append(
+            {
+                "name": str(p.get("name", "")),
+                "required": bool(p.get("required", False)),
+                "type": typ,
+                "enum": sorted(enum, key=lambda x: str(x)),
+            }
+        )
     query.sort(key=lambda x: x["name"])
     body = spec.get("requestBody", {}).get("content", {}).get("application/json", {}).get("schema", {})
     body_ref = body.get("$ref", "").split("/")[-1] if body else ""
@@ -102,15 +110,21 @@ def param_fingerprint(spec: dict) -> dict:
     for key, sch in (("bodyProps", body), ("responseProps", resp)):
         if sch and not sch.get("$ref") and isinstance(sch.get("properties"), dict):
             req = set(sch.get("required") or [])
-            out[key] = {name: {"type": _prop_type(prop), "required": name in req,
-                               "enum": sorted(prop.get("enum", []), key=lambda x: str(x))}
-                        for name, prop in sorted(sch["properties"].items())}
+            out[key] = {
+                name: {
+                    "type": _prop_type(prop),
+                    "required": name in req,
+                    "enum": sorted(prop.get("enum", []), key=lambda x: str(x)),
+                }
+                for name, prop in sorted(sch["properties"].items())
+            }
     return out
 
 
 # ---------------- schema 字段级深对比 ----------------
 # param_fingerprint 只比 $ref 名字：VO/DTO 内部增删字段（如 icon/chainIcon）
 # 时 ref 名不变，指纹恒等。以下按「已覆盖接口可达的 schema」逐字段比对。
+
 
 def _prop_type(v) -> str:
     if not isinstance(v, dict):
@@ -131,9 +145,10 @@ def schema_props(components: dict, name: str) -> dict:
     sch = (components or {}).get(name) or {}
     props = sch.get("properties") or {}
     req = set(sch.get("required") or [])
-    return {k: {"type": _prop_type(v), "required": k in req,
-                "enum": sorted(v.get("enum", []), key=lambda x: str(x))}
-            for k, v in props.items()}
+    return {
+        k: {"type": _prop_type(v), "required": k in req, "enum": sorted(v.get("enum", []), key=lambda x: str(x))}
+        for k, v in props.items()
+    }
 
 
 def _collect_refs(node, acc: set) -> None:
@@ -164,8 +179,7 @@ def endpoint_schema_names(spec: dict, components: dict, max_depth: int = 6) -> s
     return seen
 
 
-def diff_covered_schemas(local: dict, apifox: dict, lo: dict, ao: dict,
-                         covered: set) -> list[dict]:
+def diff_covered_schemas(local: dict, apifox: dict, lo: dict, ao: dict, covered: set) -> list[dict]:
     """已覆盖接口可达 schema 的字段级 diff（新增/删除/类型变更）。"""
     local_comps = (local.get("components") or {}).get("schemas") or {}
     apifox_comps = (apifox.get("components") or {}).get("schemas") or {}
@@ -174,8 +188,7 @@ def diff_covered_schemas(local: dict, apifox: dict, lo: dict, ao: dict,
     for key in sorted(covered):
         if key not in lo or key not in ao:
             continue
-        names = (endpoint_schema_names(ao[key], apifox_comps)
-                 | endpoint_schema_names(lo[key], local_comps))
+        names = endpoint_schema_names(ao[key], apifox_comps) | endpoint_schema_names(lo[key], local_comps)
         for n in names:
             schema_endpoints.setdefault(n, []).append(f"{key[0]} {key[1]}")
 
@@ -191,19 +204,17 @@ def diff_covered_schemas(local: dict, apifox: dict, lo: dict, ao: dict,
         constraint_changed = sorted(k for k in set(lp) & set(ap) if lp[k]["type"] == ap[k]["type"] and lp[k] != ap[k])
         if not (added or removed or type_changed or constraint_changed):
             continue
-        diffs.append({
-            "schema": name,
-            "added": added,
-            "removed": removed,
-            "typeChanged": [
-                {"field": k, "local": lp[k]["type"], "apifox": ap[k]["type"]} for k in type_changed
-            ],
-            "constraintChanged": [
-                {"field": k, "local": lp[k], "apifox": ap[k]} for k in constraint_changed
-            ],
-            "allEndpoints": sorted(set(schema_endpoints[name])),
-            "endpoints": sorted(set(schema_endpoints[name]))[:6],
-        })
+        diffs.append(
+            {
+                "schema": name,
+                "added": added,
+                "removed": removed,
+                "typeChanged": [{"field": k, "local": lp[k]["type"], "apifox": ap[k]["type"]} for k in type_changed],
+                "constraintChanged": [{"field": k, "local": lp[k], "apifox": ap[k]} for k in constraint_changed],
+                "allEndpoints": sorted(set(schema_endpoints[name])),
+                "endpoints": sorted(set(schema_endpoints[name]))[:6],
+            }
+        )
     return diffs
 
 
@@ -224,14 +235,16 @@ def removed_from_apifox(
         key = f"{method} {path}"
         info = (path_index or {}).get(key) or {}
         case_ids = sorted(set(info.get("cases") or []))
-        items.append({
-            "endpoint": key,
-            "method": method,
-            "path": path,
-            "hasCases": bool(case_ids),
-            "caseIds": case_ids,
-            "modules": sorted(info.get("modules") or []),
-        })
+        items.append(
+            {
+                "endpoint": key,
+                "method": method,
+                "path": path,
+                "hasCases": bool(case_ids),
+                "caseIds": case_ids,
+                "modules": sorted(info.get("modules") or []),
+            }
+        )
     return items
 
 
@@ -283,8 +296,8 @@ def render_report(result: dict, audit_date: str, apifox_download: str | None) ->
         "",
         "## 摘要",
         "",
-        f"| 项 | 值 |",
-        f"| --- | --- |",
+        "| 项 | 值 |",
+        "| --- | --- |",
         f"| 已接入 HTTP 操作 | {result['covered_count']} |",
         f"| 本地快照 HTTP 路径数 | {result['local_trade_paths']} |",
         f"| Apifox 在线 HTTP 路径数 | {result['apifox_trade_paths']} |",

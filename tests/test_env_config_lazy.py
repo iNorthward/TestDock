@@ -16,27 +16,35 @@ class EnvConfigLazyDefaultsTests(unittest.TestCase):
     def test_module_attributes_pick_up_pack_defaults_registered_after_import(self):
         import platform_config
 
-        with patch.object(platform_config, "_PROJECT_DEFAULTS", {}), \
-                patch.dict(os.environ, {
+        with (
+            patch.object(platform_config, "_PROJECT_DEFAULTS", {}),
+            patch.dict(
+                os.environ,
+                {
                     "PLATFORM_API_BASE": "",
                     "PLATFORM_AUTH_BASE": "",
                     "PLATFORM_CLI_TENANT": "",
                     "PLATFORM_MGR_TENANT": "",
                     "PLATFORM_CLI_USER": "",
                     "PLATFORM_MGR_USER": "",
-                }, clear=False):
+                },
+                clear=False,
+            ),
+        ):
             import env_config
 
             importlib.reload(env_config)
             self.assertEqual(env_config.API, "")
             self.assertEqual(env_config.CLI_TENANT, "")
 
-            platform_config.register_project_defaults({
-                "PLATFORM_API_BASE": "https://example.test/api",
-                "PLATFORM_AUTH_BASE": "https://auth.example.test",
-                "PLATFORM_CLI_TENANT": "111",
-                "PLATFORM_MGR_TENANT": "222",
-            })
+            platform_config.register_project_defaults(
+                {
+                    "PLATFORM_API_BASE": "https://example.test/api",
+                    "PLATFORM_AUTH_BASE": "https://auth.example.test",
+                    "PLATFORM_CLI_TENANT": "111",
+                    "PLATFORM_MGR_TENANT": "222",
+                }
+            )
 
             self.assertEqual(env_config.API, "https://example.test/api")
             self.assertEqual(env_config.AUTH_BASE, "https://auth.example.test")

@@ -10,6 +10,7 @@
 
 禁止资金类字段继续用 ``abs(float(a)-float(b)) < 1e-4`` 散落各处。
 """
+
 from __future__ import annotations
 
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
@@ -51,10 +52,7 @@ def money_eq(
     if da is None and db_ is None and allow_both_null and a in (None, "") and b in (None, ""):
         return True, "均为 null（显式豁免）"
     if da is None or db_ is None:
-        return False, (
-            f"金额无法比较 a={a!r}({_amount_state(a, da)}) "
-            f"b={b!r}({_amount_state(b, db_)})"
-        )
+        return False, (f"金额无法比较 a={a!r}({_amount_state(a, da)}) b={b!r}({_amount_state(b, db_)})")
     try:
         qa, qb = _quantize(da, places), _quantize(db_, places)
     except InvalidOperation:

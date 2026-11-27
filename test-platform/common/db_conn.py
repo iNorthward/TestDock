@@ -11,6 +11,7 @@
   PLATFORM_DB_READ_TIMEOUT（默认 30）
   PLATFORM_DB_WRITE_TIMEOUT（默认 30）
 """
+
 import os
 import atexit
 import hashlib
@@ -48,12 +49,14 @@ class DatabasePoolExhausted(RuntimeError, *((_PoolTimeout,) if _PoolTimeout else
 
     同时继承 SQLAlchemy TimeoutError，兼容已有 except TimeoutError 的调用方。
     """
+
     case_status = "incomplete"
     case_label = "数据库连接池"
 
 
 class DatabaseDependencyUnavailable(RuntimeError):
     """Missing optional database runtime; never a business assertion failure."""
+
     case_status = "incomplete"
     case_label = "数据库依赖"
 
@@ -85,7 +88,6 @@ def _db_settings():
         "read_timeout": _int_setting("PLATFORM_DB_READ_TIMEOUT", 30),
         "write_timeout": _int_setting("PLATFORM_DB_WRITE_TIMEOUT", 30),
     }
-
 
 
 def db(database=None, *, connect_timeout=None, read_timeout=None, write_timeout=None):
@@ -127,7 +129,9 @@ def db(database=None, *, connect_timeout=None, read_timeout=None, write_timeout=
         close_pools()
         return pymysql.connect(**kwargs)
     if create_pool_from_url is None:
-        raise DatabaseDependencyUnavailable("[incomplete] 数据库连接池需要安装 SQLAlchemy；或设置 PLATFORM_DB_POOL_ENABLED=0 使用短连接")
+        raise DatabaseDependencyUnavailable(
+            "[incomplete] 数据库连接池需要安装 SQLAlchemy；或设置 PLATFORM_DB_POOL_ENABLED=0 使用短连接"
+        )
     options = _pool_options()
     profile = (database, kwargs["connect_timeout"], kwargs["read_timeout"], kwargs["write_timeout"])
     fingerprint = hashlib.sha256(json.dumps([_kwargs_signature(kwargs), options], sort_keys=True).encode()).digest()
@@ -179,9 +183,14 @@ class _PoolState:
         self.retired = False
         self.lock = threading.Lock()
         self.pool = create_pool_from_url(
-            "mysql+pymysql://", creator=lambda: pymysql.connect(**kwargs),
-            pre_ping=True, reset_on_return="rollback", use_lifo=True, **options,
+            "mysql+pymysql://",
+            creator=lambda: pymysql.connect(**kwargs),
+            pre_ping=True,
+            reset_on_return="rollback",
+            use_lifo=True,
+            **options,
         )
+
         # 归还时由服务端整体清理会话（用户变量、临时表、GET_LOCK、会话变量、
         # 未提交事务、预处理语句）。任何失败都抛出，SQLAlchemy 会记录错误并
         # invalidate 该物理连接（fail-closed），绝不把脏会话交给下一个借用者。
@@ -219,6 +228,7 @@ def _reset_server_session(connection):
 
 class _Connection:
     """Exclusive DB-API lease; close returns it, without replaying statements."""
+
     def __init__(self, state, handle):
         self._state = state
         self._handle = handle
@@ -272,6 +282,7 @@ class _Connection:
 
 class _Cursor:
     """Keep cursor operations inside the lifetime of their original lease."""
+
     def __init__(self, connection, cursor):
         object.__setattr__(self, "_connection", connection)
         object.__setattr__(self, "_cursor", cursor)
@@ -294,6 +305,7 @@ class _Cursor:
         def checked_call(*args, **kwargs):
             self._connection._check()
             return value(*args, **kwargs)
+
         return checked_call
 
     def __enter__(self):

@@ -41,10 +41,15 @@ class RunHistoryTest(unittest.TestCase):
     def test_batch_execution_error_is_persisted_as_failure_with_detail(self):
         with tempfile.TemporaryDirectory() as td:
             with patch.object(history, "DB_PATH", Path(td) / "history.db"):
-                run_id = history.record_run({
-                    "mode": "safe", "suite": "demo", "passed": 1, "total": 1,
-                    "cases": [{"id": "K-R01", "error": "RuntimeError: offline"}],
-                })
+                run_id = history.record_run(
+                    {
+                        "mode": "safe",
+                        "suite": "demo",
+                        "passed": 1,
+                        "total": 1,
+                        "cases": [{"id": "K-R01", "error": "RuntimeError: offline"}],
+                    }
+                )
                 detail = history.run_detail(run_id)
                 self.assertEqual(detail["passed"], 0)
                 self.assertEqual(detail["total"], 1)
@@ -55,18 +60,26 @@ class RunHistoryTest(unittest.TestCase):
     def test_skip_is_stored_as_coverage_gap_and_not_a_pass(self):
         with tempfile.TemporaryDirectory() as td:
             with patch.object(history, "DB_PATH", Path(td) / "history.db"):
-                run_id = history.record_run({"mode": "safe", "cases": [{
-                    "id": "K-R01", "ok": True,
-                    "subs": [{"label": "sample", "ok": True, "detail": "库内无样本，跳过"}],
-                }]})
+                run_id = history.record_run(
+                    {
+                        "mode": "safe",
+                        "cases": [
+                            {
+                                "id": "K-R01",
+                                "ok": True,
+                                "subs": [{"label": "sample", "ok": True, "detail": "库内无样本，跳过"}],
+                            }
+                        ],
+                    }
+                )
                 detail = history.run_detail(run_id)
                 badge = history.case_badges()["K-R01"]
                 run = history.recent_runs()[0]
                 daily = history.summary(days=1)[0]
-                self.assertEqual((detail["status"], detail["passed"], detail["skipped"]),
-                                 ("incomplete", 0, 1))
-                self.assertEqual((run["status"], run["failed"], run["skipped"], run["incomplete"]),
-                                 ("incomplete", 0, 1, 0))
+                self.assertEqual((detail["status"], detail["passed"], detail["skipped"]), ("incomplete", 0, 1))
+                self.assertEqual(
+                    (run["status"], run["failed"], run["skipped"], run["incomplete"]), ("incomplete", 0, 1, 0)
+                )
                 self.assertEqual((daily["failed"], daily["skipped"], daily["incomplete"]), (0, 1, 0))
                 self.assertEqual(detail["cases"][0]["status"], "skipped")
                 self.assertIsNone(badge["ok"])
@@ -77,6 +90,7 @@ class RunHistoryTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             db_path = Path(td) / "legacy.db"
             import sqlite3
+
             with closing(sqlite3.connect(db_path)) as conn, conn:
                 conn.executescript("""
                     CREATE TABLE runs (
@@ -101,18 +115,25 @@ class RunHistoryTest(unittest.TestCase):
             with patch.object(history, "DB_PATH", db_path):
                 runs = {run["id"]: run for run in history.recent_runs()}
                 detail = history.run_detail(1)
-                self.assertEqual((runs[1]["status"], runs[1]["passed"], runs[1]["skipped"], runs[1]["total"]),
-                                 ("incomplete", 0, 1, 1))
+                self.assertEqual(
+                    (runs[1]["status"], runs[1]["passed"], runs[1]["skipped"], runs[1]["total"]),
+                    ("incomplete", 0, 1, 1),
+                )
                 self.assertEqual(detail["cases"][0]["status"], "skipped")
-                self.assertEqual((runs[2]["status"], runs[2]["passed"], runs[2]["incomplete"], runs[2]["total"]),
-                                 ("incomplete", 1, 1, 2))
-                self.assertEqual((runs[3]["status"], runs[3]["passed"], runs[3]["incomplete"], runs[3]["total"]),
-                                 ("incomplete", 0, 1, 1))
+                self.assertEqual(
+                    (runs[2]["status"], runs[2]["passed"], runs[2]["incomplete"], runs[2]["total"]),
+                    ("incomplete", 1, 1, 2),
+                )
+                self.assertEqual(
+                    (runs[3]["status"], runs[3]["passed"], runs[3]["incomplete"], runs[3]["total"]),
+                    ("incomplete", 0, 1, 1),
+                )
 
     def test_concurrent_legacy_migration_is_serialized(self):
         with tempfile.TemporaryDirectory() as td:
             db_path = Path(td) / "legacy.db"
             import sqlite3
+
             with closing(sqlite3.connect(db_path)) as conn, conn:
                 conn.executescript("""
                     CREATE TABLE runs (
@@ -138,6 +159,7 @@ class RunHistoryTest(unittest.TestCase):
             ready_dir.mkdir()
             gate = base / "start"
             import sqlite3
+
             with closing(sqlite3.connect(db_path)) as conn, conn:
                 conn.executescript("""
                     CREATE TABLE runs (
@@ -168,17 +190,28 @@ print("ok")
             processes = []
             try:
                 for index in range(8):
-                    processes.append(subprocess.Popen(
-                        [sys.executable, "-c", child, str(ROOT / "test-platform"),
-                         str(db_path), str(ready_dir / str(index)), str(gate)],
-                        cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
-                    ))
+                    processes.append(
+                        subprocess.Popen(
+                            [
+                                sys.executable,
+                                "-c",
+                                child,
+                                str(ROOT / "test-platform"),
+                                str(db_path),
+                                str(ready_dir / str(index)),
+                                str(gate),
+                            ],
+                            cwd=ROOT,
+                            stdout=subprocess.PIPE,
+                            stderr=subprocess.PIPE,
+                            text=True,
+                        )
+                    )
 
                 deadline = time.monotonic() + 15
                 while len(list(ready_dir.iterdir())) < len(processes) and time.monotonic() < deadline:
                     time.sleep(0.01)
-                self.assertEqual(len(list(ready_dir.iterdir())), len(processes),
-                                 "子进程未全部到达并发迁移屏障")
+                self.assertEqual(len(list(ready_dir.iterdir())), len(processes), "子进程未全部到达并发迁移屏障")
                 gate.touch()
                 results = [process.communicate(timeout=30) for process in processes]
                 failures = [
@@ -205,15 +238,25 @@ print("ok")
             os.environ["TZ"] = "UTC"
             time.tzset()
             with tempfile.TemporaryDirectory() as td:
-                with patch.object(history, "DB_PATH", Path(td) / "history.db"), \
-                        patch.object(history.time, "time", return_value=1704126600):
-                    history.record_run({
-                        "mode": "safe", "suite": "demo", "passed": 1, "total": 1,
-                        "cases": [{
-                            "id": "K-R01", "ok": True,
-                            "subs": [{"label": "sample", "ok": True, "detail": "字段正确"}],
-                        }],
-                    })
+                with (
+                    patch.object(history, "DB_PATH", Path(td) / "history.db"),
+                    patch.object(history.time, "time", return_value=1704126600),
+                ):
+                    history.record_run(
+                        {
+                            "mode": "safe",
+                            "suite": "demo",
+                            "passed": 1,
+                            "total": 1,
+                            "cases": [
+                                {
+                                    "id": "K-R01",
+                                    "ok": True,
+                                    "subs": [{"label": "sample", "ok": True, "detail": "字段正确"}],
+                                }
+                            ],
+                        }
+                    )
                     daily = history.summary(days=1)
                     self.assertEqual(daily[0]["day"], "2024-01-02")
                     self.assertEqual(os.environ["TZ"], "UTC")

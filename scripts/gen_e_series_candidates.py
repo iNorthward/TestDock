@@ -35,6 +35,7 @@
   python3 scripts/gen_e_series_candidates.py --prefix /v1/users --json
   python3 scripts/gen_e_series_candidates.py --covered-only   # 只针对已接入用例的路径
 """
+
 from __future__ import annotations
 
 import argparse
@@ -47,8 +48,10 @@ from candidate_inputs import load_openapi_snapshot, iter_openapi_operations
 
 ROOT = Path(__file__).resolve().parents[1]
 import sys
+
 sys.path.insert(0, str(ROOT / "scripts"))
 from project_inputs import init_project_pack, pack_data_path, project_input_path
+
 LOCAL_OAS = project_input_path("PLATFORM_OAS_BASELINE", required=False)
 COVERAGE_JSON = pack_data_path("coverage.json")
 SELECTED_PACKS = init_project_pack(ROOT)
@@ -66,23 +69,32 @@ for selected_pack in SELECTED_PACKS:
         if not isinstance(entry, dict) or not str(entry.get("prefix") or "").startswith("/"):
             continue
         role = str(entry.get("role") or "other")
-        ROLE_MAP.append((
-            str(entry["prefix"]),
-            (role, str(entry.get("cross_side_desc") or "用未授权身份调用该端接口"),
-             bool(entry.get("auth_confirmed"))),
-        ))
+        ROLE_MAP.append(
+            (
+                str(entry["prefix"]),
+                (
+                    role,
+                    str(entry.get("cross_side_desc") or "用未授权身份调用该端接口"),
+                    bool(entry.get("auth_confirmed")),
+                ),
+            )
+        )
         if entry.get("self_service") is True:
             SELF_SERVICE_ROLES.add(role)
 ROLE_MAP.sort(key=lambda item: len(item[0]), reverse=True)
 
 # 资源标识参数名模式（含 userId/clientId/orderId 等，用于水平越权/越权 id）
-RESOURCE_ID_PATTERN = r"(user|client|order|trade|inviter|invitee|agent|account|bag.*order|trade.*record|fix.*order|position).*id|^id$"
+RESOURCE_ID_PATTERN = (
+    r"(user|client|order|trade|inviter|invitee|agent|account|bag.*order|trade.*record|fix.*order|position).*id|^id$"
+)
 
 # 时间参数名模式（任何含 time/date 且含方向词的参数）
 TIME_PARAM_PATTERN = r"(time|date).*(from|to|start|end)|(start|end).*(time|date)"
 
 # 布尔/枚举/id 类参数：不应做字符串注入（注入只对自由文本有意义），避免噪声
-NON_TEXT_PARAM_PATTERN = r"(^id$|.*id$|status|type|state|category|direction|mode|flag|^is[A-Z]|enable|sort|order|symbol$)"
+NON_TEXT_PARAM_PATTERN = (
+    r"(^id$|.*id$|status|type|state|category|direction|mode|flag|^is[A-Z]|enable|sort|order|symbol$)"
+)
 
 # 单资源（详情）接口特征：路径动词或路径模板参数
 SINGLE_RESOURCE_PATTERN = r"/(detail|info|view|get)(/|$)"
@@ -102,10 +114,7 @@ def body_schema_of(spec: dict) -> dict:
     request_body = spec.get("requestBody") or {}
     if schema_issues(request_body):
         return resolve_schema(request_body)
-    raw = (request_body
-           .get("content", {})
-           .get("application/json", {})
-           .get("schema", {}))
+    raw = request_body.get("content", {}).get("application/json", {}).get("schema", {})
     return resolve_schema(raw) if raw else {}
 
 
@@ -180,8 +189,7 @@ def derive_for_op(method: str, path: str, spec: dict, cov: dict) -> dict:
     candidates: list[dict] = []
 
     def add(kind, desc, expect, param=None, **extra):
-        c = {"kind": kind, "desc": desc, "expect": expect,
-             "key": candidate_key(ep, kind, param)}
+        c = {"kind": kind, "desc": desc, "expect": expect, "key": candidate_key(ep, kind, param)}
         if param:
             c["param"] = param
         c.update(extra)
@@ -189,19 +197,20 @@ def derive_for_op(method: str, path: str, spec: dict, cov: dict) -> dict:
 
     # ===== 1. 通用鉴权 =====
     if public:
-        add("public_no_auth", "公开接口：无 token 访问应放行",
-            "按实际响应形状和 Adapter 判断成功；不得因缺认证拒绝")
+        add("public_no_auth", "公开接口：无 token 访问应放行", "按实际响应形状和 Adapter 判断成功；不得因缺认证拒绝")
     else:
         add("no_token", "无 token 访问", "按 Auth Adapter 确认 HTTP 状态与未登录业务码")
         add("bad_token", "伪造/过期 token", "按 Auth Adapter 确认 HTTP 状态与未登录业务码")
         add("bad_tenant", "错误 tenant-id", "确认项目租户隔离后断言拒绝或隔离，禁止串数据", uncertain=True)
         if auth_confirmed:
-            add("cross_side", cross_side_desc,
-                "按 Pack 权限与 Adapter 拒绝契约验证越权拒绝或隔离")
+            add("cross_side", cross_side_desc, "按 Pack 权限与 Adapter 拒绝契约验证越权拒绝或隔离")
         else:
-            add("cross_side", cross_side_desc + "（先确认该端是否走 user-token 鉴权）",
+            add(
+                "cross_side",
+                cross_side_desc + "（先确认该端是否走 user-token 鉴权）",
                 "若走 user-token 则越权拒绝；否则据实际鉴权模型（内网/签名）调整预期，勿假设必拒",
-                uncertain=True)
+                uncertain=True,
+            )
 
     if not auth_known:
         for candidate in candidates:
@@ -210,29 +219,33 @@ def derive_for_op(method: str, path: str, spec: dict, cov: dict) -> dict:
 
     # ===== 2. 分页滥用 =====
     if has_pagination:
-        add("page_abuse", "分页越界（current=0/-1/999999, size=0/-1）",
-            "拒绝或安全兜底（空页），禁止 5xx")
-        add("page_size_abuse", "size=10000 超大分页",
-            "截断到上限或拒绝，禁止全量拉表（响应时间 & 条数双重判断）")
+        add("page_abuse", "分页越界（current=0/-1/999999, size=0/-1）", "拒绝或安全兜底（空页），禁止 5xx")
+        add("page_size_abuse", "size=10000 超大分页", "截断到上限或拒绝，禁止全量拉表（响应时间 & 条数双重判断）")
 
     # ===== 3. 水平越权：仅自服务端（cli/agent 查自己）才有意义 =====
     #   管理/内部端管理员本就可查任意用户，越权轴是跨租户（bad_tenant），不发 cross_user，
     #   否则会生成「预期方向错」的候选（管理员查他人本是设计内行为）。
     if role in SELF_SERVICE_ROLES:
-        id_params = [p for p in (query + path_params)
-                     if re.search(RESOURCE_ID_PATTERN, p["name"], re.I)]
+        id_params = [p for p in (query + path_params) if re.search(RESOURCE_ID_PATTERN, p["name"], re.I)]
         for p in id_params:
             name = p["name"]
-            add("cross_user", f"用户 A token 传用户 B 的 {name}",
+            add(
+                "cross_user",
+                f"用户 A token 传用户 B 的 {name}",
                 "拒绝或结果仅归属 A，禁止返回 B 数据（security_helpers.assert_no_cross_user_leak）",
-                param=name)
+                param=name,
+            )
 
     # ===== 3b. 单资源不存在 id =====
     if single:
-        for p in (query + path_params):
+        for p in query + path_params:
             if re.fullmatch(r"id", p["name"], re.I) or re.search(r"id$", p["name"], re.I):
-                add("resource_not_found", f"{p['name']}=0/-1/99999999（不存在）", param=p["name"],
-                    expect="not-found / 空 data，禁止 5xx")
+                add(
+                    "resource_not_found",
+                    f"{p['name']}=0/-1/99999999（不存在）",
+                    param=p["name"],
+                    expect="not-found / 空 data，禁止 5xx",
+                )
                 break  # 单资源只需主键一条
 
     # ===== 4. query 参数健壮性 =====
@@ -245,36 +258,53 @@ def derive_for_op(method: str, path: str, spec: dict, cov: dict) -> dict:
 
         # 4.1 必填缺失
         if p.get("required"):
-            add("missing_required", f"必填参数 {name} 缺失", param=name,
-                expect="参数校验失败业务码")
+            add("missing_required", f"必填参数 {name} 缺失", param=name, expect="参数校验失败业务码")
 
         if _enum_from_schema(schema):
-            add("invalid_enum", f"{name} 传声明 enum 之外的值", param=name,
-                expect="按参数与业务契约断言拒绝或空结果，禁止 5xx", enum=schema["enum"])
+            add(
+                "invalid_enum",
+                f"{name} 传声明 enum 之外的值",
+                param=name,
+                expect="按参数与业务契约断言拒绝或空结果，禁止 5xx",
+                enum=schema["enum"],
+            )
 
         # 4.2 数值：非法类型 + 边界
         if ptype in ("integer", "number"):
             enums = _enum_from_schema(schema) or _enum_from_desc(desc)
             hint = f"（合法枚举≈{enums[:3]}{'...' if len(enums) > 3 else ''}）" if enums else ""
-            add("invalid_type", f"{name} 传非法值 -999/abc{hint}", param=name,
-                expect="参数校验失败或空结果（勿假绿）")
+            add("invalid_type", f"{name} 传非法值 -999/abc{hint}", param=name, expect="参数校验失败或空结果（勿假绿）")
             if not enums:  # 非枚举数值才谈边界（按 format 选溢出值，int64 不用 int32 值）
                 fmt = schema.get("format")
-                limits = {k: schema[k] for k in ("minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum") if k in schema}
+                limits = {
+                    k: schema[k] for k in ("minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum") if k in schema
+                }
                 if limits or (ptype == "integer" and fmt in ("int32", "int64")):
-                    boundary = str(limits) if limits else ("9223372036854775808（超 int64）" if fmt == "int64" else "2147483648（超 int32）")
-                    add("number_boundary", f"{name} 边界：{boundary}", param=name,
-                        expect="按声明边界测试拒绝或安全兜底，禁止 5xx", constraints=limits, format=fmt)
+                    boundary = (
+                        str(limits)
+                        if limits
+                        else ("9223372036854775808（超 int64）" if fmt == "int64" else "2147483648（超 int32）")
+                    )
+                    add(
+                        "number_boundary",
+                        f"{name} 边界：{boundary}",
+                        param=name,
+                        expect="按声明边界测试拒绝或安全兜底，禁止 5xx",
+                        constraints=limits,
+                        format=fmt,
+                    )
 
         # 4.3 注入：仅自由文本参数（跳过 id/枚举/布尔/时间/带 schema.enum）
         elif ptype == "string":
             is_enum = bool(_enum_from_schema(schema))
-            is_non_text = re.search(NON_TEXT_PARAM_PATTERN, name, re.I) or \
-                re.search(TIME_PARAM_PATTERN, name, re.I)
+            is_non_text = re.search(NON_TEXT_PARAM_PATTERN, name, re.I) or re.search(TIME_PARAM_PATTERN, name, re.I)
             if not is_enum and not is_non_text:
-                add("injection", f"{name} 注入探针（SQL/XSS/%_/超长串/emoji，见 security_helpers.INJECTION_STRINGS）",
+                add(
+                    "injection",
+                    f"{name} 注入探针（SQL/XSS/%_/超长串/emoji，见 security_helpers.INJECTION_STRINGS）",
                     param=name,
-                    expect="被转义/无结果；禁止 5xx/SQL 报错/%_ 通配符全量命中")
+                    expect="被转义/无结果；禁止 5xx/SQL 报错/%_ 通配符全量命中",
+                )
 
         # 4.4 收集时间参数配对
         if re.search(TIME_PARAM_PATTERN, name, re.I):
@@ -289,12 +319,15 @@ def derive_for_op(method: str, path: str, spec: dict, cov: dict) -> dict:
                 time_params.setdefault("time", {})["to"] = name
 
     # 4.5 时间倒置
-    for base, pair in time_params.items():
+    for pair in time_params.values():
         if "from" in pair and "to" in pair:
-            add("invalid_time_range", f"{pair['from']} > {pair['to']}（时间倒置）",
+            add(
+                "invalid_time_range",
+                f"{pair['from']} > {pair['to']}（时间倒置）",
                 param=f"{pair['from']}+{pair['to']}",
                 params=[pair["from"], pair["to"]],
-                expect="拒绝或空结果，禁止 5xx")
+                expect="拒绝或空结果，禁止 5xx",
+            )
 
     # ===== 5. 写接口（POST/PUT） =====
     if method in ("POST", "PUT", "PATCH", "DELETE"):
@@ -309,31 +342,49 @@ def derive_for_op(method: str, path: str, spec: dict, cov: dict) -> dict:
             props = body.get("properties", {})
             required = body.get("required", []) or []
             for fname in required:
-                add("body_missing_required", f"requestBody 缺必填字段 {fname}", param=fname,
-                    expect="参数校验失败业务码，禁止落库")
+                add(
+                    "body_missing_required",
+                    f"requestBody 缺必填字段 {fname}",
+                    param=fname,
+                    expect="参数校验失败业务码，禁止落库",
+                )
             for fname, fschema in props.items():
                 fschema = resolve_schema(fschema) if isinstance(fschema, dict) else {}
                 enums = _enum_from_schema(fschema)
                 if enums:
-                    add("body_enum_violation",
+                    add(
+                        "body_enum_violation",
                         f"{fname} 传非法枚举值（合法≈{enums[:4]}{'...' if len(enums) > 4 else ''}）",
-                        param=fname, expect="枚举校验失败业务码，禁止落库")
+                        param=fname,
+                        expect="枚举校验失败业务码，禁止落库",
+                    )
                 elif fschema.get("type") in ("integer", "number"):
-                    add("body_type_violation", f"{fname} 传类型错误值（字符串/负数越界）", param=fname,
-                        expect="类型校验失败业务码，禁止落库")
+                    add(
+                        "body_type_violation",
+                        f"{fname} 传类型错误值（字符串/负数越界）",
+                        param=fname,
+                        expect="类型校验失败业务码，禁止落库",
+                    )
                 elif fschema.get("type") == "string" and fschema.get("maxLength"):
-                    add("body_maxlength", f"{fname} 超长（> maxLength={fschema['maxLength']}）", param=fname,
-                        expect="长度校验失败或安全截断，禁止落库超长值")
+                    add(
+                        "body_maxlength",
+                        f"{fname} 超长（> maxLength={fschema['maxLength']}）",
+                        param=fname,
+                        expect="长度校验失败或安全截断，禁止落库超长值",
+                    )
         elif spec.get("requestBody"):
             # body 存在但 $ref 未能展开 → 占位提醒
-            add("request_schema_unresolved", "requestBody 未能派生字段约束，需核对完整契约",
-                expect="确认 schema/媒体类型后再生成拒绝断言", uncertain=True,
-                reasons=schema_issues(body))
+            add(
+                "request_schema_unresolved",
+                "requestBody 未能派生字段约束，需核对完整契约",
+                expect="确认 schema/媒体类型后再生成拒绝断言",
+                uncertain=True,
+                reasons=schema_issues(body),
+            )
 
         # 5.3 重复提交（create 类）
         if re.search(CREATE_LIKE_PATTERN, path, re.I):
-            add("duplicate_submit", "相同 body 连续提交两次",
-                "幂等或拒绝重复，禁止产生两条重复记录（需库表校验）")
+            add("duplicate_submit", "相同 body 连续提交两次", "幂等或拒绝重复，禁止产生两条重复记录（需库表校验）")
 
     return {
         "endpoint": ep,
@@ -374,12 +425,14 @@ def main():
         return
 
     total_cand = sum(r["candidateCount"] for r in results)
-    print(f"接口 {len(results)} 个，派生 E 候选 {total_cand} 条"
-          + (f"（前缀 {args.prefix}）" if args.prefix else "") + "\n")
+    print(
+        f"接口 {len(results)} 个，派生 E 候选 {total_cand} 条"
+        + (f"（前缀 {args.prefix}）" if args.prefix else "")
+        + "\n"
+    )
     for r in results:
         flag = f"已覆盖 {r['existingCaseCount']} 条" if r["covered"] else "★ 未覆盖"
-        tags = "".join(t for t in [" [公开]" if r["public"] else "",
-                                   " [单资源]" if r["single_resource"] else ""])
+        tags = "".join(t for t in [" [公开]" if r["public"] else "", " [单资源]" if r["single_resource"] else ""])
         print(f"● {r['endpoint']}  [{r['summary']}]  ({flag}){tags}")
         for c in r["candidates"]:
             print(f"    - [{c['kind']}] {c['desc']} → {c['expect']}")

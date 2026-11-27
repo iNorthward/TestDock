@@ -4,6 +4,7 @@ This example signs raw URL query text. Real protocols must explicitly choose
 their query canonicalization, numeric policy, signed headers and key source.
 Importing it never reads credentials, logs request data or opens a connection.
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -44,9 +45,15 @@ class ExactJsonEncoder:
 
 def synthetic_signature_input(request):
     """Unambiguous example fields; body presence is distinct from its digest."""
-    return "\n".join((request.method, request.path, request.query,
-                      "absent" if request.body is None else "present",
-                      hashlib.sha256(request.body if request.body is not None else b"").hexdigest())).encode("utf-8")
+    return "\n".join(
+        (
+            request.method,
+            request.path,
+            request.query,
+            "absent" if request.body is None else "present",
+            hashlib.sha256(request.body if request.body is not None else b"").hexdigest(),
+        )
+    ).encode("utf-8")
 
 
 class SyntheticDigestSigner:

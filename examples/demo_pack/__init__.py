@@ -1,7 +1,6 @@
 """Offline adapters used by the portable demo pack."""
-from __future__ import annotations
 
-from typing import Any
+from __future__ import annotations
 
 
 class DemoTokenProvider:

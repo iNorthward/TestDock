@@ -10,6 +10,7 @@
     from env_config import CLI_TENANT, MGR_TENANT, MGR_USER, DEFAULT_CLI_USER
     import env_config as ec  # ec.API 始终按当前环境/默认值解析
 """
+
 import sys
 from pathlib import Path
 
@@ -28,6 +29,7 @@ _LAZY_SETTINGS = {
     "CLI_TENANT": ("PLATFORM_CLI_TENANT", (), ""),
     "MGR_TENANT": ("PLATFORM_MGR_TENANT", (), ""),
 }
+
 
 class _PoolRoleReference(str):
     def __new__(cls, category, role):
@@ -67,7 +69,12 @@ class _PoolRoleReference(str):
 
 
 def default_role(kind):
-    category = project_setting("PLATFORM_DEFAULT_MGR_CATEGORY" if kind == "mgr" else "PLATFORM_DEFAULT_CLI_CATEGORY", default="") or ""
+    category = (
+        project_setting(
+            "PLATFORM_DEFAULT_MGR_CATEGORY" if kind == "mgr" else "PLATFORM_DEFAULT_CLI_CATEGORY", default=""
+        )
+        or ""
+    )
     key = "PLATFORM_DEFAULT_MGR_ROLE" if kind == "mgr" else "PLATFORM_DEFAULT_CLI_ROLE"
     return _PoolRoleReference(category, project_setting(key, default="") or "")
 
@@ -99,7 +106,11 @@ def __dir__():
 
 def cli_user(role=None, default=None):
     """按 pack 身份角色返回带角色元数据的登录名；缺身份时仍保留角色引用。"""
-    return _PoolRoleReference(project_setting("PLATFORM_DEFAULT_CLI_CATEGORY", default="") or "", role) if role else default_role("cli")
+    return (
+        _PoolRoleReference(project_setting("PLATFORM_DEFAULT_CLI_CATEGORY", default="") or "", role)
+        if role
+        else default_role("cli")
+    )
 
 
 def pool_role(category, role):

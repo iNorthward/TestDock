@@ -1,4 +1,5 @@
 """Shared bootstrap for CLI tools that consume selected project-pack inputs."""
+
 from __future__ import annotations
 
 import sys
@@ -24,9 +25,7 @@ def project_input_path(key: str, *, required: bool = True, aliases=()) -> Path |
 
     path = project_path(key, aliases=aliases)
     if path is None and required:
-        raise ValueError(
-            f"[incomplete] 未配置 {key}；请在项目环境或所选 pack 中提供输入路径"
-        )
+        raise ValueError(f"[incomplete] 未配置 {key}；请在项目环境或所选 pack 中提供输入路径")
     return path
 
 

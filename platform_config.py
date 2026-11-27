@@ -1,4 +1,5 @@
 """Neutral project configuration and plain-text dotenv loading."""
+
 from __future__ import annotations
 
 import os
@@ -66,8 +67,7 @@ def project_path(key: str, *, aliases=(), default=None) -> Path | None:
     aliases = tuple(aliases) + _PROJECT_ALIASES.get(key, ())
     value = os.environ.get(key)
     if not str(value or "").strip():
-        value = next((os.environ.get(alias) for alias in aliases
-                      if str(os.environ.get(alias) or "").strip()), None)
+        value = next((os.environ.get(alias) for alias in aliases if str(os.environ.get(alias) or "").strip()), None)
     if not str(value or "").strip():
         value = _PROJECT_DEFAULTS.get(key)
     if not str(value or "").strip():

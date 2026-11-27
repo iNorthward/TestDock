@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Run a two-stage synthetic import and keep the evidence of each outcome."""
+
 from __future__ import annotations
 
 import argparse
@@ -35,8 +36,12 @@ def start_round(root):
     directory.mkdir(mode=0o700)
     source = directory / "input.json"
     source.write_text(INPUT, encoding="utf-8")
-    plan = {"runId": run_id, "requestId": run_id, "inputSha256": sha256(source),
-            "phases": [{"id": "IMPORT", "dependsOn": []}, {"id": "VERIFY-INPUT", "dependsOn": []}]}
+    plan = {
+        "runId": run_id,
+        "requestId": run_id,
+        "inputSha256": sha256(source),
+        "phases": [{"id": "IMPORT", "dependsOn": []}, {"id": "VERIFY-INPUT", "dependsOn": []}],
+    }
     write_json(directory / "plan.json", plan)
     return directory, plan
 
@@ -75,8 +80,7 @@ def import_once(directory, plan, scenario):
 
 def result(case_id, ok, reason):
     status = "passed" if ok is True else "failed" if ok is False else "incomplete"
-    return {"id": case_id, "ok": ok, "status": status,
-            "subs": [{"label": reason, "ok": ok, "status": status}]}
+    return {"id": case_id, "ok": ok, "status": status, "subs": [{"label": reason, "ok": ok, "status": status}]}
 
 
 def summarize(directory, plan, *, verify_input, cleanup=None, input_path=None):
@@ -93,21 +97,38 @@ def summarize(directory, plan, *, verify_input, cleanup=None, input_path=None):
     except (OSError, ValueError):
         plan_matches = False
     current = plan_matches and input_matches
-    phases.append(result("VERIFY-INPUT", True if verify_input and current else None,
-                         "plan and input verified" if verify_input and current
-                         else "plan or input changed" if verify_input else "not run"))
+    phases.append(
+        result(
+            "VERIFY-INPUT",
+            True if verify_input and current else None,
+            "plan and input verified"
+            if verify_input and current
+            else "plan or input changed"
+            if verify_input
+            else "not run",
+        )
+    )
     if any(phase["ok"] is False for phase in phases):
         ok = False
     else:
         cleanup_verified = cleanup is not None and cleanup["ok"] is True
         ok = True if current and cleanup_verified and all(phase["ok"] is True for phase in phases) else None
     report = result("SYNTHETIC-RUN", ok, "execution scope")
-    report.update(runId=plan["runId"], planSha256=request_fingerprint(plan), inputSha256=plan["inputSha256"],
-                  evidenceStatus="current" if current else "stale", receipt=receipt, phases=phases,
-                  cleanup=cleanup or {"ok": None, "status": "incomplete"},
-                  evidence={name: sha256(directory / name) for name in ("import.json", "failure.log", "details.log")
-                            if (directory / name).is_file()},
-                  detailLogTruncated=(directory / "details.log").is_file())
+    report.update(
+        runId=plan["runId"],
+        planSha256=request_fingerprint(plan),
+        inputSha256=plan["inputSha256"],
+        evidenceStatus="current" if current else "stale",
+        receipt=receipt,
+        phases=phases,
+        cleanup=cleanup or {"ok": None, "status": "incomplete"},
+        evidence={
+            name: sha256(directory / name)
+            for name in ("import.json", "failure.log", "details.log")
+            if (directory / name).is_file()
+        },
+        detailLogTruncated=(directory / "details.log").is_file(),
+    )
     return report
 
 
@@ -121,8 +142,12 @@ def cleanup_import(directory, *, interrupt=False):
     if interrupt:
         return None
     verified = not path.exists()
-    receipt = {"ok": True if verified else None, "status": "passed" if verified else "incomplete",
-               "removedThisAttempt": removed, "verifiedAbsent": verified}
+    receipt = {
+        "ok": True if verified else None,
+        "status": "passed" if verified else "incomplete",
+        "removedThisAttempt": removed,
+        "verifiedAbsent": verified,
+    }
     first_receipt = directory / "cleanup.json"
     write_json(directory / "cleanup-repeat.json" if first_receipt.exists() else first_receipt, receipt)
     return receipt
@@ -132,8 +157,12 @@ def run_demo(root):
     root = Path(root).resolve()
     root.mkdir(mode=0o700)
     # This standalone synthetic process owns both roots. No private env is loaded.
-    os.environ.update(PLATFORM_ENV_FILE=os.devnull, PLATFORM_PACKS="demo_pack",
-                      PLATFORM_PACK_DATA_DIR=str(root / "history"), PLATFORM_ARTIFACT_ROOT=str(root))
+    os.environ.update(
+        PLATFORM_ENV_FILE=os.devnull,
+        PLATFORM_PACKS="demo_pack",
+        PLATFORM_PACK_DATA_DIR=str(root / "history"),
+        PLATFORM_ARTIFACT_ROOT=str(root),
+    )
     import run_history
 
     report = {"scope": "synthetic", "realBusinessVerified": False, "runs": {}}
@@ -157,7 +186,8 @@ def run_demo(root):
         if scenario == "success":
             final["evidence"] = first["evidence"]
         final["historyId"] = run_history.record_run(
-            {"mode": "safe", "cases": final["phases"]}, source="synthetic-task-evidence",
+            {"mode": "safe", "cases": final["phases"]},
+            source="synthetic-task-evidence",
             metadata={"packId": "demo_pack", "runId": plan["runId"], "planSha256": final["planSha256"]},
         )
         write_json(directory / "report.json", final)
@@ -170,11 +200,12 @@ def run_demo(root):
             drift = summarize(directory, plan, verify_input=False, input_path=changed)
             write_json(directory / "evidence-with-drift.json", drift)
             report["changedInputEvidenceStatus"] = drift["evidenceStatus"]
-    report["ok"] = (
-        {scenario: run["status"] for scenario, run in report["runs"].items()}
-        == {"success": "passed", "failed": "failed", "cancelled": "incomplete", "lost_response": "incomplete"}
-        and report["changedInputEvidenceStatus"] == "stale"
-    )
+    report["ok"] = {scenario: run["status"] for scenario, run in report["runs"].items()} == {
+        "success": "passed",
+        "failed": "failed",
+        "cancelled": "incomplete",
+        "lost_response": "incomplete",
+    } and report["changedInputEvidenceStatus"] == "stale"
     write_json(root / "summary.json", report)
     return report
 

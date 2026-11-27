@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """数据库结构同步：对比数据库和本地缓存，更新schema缓存文件"""
+
 import json
 import sys
 import time
@@ -23,6 +24,7 @@ from project_inputs import init_project_pack  # noqa: E402
 init_project_pack(REPO)
 
 from platform_config import project_path, project_setting  # noqa: E402
+
 sys.path.insert(0, str(REPO / "test-platform" / "common"))
 from db_conn import db as open_db  # noqa: E402
 
@@ -74,8 +76,8 @@ def _fetchall(conn, sql, args=None, retries=3):
             time.sleep(0.4 * (attempt + 1))
             try:
                 conn.ping(reconnect=True)
-            except Exception:
-                raise last_err
+            except Exception as ping_err:
+                raise last_err from ping_err
     raise last_err
 
 
@@ -97,11 +99,13 @@ def _assemble_schema(db_name, tables, columns, stats, fks, progress_callback=Non
     idx_by_table = defaultdict(list)
     for (tname, iname, non_unique), parts in idx_parts.items():
         cols = ",".join(name for _, name in sorted(parts, key=lambda x: x[0]))
-        idx_by_table[tname].append({
-            "INDEX_NAME": iname,
-            "NON_UNIQUE": non_unique,
-            "COLS": cols,
-        })
+        idx_by_table[tname].append(
+            {
+                "INDEX_NAME": iname,
+                "NON_UNIQUE": non_unique,
+                "COLS": cols,
+            }
+        )
 
     fks_by_table = defaultdict(list)
     for row in fks:
@@ -111,15 +115,17 @@ def _assemble_schema(db_name, tables, columns, stats, fks, progress_callback=Non
     total = len(tables)
     for i, t in enumerate(tables, 1):
         tname = t["TABLE_NAME"]
-        results.append({
-            "name": tname,
-            "engine": t["ENGINE"],
-            "rows_est": t["TABLE_ROWS"],
-            "comment": t["TABLE_COMMENT"] or "",
-            "columns": cols_by_table.get(tname, []),
-            "indexes": idx_by_table.get(tname, []),
-            "fks": fks_by_table.get(tname, []),
-        })
+        results.append(
+            {
+                "name": tname,
+                "engine": t["ENGINE"],
+                "rows_est": t["TABLE_ROWS"],
+                "comment": t["TABLE_COMMENT"] or "",
+                "columns": cols_by_table.get(tname, []),
+                "indexes": idx_by_table.get(tname, []),
+                "fks": fks_by_table.get(tname, []),
+            }
+        )
         if progress_callback:
             progress_callback(i, total, tname)
     return {"database": db_name, "tables": results}
@@ -205,9 +211,7 @@ def load_cached_schema():
         for key in ("columns", "indexes", "fks"):
             values = table.get(key)
             if not isinstance(values, list) or any(not isinstance(item, dict) for item in values):
-                raise ValueError(
-                    f"schema 缓存 tables[{index}].{key} 必须是对象数组: {cache_file}"
-                )
+                raise ValueError(f"schema 缓存 tables[{index}].{key} 必须是对象数组: {cache_file}")
     return cached
 
 
@@ -230,7 +234,8 @@ def compare_schemas(current, cached):
             "removed_tables": [],
             "modified_tables": [],
             "unchanged_tables": [],
-            "index_changes": [], "fk_changes": [],
+            "index_changes": [],
+            "fk_changes": [],
         }
 
     current_database = current.get("database") if isinstance(current, dict) else None
@@ -285,17 +290,21 @@ def compare_schemas(current, cached):
         fk_add = row_keys(curr_t, "fks", fkkeys) - row_keys(cached_t, "fks", fkkeys)
         fk_del = row_keys(cached_t, "fks", fkkeys) - row_keys(curr_t, "fks", fkkeys)
         if idx_add or idx_del:
-            index_changes.append({"table": tname, "added": sorted(idx_add, key=str), "removed": sorted(idx_del, key=str)})
+            index_changes.append(
+                {"table": tname, "added": sorted(idx_add, key=str), "removed": sorted(idx_del, key=str)}
+            )
         if fk_add or fk_del:
             fk_changes.append({"table": tname, "added": sorted(fk_add, key=str), "removed": sorted(fk_del, key=str)})
 
         if added_columns or removed_columns or changed_columns:
-            modified_tables.append({
-                "name": tname,
-                "added_columns": added_columns,
-                "removed_columns": removed_columns,
-                "changed_columns": changed_columns,
-            })
+            modified_tables.append(
+                {
+                    "name": tname,
+                    "added_columns": added_columns,
+                    "removed_columns": removed_columns,
+                    "changed_columns": changed_columns,
+                }
+            )
         else:
             unchanged_tables.append(tname)
 
@@ -310,7 +319,13 @@ def compare_schemas(current, cached):
 
 
 def _schema_diff_has_changes(diff):
-    return bool(diff.get("new_tables") or diff.get("removed_tables") or diff.get("modified_tables") or diff.get("index_changes") or diff.get("fk_changes"))
+    return bool(
+        diff.get("new_tables")
+        or diff.get("removed_tables")
+        or diff.get("modified_tables")
+        or diff.get("index_changes")
+        or diff.get("fk_changes")
+    )
 
 
 def _build_patrol_result(current, cached):
@@ -353,8 +368,7 @@ def sync_schema_with_progress(conn=None, progress_callback=None, max_workers=16)
     cached = load_cached_schema()
     if cached is not None and cached["database"] != current["database"]:
         raise ValueError(
-            f"当前数据库 {current['database']!r} 与 schema 缓存数据库 "
-            f"{cached['database']!r} 不一致；拒绝覆盖缓存"
+            f"当前数据库 {current['database']!r} 与 schema 缓存数据库 {cached['database']!r} 不一致；拒绝覆盖缓存"
         )
 
     cache_file.parent.mkdir(parents=True, exist_ok=True)
@@ -451,8 +465,8 @@ def sync_schema(conn=None, dry_run=False, json_output=False):
         if json_output:
             print(json.dumps(result, ensure_ascii=False, indent=2))
         else:
-            print(f"\n数据库Schema同步")
-            print(f"=" * 60)
+            print("\n数据库Schema同步")
+            print("=" * 60)
             print(f"数据库: {current['database']}")
             print(f"当前表数: {len(current['tables'])}")
             print(f"缓存文件: {_schema_cache_label()}")
@@ -484,9 +498,9 @@ def sync_schema(conn=None, dry_run=False, json_output=False):
                 print(f"⚪ 未变化: {len(diff['unchanged_tables'])} 张表")
 
             if not dry_run:
-                print(f"\n✅ 已更新缓存文件")
+                print("\n✅ 已更新缓存文件")
             else:
-                print(f"\n💡 预览模式，未更新缓存（去掉 --dry-run 以更新）")
+                print("\n💡 预览模式，未更新缓存（去掉 --dry-run 以更新）")
 
         return result
 
@@ -497,6 +511,7 @@ def sync_schema(conn=None, dry_run=False, json_output=False):
 
 def main():
     import argparse
+
     parser = argparse.ArgumentParser(description="数据库Schema同步")
     parser.add_argument("--dry-run", action="store_true", help="只对比不更新")
     parser.add_argument("--json", action="store_true", help="输出JSON格式")

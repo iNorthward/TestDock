@@ -1,0 +1,2 @@
+# Maintainer tooling for scripts/check_style.sh; not needed to run the platform or a Pack.
+ruff==0.17.6

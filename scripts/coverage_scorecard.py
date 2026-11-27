@@ -16,6 +16,7 @@
   python3 scripts/coverage_scorecard.py --series D --top 20   # 单系列高优先缺口
   python3 scripts/coverage_scorecard.py --json          # 输出机器可读 JSON
 """
+
 from __future__ import annotations
 
 import argparse
@@ -81,6 +82,7 @@ def collect_candidates(prefix: str, covered_only: bool) -> dict[str, dict]:
 def _series_bucket(case_id: str, coverage_series: str | None = None) -> str:
     """按显式 coverageSeries 或 case id 将用例归入 R/F/D/E 四桶。"""
     from validate_catalog import _series_of
+
     s = (coverage_series or _series_of(case_id) or "").upper()
     if s.startswith("R"):
         return "R"
@@ -103,11 +105,8 @@ def collect_existing_cases() -> dict[str, dict[str, list]]:
     out: dict[str, dict[str, list]] = {}
     coverage = load_coverage(cov_path, required=False)
     import catalog
-    coverage_series_by_id = {
-        case.get("id"): case.get("coverageSeries")
-        for case in catalog._ALL
-        if case.get("id")
-    }
+
+    coverage_series_by_id = {case.get("id"): case.get("coverageSeries") for case in catalog._ALL if case.get("id")}
     for p in coverage.values():
         ep = f"{p['method']} {p['path']}"
         for cid in p.get("cases", []):
@@ -126,6 +125,7 @@ def collect_covers() -> dict[str, set]:
     尚无用例标注时返回空，kind 级实现率显示 n/a。
     """
     import catalog
+
     out: dict[str, set] = {}
     for c in catalog._ALL:
         covers = c.get("covers")
@@ -184,8 +184,9 @@ def main():
     ap = argparse.ArgumentParser(description="R/F/D/E 候选↔用例统一覆盖率评分卡")
     ap.add_argument("--prefix", default="", help="只看该路径前缀")
     ap.add_argument("--covered-only", action="store_true", help="只看已接入用例的接口")
-    ap.add_argument("--series", default="", type=str.upper, choices=("R", "F", "D", "E"),
-                    help="只详列某系列的高优先缺口（R/F/D/E）")
+    ap.add_argument(
+        "--series", default="", type=str.upper, choices=("R", "F", "D", "E"), help="只详列某系列的高优先缺口（R/F/D/E）"
+    )
     ap.add_argument("--top", type=_non_negative_int, default=15, help="高优先缺口展示条数")
     ap.add_argument("--json", action="store_true", help="输出机器可读 JSON")
     args = ap.parse_args()
@@ -200,18 +201,19 @@ def main():
         return
 
     scope = "已接入接口" if args.covered_only else "全部接口"
-    print(f"R/F/D/E 覆盖率评分卡（范围：{scope}"
-          + (f"，前缀 {args.prefix}" if args.prefix else "") + "）\n")
+    print(f"R/F/D/E 覆盖率评分卡（范围：{scope}" + (f"，前缀 {args.prefix}" if args.prefix else "") + "）\n")
     print(f"  {'系列':<4} {'应覆盖':>6} {'已实现':>6} {'接口实现率':>9} {'候选总数':>8} {'kind实现率':>10}")
     print("  " + "-" * 56)
     for series in ("R", "F", "D", "E"):
         s = sc[series]
         kind = f"{s['kindRealized']}/{s['kindTotal']} {s['kindRate']}%" if s["kindRate"] is not None else "n/a"
-        print(f"  {series:<5} {s['expectedEndpoints']:>6} {s['realizedEndpoints']:>6} "
-              f"{s['realizationRate']:>7}% {s['totalCandidates']:>8} {kind:>12}")
+        print(
+            f"  {series:<5} {s['expectedEndpoints']:>6} {s['realizedEndpoints']:>6} "
+            f"{s['realizationRate']:>7}% {s['totalCandidates']:>8} {kind:>12}"
+        )
     if all(sc[x]["kindRate"] is None for x in ("R", "F", "D", "E")):
-        print("\n  注：kind 级实现率暂为 n/a——给用例加 `covers: [\"<candidate key>\"]` 即可开启逐类闭环。")
-        print("      candidate key 见各生成器 --json 输出的 key 字段，如 \"GET /x/page|enum_each_value|status\"。")
+        print('\n  注：kind 级实现率暂为 n/a——给用例加 `covers: ["<candidate key>"]` 即可开启逐类闭环。')
+        print('      candidate key 见各生成器 --json 输出的 key 字段，如 "GET /x/page|enum_each_value|status"。')
 
     if args.series:
         series = args.series
@@ -220,7 +222,7 @@ def main():
         for k, n in sorted(s["candidatesByKind"].items(), key=lambda x: -x[1]):
             print(f"    {k:28} {n:4} 条")
         print(f"\n{series} 系列 · 高优先补全接口（候选多、0 用例，前 {args.top}）：")
-        for ep, n in s["topGaps"][:args.top]:
+        for ep, n in s["topGaps"][: args.top]:
             print(f"    {n:3} 候选  {ep}")
     else:
         print("\n（加 --series R/F/D/E 查看单系列 kind 分布与高优先缺口）")

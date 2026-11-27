@@ -17,4 +17,5 @@ node_modules/
 .execution-locks/
 *.log
 .pytest_cache/
+.ruff_cache/
 .coverage

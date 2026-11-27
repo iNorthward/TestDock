@@ -5,6 +5,7 @@
 提供；源文件清单通过 `PLATFORM_LOG_ENUM_FILES` 提供。两项缺失时标记 incomplete 并跳过，
 不探测兄弟仓。项目 Pack 在 manifest 中提供自己的文件清单。
 """
+
 from __future__ import annotations
 
 import argparse
@@ -17,7 +18,7 @@ from atomic_file import atomic_write_text
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from platform_config import load_project_env, project_path, project_setting  # noqa: E402
+from platform_config import load_project_env, project_path  # noqa: E402
 from project_inputs import (  # noqa: E402
     pack_data_path,
     project_code_root,
@@ -27,6 +28,7 @@ from timezone_config import now_project_iso  # noqa: E402
 
 load_project_env()
 OUT_FILE = pack_data_path("log_error_codes.json")
+
 
 def configured_enum_dir() -> str:
     """Resolve an explicit enum path or derive it from the selected pack's code root."""
@@ -45,8 +47,7 @@ def configured_enum_files() -> tuple[str, ...]:
     """Resolve the selected pack's file list or a neutral environment override."""
     raw = project_input_setting("PLATFORM_LOG_ENUM_FILES", default="")
     names = tuple(part.strip() for part in str(raw or "").split(",") if part.strip())
-    if any(Path(name).name != name or "/" in name or "\\" in name or name in (".", "..")
-           for name in names):
+    if any(Path(name).name != name or "/" in name or "\\" in name or name in (".", "..") for name in names):
         raise ValueError("PLATFORM_LOG_ENUM_FILES 只接受逗号分隔的文件名")
     return names
 
@@ -58,13 +59,7 @@ _RE_ENTRY = re.compile(
 
 
 def _unescape_java(s: str) -> str:
-    return (
-        s.replace("\\\"", '"')
-        .replace("\\n", "\n")
-        .replace("\\t", "\t")
-        .replace("\\\\", "\\")
-        .replace("%%", "%")
-    )
+    return s.replace('\\"', '"').replace("\\n", "\n").replace("\\t", "\t").replace("\\\\", "\\").replace("%%", "%")
 
 
 def parse_enum_file(path: Path) -> dict[str, list[dict]]:
@@ -74,11 +69,13 @@ def parse_enum_file(path: Path) -> dict[str, list[dict]]:
     out: dict[str, list[dict]] = {}
     for m in _RE_ENTRY.finditer(text):
         code = m.group("code")
-        out.setdefault(code, []).append({
-            "message": _unescape_java(m.group("message")),
-            "enum": enum_name,
-            "name": m.group("name"),
-        })
+        out.setdefault(code, []).append(
+            {
+                "message": _unescape_java(m.group("message")),
+                "enum": enum_name,
+                "name": m.group("name"),
+            }
+        )
     return out
 
 
@@ -106,9 +103,7 @@ def sync(enum_dir: Path, enum_files=None) -> dict:
             codes[code] = definitions[0]
             continue
 
-        choices = "；".join(
-            f"{item['enum']}.{item['name']}：{item['message']}" for item in definitions
-        )
+        choices = "；".join(f"{item['enum']}.{item['name']}：{item['message']}" for item in definitions)
         codes[code] = {
             "message": f"重复错误码，无法唯一映射：{choices}",
             "enum": None,

@@ -15,6 +15,7 @@
   python3 scripts/fetch_apifox_oas.py --json
   python3 scripts/fetch_apifox_oas.py --sync-local   # 同时覆盖本地基线快照
 """
+
 from __future__ import annotations
 
 import argparse
@@ -40,15 +41,9 @@ APIFOX_INDEX = project_input_path("PLATFORM_APIFOX_INDEX", required=False)
 LOCAL_OAS = project_input_path("PLATFORM_OAS_BASELINE", required=False)
 API_VERSION = "2024-03-28"
 _OPENAPI_METHODS = frozenset({"get", "post", "put", "delete", "patch", "head", "options"})
-_AUTH_SCHEME_VALUE = re.compile(
-    r"(?i)^(?P<scheme>[A-Za-z][A-Za-z0-9_-]*)\s+(?P<credential>\S+)$"
-)
-_AUTH_PLACEHOLDER = re.compile(
-    r"(?i)^(?:YOUR_(?:TOKEN|CREDENTIALS|CREDENTIAL)_HERE|\{\{[^{}]+\}\}|<[^<>]+>)$"
-)
-_BEARER_JWT = re.compile(
-    r"(?i)(?P<prefix>bearer\s+)?eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}"
-)
+_AUTH_SCHEME_VALUE = re.compile(r"(?i)^(?P<scheme>[A-Za-z][A-Za-z0-9_-]*)\s+(?P<credential>\S+)$")
+_AUTH_PLACEHOLDER = re.compile(r"(?i)^(?:YOUR_(?:TOKEN|CREDENTIALS|CREDENTIAL)_HERE|\{\{[^{}]+\}\}|<[^<>]+>)$")
+_BEARER_JWT = re.compile(r"(?i)(?P<prefix>bearer\s+)?eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}")
 
 
 def _load_env_local():
@@ -64,9 +59,7 @@ def resolve_credentials() -> tuple[str, str]:
     if not project:
         raise RuntimeError("[incomplete] 未配置 APIFOX_PROJECT_ID；请在环境变量或所选 pack 中提供")
     if not token:
-        raise RuntimeError(
-            "[incomplete] 缺少 Apifox 凭据：请在当前项目环境文件显式配置 APIFOX_ACCESS_TOKEN"
-        )
+        raise RuntimeError("[incomplete] 缺少 Apifox 凭据：请在当前项目环境文件显式配置 APIFOX_ACCESS_TOKEN")
     return token, project
 
 
@@ -110,17 +103,33 @@ def fetch_openapi_curl(token: str, project_id: str) -> dict:
         out_path = tmp.name
     try:
         cmd = [
-            "curl", "--disable", "--config", "-", "-sS", "-f",
-            "-X", "POST", url,
-            "-H", f"X-Apifox-Api-Version: {API_VERSION}",
-            "-H", "Content-Type: application/json",
-            "-H", "Accept: application/json",
-            "-d", json.dumps(_export_body(), ensure_ascii=False),
-            "-o", out_path,
+            "curl",
+            "--disable",
+            "--config",
+            "-",
+            "-sS",
+            "-f",
+            "-X",
+            "POST",
+            url,
+            "-H",
+            f"X-Apifox-Api-Version: {API_VERSION}",
+            "-H",
+            "Content-Type: application/json",
+            "-H",
+            "Accept: application/json",
+            "-d",
+            json.dumps(_export_body(), ensure_ascii=False),
+            "-o",
+            out_path,
         ]
         curl_config = f"header = {_curl_config_quote(f'Authorization: Bearer {token}')}\n"
         proc = subprocess.run(
-            cmd, input=curl_config, capture_output=True, text=True, timeout=180,
+            cmd,
+            input=curl_config,
+            capture_output=True,
+            text=True,
+            timeout=180,
         )
         if proc.returncode != 0:
             raise RuntimeError(f"curl 拉取失败: {(proc.stderr or proc.stdout or 'unknown')[:400]}")
@@ -169,11 +178,11 @@ def _operation_count(oas: dict) -> int:
     if not isinstance(paths, dict):
         raise RuntimeError("Apifox 导出格式异常：paths 不是对象")
     return sum(
-        1 for path_item in paths.values()
+        1
+        for path_item in paths.values()
         if isinstance(path_item, dict)
         for method, spec in path_item.items()
-        if isinstance(method, str) and method.lower() in _OPENAPI_METHODS
-        and isinstance(spec, dict)
+        if isinstance(method, str) and method.lower() in _OPENAPI_METHODS and isinstance(spec, dict)
     )
 
 
@@ -197,9 +206,18 @@ def redact_auth_header_examples(oas: dict) -> int:
     def is_auth_header_name(name: str) -> bool:
         normalized = re.sub(r"([a-z0-9])([A-Z])", r"\1-\2", name).lower()
         parts = set(re.split(r"[^a-z0-9]+", normalized))
-        return bool(parts & {
-            "auth", "authorization", "token", "credential", "credentials", "secret", "key",
-        })
+        return bool(
+            parts
+            & {
+                "auth",
+                "authorization",
+                "token",
+                "credential",
+                "credentials",
+                "secret",
+                "key",
+            }
+        )
 
     def scrub_example(value):
         nonlocal redacted
@@ -252,8 +270,8 @@ def fetch_openapi(token: str, project_id: str) -> dict:
     except Exception as curl_err:
         try:
             return fetch_openapi_urllib(token, project_id)
-        except Exception:
-            raise curl_err
+        except Exception as urllib_err:
+            raise curl_err from urllib_err
 
 
 def sync_local_snapshot(oas: dict | None = None) -> None:
@@ -293,8 +311,9 @@ def save_index(oas: dict, sync_local: bool = False) -> dict:
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--json", action="store_true")
-    parser.add_argument("--sync-local", action="store_true",
-                        help="同时把在线契约覆盖到本地基线快照（默认保留基线供 diff）")
+    parser.add_argument(
+        "--sync-local", action="store_true", help="同时把在线契约覆盖到本地基线快照（默认保留基线供 diff）"
+    )
     args = parser.parse_args()
 
     out = {"ok": True}

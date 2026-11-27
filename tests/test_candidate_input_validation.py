@@ -39,8 +39,12 @@ class CandidateInputValidationTests(unittest.TestCase):
                 {"paths": {"/demo": {"get": "not-an-operation"}}},
             ):
                 path.write_text(json.dumps(payload), encoding="utf-8")
-                with self.subTest(payload=payload), self.assertRaisesRegex(
-                    ValueError, "没有有效 HTTP operation",
+                with (
+                    self.subTest(payload=payload),
+                    self.assertRaisesRegex(
+                        ValueError,
+                        "没有有效 HTTP operation",
+                    ),
                 ):
                     candidate_inputs.load_openapi_snapshot(path)
 
@@ -70,16 +74,32 @@ class CandidateInputValidationTests(unittest.TestCase):
                 with self.subTest(payload=payload), self.assertRaises(ValueError):
                     candidate_inputs.load_coverage(path)
 
-            path.write_text(json.dumps({"paths": [
-                {
-                    "method": "get", "path": "/demo", "covered": True,
-                    "caseCount": 1, "cases": ["E-01"],
-                },
-            ]}), encoding="utf-8")
+            path.write_text(
+                json.dumps(
+                    {
+                        "paths": [
+                            {
+                                "method": "get",
+                                "path": "/demo",
+                                "covered": True,
+                                "caseCount": 1,
+                                "cases": ["E-01"],
+                            },
+                        ]
+                    }
+                ),
+                encoding="utf-8",
+            )
             self.assertTrue(candidate_inputs.load_coverage(path)["GET /demo"]["covered"])
 
     def _assert_generator_rejects(
-        self, module, *, oas_payload, covered_only, expected_text, coverage_payload=None,
+        self,
+        module,
+        *,
+        oas_payload,
+        covered_only,
+        expected_text,
+        coverage_payload=None,
     ):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
@@ -96,11 +116,13 @@ class CandidateInputValidationTests(unittest.TestCase):
             argv = [module.__name__ + ".py", "--json"]
             if covered_only:
                 argv.append("--covered-only")
-            with patch.object(module, "LOCAL_OAS", oas), \
-                    patch.object(module, "COVERAGE_JSON", coverage), \
-                    patch.object(sys, "argv", argv), \
-                    contextlib.redirect_stderr(stderr), \
-                    self.assertRaises(SystemExit) as raised:
+            with (
+                patch.object(module, "LOCAL_OAS", oas),
+                patch.object(module, "COVERAGE_JSON", coverage),
+                patch.object(sys, "argv", argv),
+                contextlib.redirect_stderr(stderr),
+                self.assertRaises(SystemExit) as raised,
+            ):
                 module.main()
 
             self.assertEqual(raised.exception.code, 2)
@@ -129,10 +151,17 @@ class CandidateInputValidationTests(unittest.TestCase):
 
     def test_all_series_generators_reject_truthy_strings_in_coverage(self):
         valid_oas = {"paths": {"/demo": {"get": {"responses": {}}}}}
-        invalid_coverage = {"paths": [{
-            "method": "GET", "path": "/demo", "covered": "false",
-            "caseCount": 0, "cases": [],
-        }]}
+        invalid_coverage = {
+            "paths": [
+                {
+                    "method": "GET",
+                    "path": "/demo",
+                    "covered": "false",
+                    "caseCount": 0,
+                    "cases": [],
+                }
+            ]
+        }
         for module in GENERATORS:
             with self.subTest(module=module.__name__):
                 self._assert_generator_rejects(
@@ -150,22 +179,26 @@ class CandidateInputValidationTests(unittest.TestCase):
             oas.write_text(json.dumps({"paths": {}}), encoding="utf-8")
             coverage.write_text(json.dumps({"paths": []}), encoding="utf-8")
             stderr = io.StringIO()
-            with patch.object(coverage_scorecard.gen_e, "LOCAL_OAS", oas), \
-                    patch.object(coverage_scorecard, "pack_data_path", return_value=coverage), \
-                    patch.object(coverage_scorecard.gen_e, "COVERAGE_JSON", coverage), \
-                    patch.object(sys, "argv", ["coverage_scorecard.py", "--json"]), \
-                    contextlib.redirect_stderr(stderr), \
-                    self.assertRaises(SystemExit) as raised:
+            with (
+                patch.object(coverage_scorecard.gen_e, "LOCAL_OAS", oas),
+                patch.object(coverage_scorecard, "pack_data_path", return_value=coverage),
+                patch.object(coverage_scorecard.gen_e, "COVERAGE_JSON", coverage),
+                patch.object(sys, "argv", ["coverage_scorecard.py", "--json"]),
+                contextlib.redirect_stderr(stderr),
+                self.assertRaises(SystemExit) as raised,
+            ):
                 coverage_scorecard.main()
             self.assertEqual(raised.exception.code, 2)
             self.assertIn("没有有效 HTTP operation", stderr.getvalue())
 
             stderr = io.StringIO()
-            with patch.object(gen_e_series_candidates, "LOCAL_OAS", oas), \
-                    patch.object(gen_e_series_candidates, "COVERAGE_JSON", coverage), \
-                    patch.object(sys, "argv", ["check_e_coverage_gap.py", "--json"]), \
-                    contextlib.redirect_stderr(stderr), \
-                    self.assertRaises(SystemExit) as raised:
+            with (
+                patch.object(gen_e_series_candidates, "LOCAL_OAS", oas),
+                patch.object(gen_e_series_candidates, "COVERAGE_JSON", coverage),
+                patch.object(sys, "argv", ["check_e_coverage_gap.py", "--json"]),
+                contextlib.redirect_stderr(stderr),
+                self.assertRaises(SystemExit) as raised,
+            ):
                 check_e_coverage_gap.main()
             self.assertEqual(raised.exception.code, 2)
             self.assertIn("没有有效 HTTP operation", stderr.getvalue())
@@ -179,22 +212,26 @@ class CandidateInputValidationTests(unittest.TestCase):
                 encoding="utf-8",
             )
             stderr = io.StringIO()
-            with patch.object(coverage_scorecard.gen_e, "LOCAL_OAS", oas), \
-                    patch.object(coverage_scorecard, "pack_data_path", return_value=coverage), \
-                    patch.object(coverage_scorecard.gen_e, "COVERAGE_JSON", coverage), \
-                    patch.object(sys, "argv", ["coverage_scorecard.py", "--covered-only", "--json"]), \
-                    contextlib.redirect_stderr(stderr), \
-                    self.assertRaises(SystemExit) as raised:
+            with (
+                patch.object(coverage_scorecard.gen_e, "LOCAL_OAS", oas),
+                patch.object(coverage_scorecard, "pack_data_path", return_value=coverage),
+                patch.object(coverage_scorecard.gen_e, "COVERAGE_JSON", coverage),
+                patch.object(sys, "argv", ["coverage_scorecard.py", "--covered-only", "--json"]),
+                contextlib.redirect_stderr(stderr),
+                self.assertRaises(SystemExit) as raised,
+            ):
                 coverage_scorecard.main()
             self.assertEqual(raised.exception.code, 2)
             self.assertIn("--covered-only 需要 coverage 文件", stderr.getvalue())
 
             stderr = io.StringIO()
-            with patch.object(gen_e_series_candidates, "LOCAL_OAS", oas), \
-                    patch.object(gen_e_series_candidates, "COVERAGE_JSON", coverage), \
-                    patch.object(sys, "argv", ["check_e_coverage_gap.py", "--covered-only", "--json"]), \
-                    contextlib.redirect_stderr(stderr), \
-                    self.assertRaises(SystemExit) as raised:
+            with (
+                patch.object(gen_e_series_candidates, "LOCAL_OAS", oas),
+                patch.object(gen_e_series_candidates, "COVERAGE_JSON", coverage),
+                patch.object(sys, "argv", ["check_e_coverage_gap.py", "--covered-only", "--json"]),
+                contextlib.redirect_stderr(stderr),
+                self.assertRaises(SystemExit) as raised,
+            ):
                 check_e_coverage_gap.main()
             self.assertEqual(raised.exception.code, 2)
             self.assertIn("--covered-only 需要 coverage 文件", stderr.getvalue())

@@ -16,6 +16,7 @@
   python3 scripts/nightly_regression.py --suite notice  # 指定 suite
   python3 scripts/nightly_regression.py --no-notify
 """
+
 from __future__ import annotations
 
 import argparse
@@ -41,8 +42,7 @@ from case_result_status import normalize_case_result, summarize_cases
 
 def _post_json(url: str, payload: dict):
     body = json.dumps(payload).encode("utf-8")
-    req = urllib.request.Request(url, data=body,
-                                 headers={"Content-Type": "application/json"}, method="POST")
+    req = urllib.request.Request(url, data=body, headers={"Content-Type": "application/json"}, method="POST")
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     with opener.open(req, timeout=15) as resp:
         return resp.status
@@ -122,9 +122,11 @@ def main():
     skipped = [c.get("id", "?") for c in cases if c.get("status") == "skipped"]
     incomplete = [c.get("id", "?") for c in cases if c.get("status") == "incomplete"]
     stamp = datetime.now().strftime("%Y-%m-%d %H:%M")
-    head = (f"TestDock 回归 #{run_id} [{stamp}] SAFE 通过 {counts['passed']}/{total}，"
-            f"失败 {counts['failed']}，跳过 {counts['skipped']}，未完成 {counts['incomplete']}，"
-            f"耗时 {dur_ms/1000:.1f}s")
+    head = (
+        f"TestDock 回归 #{run_id} [{stamp}] SAFE 通过 {counts['passed']}/{total}，"
+        f"失败 {counts['failed']}，跳过 {counts['skipped']}，未完成 {counts['incomplete']}，"
+        f"耗时 {dur_ms / 1000:.1f}s"
+    )
     print(head)
 
     exit_status = 1 if failed else 2 if skipped or incomplete else 0

@@ -14,6 +14,7 @@
         INJECTION_STRINGS, PAGE_ABUSE_PARAMS, assert_no_cross_user_leak,
     )
 """
+
 from __future__ import annotations
 
 import os
@@ -63,10 +64,7 @@ def guard_write_case(case_id, reason="该用例可能产生持久化副作用"):
         "label": case_id,
         "ok": None,
         "status": "incomplete",
-        "detail": (
-            f"未执行：{reason}；仅在隔离测试环境设置 "
-            f"{WRITE_CASE_OPT_IN}={case_id} 后执行"
-        ),
+        "detail": (f"未执行：{reason}；仅在隔离测试环境设置 {WRITE_CASE_OPT_IN}={case_id} 后执行"),
     }
 
 
@@ -112,10 +110,7 @@ def assert_rejected(d, *, code=None, http_status=None):
     if code is not None and isinstance(d, dict):
         expected = _numeric_code(code)
         actual = _numeric_code(_business_code(d))
-        matched = (
-            actual == expected if expected is not None and actual is not None
-            else _business_code(d) == code
-        )
+        matched = actual == expected if expected is not None and actual is not None else _business_code(d) == code
         if not matched:
             return False, f"已拒绝但码不符 期望={code} 实际={_business_code(d)} msg={_msg(d)}"
     return True, f"已拒绝 code={_business_code(d)} msg={_msg(d)}"
@@ -198,11 +193,11 @@ def sub_unauthorized(case_id, d, *, http_status=None, label=None):
 INJECTION_STRINGS = [
     "' OR '1'='1",
     "'; DROP TABLE project_entity; --",
-    "%",                      # LIKE 通配符不得被当模式导致全量命中
+    "%",  # LIKE 通配符不得被当模式导致全量命中
     "_",
     "<script>alert(1)</script>",
     "😀🚀",
-    "a" * 512,               # 超长串
+    "a" * 512,  # 超长串
 ]
 
 # 分页越界参数（current/size 的非法组合）
@@ -268,7 +263,12 @@ def _records_from_data(data, id_field):
 # 水平越权断言（E 规范 §2.3，CLI 最高优先级）
 # ---------------------------------------------------------------------------
 def assert_no_cross_user_leak(
-    d, victim_id, *, id_field="userId", records=None, http_status=None,
+    d,
+    victim_id,
+    *,
+    id_field="userId",
+    records=None,
+    http_status=None,
 ):
     """用户 A 的 token 传用户 B 的资源 id：要么被拒，要么结果里绝不含 B 的数据。
 

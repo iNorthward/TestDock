@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """只读检查连接配置与所选 pack 的账号池完整度，不读取配置值。"""
+
 from __future__ import annotations
 
 import ast
@@ -51,8 +52,11 @@ def _package_available(module: str) -> bool:
 def _missing_db_packages(env: Mapping[str, object]) -> list[str]:
     """PyMySQL 总是必需；连接池启用（默认）时 SQLAlchemy 也必需。只返回包名。"""
     pool_disabled = str(env.get("PLATFORM_DB_POOL_ENABLED", "")).strip() == "0"
-    return [f"python:{name}" for module, name in _DB_PACKAGES
-            if not (module == "sqlalchemy" and pool_disabled) and not _package_available(module)]
+    return [
+        f"python:{name}"
+        for module, name in _DB_PACKAGES
+        if not (module == "sqlalchemy" and pool_disabled) and not _package_available(module)
+    ]
 
 
 def _literal_suite_ids(path: Path) -> list[str]:
@@ -73,8 +77,10 @@ def _literal_suite_ids(path: Path) -> list[str]:
             row = {
                 key.value: val.value
                 for key, val in zip(item.keys, item.values)
-                if isinstance(key, ast.Constant) and isinstance(key.value, str)
-                and isinstance(val, ast.Constant) and isinstance(val.value, str)
+                if isinstance(key, ast.Constant)
+                and isinstance(key.value, str)
+                and isinstance(val, ast.Constant)
+                and isinstance(val.value, str)
             }
             if row.get("id"):
                 found.append(row["id"])
@@ -147,16 +153,18 @@ def _pack_optional_checks(root):
     return [check for pack in load_packs() for check in pack.get("optional_environment_checks", [])]
 
 
-def build_preflight_report(env: Mapping[str, object] | None = None, *, root: Path | str = REPO_ROOT,
-                           case_dirs=None) -> dict:
+def build_preflight_report(
+    env: Mapping[str, object] | None = None, *, root: Path | str = REPO_ROOT, case_dirs=None
+) -> dict:
     """Return connection key names and pool role names; never return their values."""
     current_env = os.environ if env is None else env
     root = Path(root).resolve()
     db_missing = _missing(current_env, _DB_REQUIREMENTS) + _missing_db_packages(current_env)
     apifox_missing = _missing(current_env, _APIFOX_REQUIREMENTS)
     optional_sections = [
-        _optional_section(current_env, check["name"], check["variables"],
-                          any_is_enough=check.get("any_is_enough", False))
+        _optional_section(
+            current_env, check["name"], check["variables"], any_is_enough=check.get("any_is_enough", False)
+        )
         for check in _pack_optional_checks(root)
     ]
     optional_sections.append(_optional_section(current_env, "回归通知", _WEBHOOK_NAMES, any_is_enough=True))
@@ -182,7 +190,7 @@ def build_preflight_report(env: Mapping[str, object] | None = None, *, root: Pat
             "ready": not db_missing,
             "blocking": False,
             "note": "缺少连接项或 python:PyMySQL / python:SQLAlchemy 只影响数据库对账；"
-                    "依赖请执行 pip install -r requirements.txt（关闭连接池时不要求 SQLAlchemy）。",
+            "依赖请执行 pip install -r requirements.txt（关闭连接池时不要求 SQLAlchemy）。",
         },
         {
             "id": "apifox",
@@ -208,18 +216,22 @@ def build_preflight_report(env: Mapping[str, object] | None = None, *, root: Pat
     warnings = []
     if root == REPO_ROOT:
         from identity_pool import load_pool
+
         pool_data = load_pool()
-        if ((pool_data.get("settings") or {}).get("default_password")
-                or any(row.get("password") for row in pool_data.get("identities", []))):
+        if (pool_data.get("settings") or {}).get("default_password") or any(
+            row.get("password") for row in pool_data.get("identities", [])
+        ):
             warnings.append("账号池包含明文密码；建议迁移为 env 密码引用（预检不显示密码值）")
     try:
         for path in _case_files(root, case_dirs):
-            modules.append({
-                "module": path.stem,
-                "suite_ids": _literal_suite_ids(path),
-                "sample_env_vars": [],
-                "missing": [],
-            })
+            modules.append(
+                {
+                    "module": path.stem,
+                    "suite_ids": _literal_suite_ids(path),
+                    "sample_env_vars": [],
+                    "missing": [],
+                }
+            )
     except (OSError, SyntaxError, UnicodeError, RuntimeError) as exc:
         warnings.append(f"用例目录状态暂不可用：{type(exc).__name__}")
     return {

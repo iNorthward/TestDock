@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 """把覆盖、候选评分卡和运行历史整理成洞察页可行动的分组。"""
+
 from __future__ import annotations
 
 
@@ -30,8 +31,9 @@ def _case_reason(case: dict) -> str:
     return "；".join(details[:3]) or "执行明细未记录，请打开该次回归查看。"
 
 
-def build_action_sections(coverage: dict, scorecard: dict, runs: list[dict],
-                          run_details: dict[int, dict], *, limits: dict | None = None) -> dict:
+def build_action_sections(
+    coverage: dict, scorecard: dict, runs: list[dict], run_details: dict[int, dict], *, limits: dict | None = None
+) -> dict:
     """Build bounded, display-safe action groups from existing toolchain outputs."""
     limits = limits or {}
     coverage_limit = limits.get("coverage", 12)
@@ -40,6 +42,7 @@ def build_action_sections(coverage: dict, scorecard: dict, runs: list[dict],
 
     paths = coverage.get("paths") if isinstance(coverage, dict) else []
     paths = paths if isinstance(paths, list) else []
+
     def module_for_path(path: dict) -> str:
         name = str(path.get("apifoxModule") or "").strip()
         if name:
@@ -77,22 +80,26 @@ def build_action_sections(coverage: dict, scorecard: dict, runs: list[dict],
         gaps = []
         for endpoint, count in (summary.get("topGaps") or [])[:candidate_limit]:
             method, path = _endpoint_parts(endpoint)
-            gaps.append({
-                "series": series,
-                "method": method,
-                "path": path,
-                "endpoint": str(endpoint),
-                "candidateCount": int(count or 0),
-                "module": module_by_endpoint.get(str(endpoint), "未归类"),
-            })
+            gaps.append(
+                {
+                    "series": series,
+                    "method": method,
+                    "path": path,
+                    "endpoint": str(endpoint),
+                    "candidateCount": int(count or 0),
+                    "module": module_by_endpoint.get(str(endpoint), "未归类"),
+                }
+            )
         if gaps or summary:
-            candidate_groups.append({
-                "series": series,
-                "expectedEndpoints": int(summary.get("expectedEndpoints") or 0),
-                "realizedEndpoints": int(summary.get("realizedEndpoints") or 0),
-                "gapCount": len(summary.get("topGaps") or []),
-                "items": gaps,
-            })
+            candidate_groups.append(
+                {
+                    "series": series,
+                    "expectedEndpoints": int(summary.get("expectedEndpoints") or 0),
+                    "realizedEndpoints": int(summary.get("realizedEndpoints") or 0),
+                    "gapCount": len(summary.get("topGaps") or []),
+                    "items": gaps,
+                }
+            )
 
     recent_items = []
     runs_with_issues = 0
@@ -106,8 +113,7 @@ def build_action_sections(coverage: dict, scorecard: dict, runs: list[dict],
         detail = run_details.get(run_id) or {}
         cases = detail.get("cases") if isinstance(detail, dict) else []
         issue_cases = [
-            case for case in (cases or [])
-            if isinstance(case, dict) and case.get("status") in ISSUE_STATUSES
+            case for case in (cases or []) if isinstance(case, dict) and case.get("status") in ISSUE_STATUSES
         ]
         for case in issue_cases:
             status = case.get("status")
@@ -116,32 +122,38 @@ def build_action_sections(coverage: dict, scorecard: dict, runs: list[dict],
                 "skipped": "已跳过（查看原因）",
                 "incomplete": "未完成（检查 fixture / 门禁 / 环境原因）",
             }[status]
-            recent_items.append({
-                "runId": run_id,
-                "ts": int(run.get("ts") or 0),
-                "source": str(run.get("source") or ""),
-                "suite": str(run.get("suite") or ""),
-                "caseId": str(case.get("id") or ""),
-                "status": status,
-                "reasonType": reason_type,
-                "reason": _case_reason(case),
-            })
+            recent_items.append(
+                {
+                    "runId": run_id,
+                    "ts": int(run.get("ts") or 0),
+                    "source": str(run.get("source") or ""),
+                    "suite": str(run.get("suite") or ""),
+                    "caseId": str(case.get("id") or ""),
+                    "status": status,
+                    "reasonType": reason_type,
+                    "reason": _case_reason(case),
+                }
+            )
             if len(recent_items) >= recent_limit:
                 break
         if len(recent_items) >= recent_limit:
             break
         if not issue_cases:
-            recent_items.append({
-                "runId": run_id,
-                "ts": int(run.get("ts") or 0),
-                "source": str(run.get("source") or ""),
-                "suite": str(run.get("suite") or ""),
-                "caseId": "",
-                "status": str(run.get("status") or "incomplete"),
-                "reasonType": "回归未收敛",
-                "reason": (f"失败 {int(run.get('failed') or 0)} · 跳过 {int(run.get('skipped') or 0)} · "
-                           f"未完成 {int(run.get('incomplete') or 0)}；打开回归历史查看详情。"),
-            })
+            recent_items.append(
+                {
+                    "runId": run_id,
+                    "ts": int(run.get("ts") or 0),
+                    "source": str(run.get("source") or ""),
+                    "suite": str(run.get("suite") or ""),
+                    "caseId": "",
+                    "status": str(run.get("status") or "incomplete"),
+                    "reasonType": "回归未收敛",
+                    "reason": (
+                        f"失败 {int(run.get('failed') or 0)} · 跳过 {int(run.get('skipped') or 0)} · "
+                        f"未完成 {int(run.get('incomplete') or 0)}；打开回归历史查看详情。"
+                    ),
+                }
+            )
             if len(recent_items) >= recent_limit:
                 break
 

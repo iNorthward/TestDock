@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 """Normalize case results so skipped or incomplete assertions never count as passes."""
+
 from __future__ import annotations
 
 from collections import Counter
@@ -8,8 +9,17 @@ import warnings
 
 CASE_STATUSES = frozenset({"passed", "failed", "skipped", "incomplete"})
 _INFRASTRUCTURE_GAPS = (
-    "未配置", "未部署", "不支持", "未就绪", "不可达", "未注册", "表不存在",
-    "超时", "网络错误", "网络异常", "连接失败",
+    "未配置",
+    "未部署",
+    "不支持",
+    "未就绪",
+    "不可达",
+    "未注册",
+    "表不存在",
+    "超时",
+    "网络错误",
+    "网络异常",
+    "连接失败",
 )
 
 
@@ -43,10 +53,11 @@ def normalize_case_result(case_result):
     """
     if not isinstance(case_result, dict):
         return {
-            "id": "?", "ok": False, "status": "failed",
+            "id": "?",
+            "ok": False,
+            "status": "failed",
             "error": "runner returned a non-object result",
-            "subs": [{"label": "用例结果", "ok": False, "status": "failed",
-                      "detail": "runner 返回了非对象结果"}],
+            "subs": [{"label": "用例结果", "ok": False, "status": "failed", "detail": "runner 返回了非对象结果"}],
         }
 
     result = dict(case_result)
@@ -68,8 +79,7 @@ def normalize_case_result(case_result):
     statuses = []
     for raw_sub in raw_subs:
         if not isinstance(raw_sub, dict):
-            sub = {"label": "子断言", "ok": False, "status": "failed",
-                   "detail": "子断言格式错误"}
+            sub = {"label": "子断言", "ok": False, "status": "failed", "detail": "子断言格式错误"}
         else:
             sub = dict(raw_sub)
             sub_status = _sub_status(sub)
@@ -132,7 +142,10 @@ def summarize_run(mode, suite, cases):
 def format_sub_status(sub):
     status = sub.get("status") if isinstance(sub, dict) else None
     return {
-        "passed": "PASS", "failed": "FAIL", "skipped": "SKIP", "incomplete": "INCOMPLETE",
+        "passed": "PASS",
+        "failed": "FAIL",
+        "skipped": "SKIP",
+        "incomplete": "INCOMPLETE",
     }.get(status, "PASS" if isinstance(sub, dict) and sub.get("ok") is True else "FAIL")
 
 
@@ -146,5 +159,6 @@ def format_run_summary(result):
 
 def run_exit_code(result):
     return {"passed": 0, "failed": 1, "skipped": 2, "incomplete": 2}.get(
-        result.get("status"), 1,
+        result.get("status"),
+        1,
     )

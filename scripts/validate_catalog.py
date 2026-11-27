@@ -31,6 +31,7 @@
   python3 scripts/validate_catalog.py --json      # 机器可读（供面板/洞察）
   python3 scripts/validate_catalog.py --strict    # 有 error 时 exit 1（供验收 / pre-commit）
 """
+
 from __future__ import annotations
 
 import argparse
@@ -66,6 +67,7 @@ INT_OR_NEG1_RE = re.compile(r"int\(\s*[^)]*\bor\s+-1\s*\)")
 # 不误伤 db_count(where="1=1") 这类 helper 默认值或有意的全表 total。
 WHERE_1EQ1_RE = re.compile(r"""["']where["']\s*:\s*["']\s*1\s*=\s*1\s*["']""", re.IGNORECASE)
 
+
 def load_oas_paths() -> set:
     """(METHOD, path) 集合；索引不存在时返回空集（跳过收录校验）。"""
     from project_inputs import project_input_path
@@ -90,8 +92,13 @@ def _primary_apis(case, runner_api):
 
 
 def valid_contract_source(value):
-    return (isinstance(value, str) and bool(value.strip()) and value == value.strip()
-            and "=" not in value and all(ord(char) >= 32 for char in value))
+    return (
+        isinstance(value, str)
+        and bool(value.strip())
+        and value == value.strip()
+        and "=" not in value
+        and all(ord(char) >= 32 for char in value)
+    )
 
 
 def _parse_bindings(case, values, field):
@@ -106,8 +113,9 @@ def _parse_bindings(case, values, field):
                 continue
             source, value = value["source"], value["api"]
         legacy_template = field == "api" and source is None
-        if isinstance(value, str) and ((legacy_template and "{path}" in value)
-                                      or re.fullmatch(r"\S+[ \t]+\{path\}", value)):
+        if isinstance(value, str) and (
+            (legacy_template and "{path}" in value) or re.fullmatch(r"\S+[ \t]+\{path\}", value)
+        ):
             path = str(case.get("path") or "").split("?", 1)[0]
             if not path.startswith("/"):
                 errors.append(f"{field}[{index}] 的 {{path}} 缺少可用的 case.path")
@@ -211,8 +219,7 @@ def check_structure():
                 mod_errors += 1
             coverage_series = c.get("coverageSeries")
             if coverage_series is not None and (
-                not isinstance(coverage_series, str)
-                or coverage_series not in VALID_COVERAGE_SERIES
+                not isinstance(coverage_series, str) or coverage_series not in VALID_COVERAGE_SERIES
             ):
                 errors.append(
                     f"[{mod_name}] {cid} coverageSeries={coverage_series!r} 非法 "
@@ -234,7 +241,9 @@ def check_structure():
             # 11. api 显式映射（error）；显式空列表 = 无 HTTP 用例，放行
             associations = case_contract_bindings(c, runner_api)
             if not associations["primary"]["declared"]:
-                errors.append(f"[{mod_name}] {cid} 无法解析 api（补 case.api 或 RUNNER_API[{exp!r}]，见《用例元信息规范》§4）")
+                errors.append(
+                    f"[{mod_name}] {cid} 无法解析 api（补 case.api 或 RUNNER_API[{exp!r}]，见《用例元信息规范》§4）"
+                )
                 mod_errors += 1
             for entry in associations.values():
                 errors.extend(f"[{mod_name}] {cid} {error}" for error in entry["errors"])
@@ -257,13 +266,13 @@ def check_structure():
                 if not ALLOW_EMPTY_REASON_RE.search(text):
                     warnings.append(f"[{mod_name}] {cid} allow_empty=True 但 desc/expected 未注明理由")
             # Project grouping conventions are optional Pack policy.
-            grp = c.get('group')
-            if not isinstance(grp,str) or not grp.strip():
-                errors.append(f'[{mod_name}] {cid} group 须为非空字符串')
-            policy=next(iter(getattr(cat,'PACKS',[])),{}).get('catalog_policy',{})
-            tokens=policy.get('group_tokens',[])
-            if tokens and isinstance(grp,str) and not any(token in grp for token in tokens):
-                warnings.append(f'[{mod_name}] {cid} group 不符合当前项目声明的分组规范')
+            grp = c.get("group")
+            if not isinstance(grp, str) or not grp.strip():
+                errors.append(f"[{mod_name}] {cid} group 须为非空字符串")
+            policy = next(iter(getattr(cat, "PACKS", [])), {}).get("catalog_policy", {})
+            tokens = policy.get("group_tokens", [])
+            if tokens and isinstance(grp, str) and not any(token in grp for token in tokens):
+                warnings.append(f"[{mod_name}] {cid} group 不符合当前项目声明的分组规范")
             # 收集 suite→系列，供 R 地基检查
             suite_series.setdefault(sid, set()).add(_series_of(cid))
 
@@ -271,8 +280,13 @@ def check_structure():
 
     # 8. 只对主要接口明确包含 GET 的 suite 要求 R 地基；纯写 suite 不需要只读契约用例。
     for sid, series in sorted(suite_series.items()):
-        if (next(iter(getattr(cat,'PACKS',[])),{}).get('catalog_policy',{}).get('require_readonly_baseline',False)
-                and sid and sid not in write_only_suites and 'R' not in series and series - {''}):
+        if (
+            next(iter(getattr(cat, "PACKS", [])), {}).get("catalog_policy", {}).get("require_readonly_baseline", False)
+            and sid
+            and sid not in write_only_suites
+            and "R" not in series
+            and series - {""}
+        ):
             warnings.append(f"[suite:{sid}] 无 R 系列（只读契约）用例——建议先补 R 地基")
 
     # 15. suite 未被导航树收录（warning）
@@ -280,8 +294,8 @@ def check_structure():
         for sid in cat.unclaimed_suites():
             warnings.append(f"[catalog] suite {sid} 未被 NAV_TREE 收录（将渲染在导航顶层）")
 
-    if not oas and any('contract' in pack.get('diagnostic_capabilities', []) for pack in getattr(cat, 'PACKS', [])):
-        warnings.append('项目已启用契约诊断，但契约索引未配置或不存在；API 收录校验未执行')
+    if not oas and any("contract" in pack.get("diagnostic_capabilities", []) for pack in getattr(cat, "PACKS", [])):
+        warnings.append("项目已启用契约诊断，但契约索引未配置或不存在；API 收录校验未执行")
 
     stats = {
         "totalCases": len(seen_ids),
@@ -335,7 +349,9 @@ def check_source_antipatterns():
                 skip_numeric_next = False
                 continue
             if INT_OR_NEG1_RE.search(line):
-                warnings.append(f"[防假绿] {rel}:{i} 疑似 int(x or -1)（total=0 会被判 -1，改 int(x if x is not None else -1)）")
+                warnings.append(
+                    f"[防假绿] {rel}:{i} 疑似 int(x or -1)（total=0 会被判 -1，改 int(x if x is not None else -1)）"
+                )
             if WHERE_1EQ1_RE.search(line):
                 warnings.append(f"[对账口径] {rel}:{i} 裸 where '1=1'（应带软删/tenant 口径，见 D 规范）")
             if fp in entrypoint_files and local_http_re.search(line) and rel not in allowed_http:
@@ -343,7 +359,11 @@ def check_source_antipatterns():
             if fp in entrypoint_files and opener_re.search(line) and rel not in allowed_opener:
                 errors.append(f"[统一入口] {rel}:{i} 本地 build_opener，请改用 common/api_client.py")
             response_match = response_def_re.search(line)
-            if fp in entrypoint_files and response_match and response_match.group(1) not in allowed_response_defs.get(rel, set()):
+            if (
+                fp in entrypoint_files
+                and response_match
+                and response_match.group(1) not in allowed_response_defs.get(rel, set())
+            ):
                 errors.append(f"[统一入口] {rel}:{i} 本地定义 {response_match.group(1)}，请改用 common/api_response.py")
             if "# numeric-not-money" in line:
                 skip_numeric_next = True
@@ -392,12 +412,17 @@ def main():
     warnings = warnings + source_warnings
 
     if args.json:
-        print(json.dumps({
-            "ok": not errors,
-            "errors": errors,
-            "warnings": warnings,
-            "stats": stats,
-        }, ensure_ascii=False))
+        print(
+            json.dumps(
+                {
+                    "ok": not errors,
+                    "errors": errors,
+                    "warnings": warnings,
+                    "stats": stats,
+                },
+                ensure_ascii=False,
+            )
+        )
         sys.exit(1 if (args.strict and errors) else 0)
 
     print(f"CATALOG 体检：{stats['totalCases']} 条用例 / {stats['modules']} 模块 / {stats['suites']} suite")

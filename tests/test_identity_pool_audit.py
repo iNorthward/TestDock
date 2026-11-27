@@ -12,8 +12,6 @@ sys.path.insert(0, str(ROOT / "test-platform"))
 
 import identity_pool_audit_core as auditlib  # noqa: E402
 import identity_pool_audit as auditcli  # noqa: E402
-import identity_pool as pool  # noqa: E402
-import sync_agent_rules  # noqa: E402
 
 
 class IdentityPoolAuditTests(unittest.TestCase):
@@ -26,7 +24,10 @@ class IdentityPoolAuditTests(unittest.TestCase):
             "identity_pool_file": "data/identity_pool.json",
             "identity_alias_policy": {"category": "user", "role": "default_client_login", "source_kind": "cli_user"},
             "identity_requirements": {
-                "user": ["required_user"], "agent": [], "admin": [], "scenario": ["positive_sample"],
+                "user": ["required_user"],
+                "agent": [],
+                "admin": [],
+                "scenario": ["positive_sample"],
                 "fixture_templates": {"demo.nonexistent_record": {"id": 9223372036854000000}},
                 "scenario_fields": {
                     "demo.nonexistent_record": ["id"],
@@ -34,22 +35,37 @@ class IdentityPoolAuditTests(unittest.TestCase):
                     "positive_sample": ["record_id"],
                 },
                 "scenario_refs": {"positive_sample": ["user"]},
-                "notes": {"fixture_name_pattern": "nonexistent|auth_probe", "role_meta": {"agent_parent": {
-                    "title": "上级代理", "purpose": "Demo 邀请人",
-                    "needs": {"fields": [], "refs": [], "preconditions": ["核验 inviter 关系"]},
-                }}},
+                "notes": {
+                    "fixture_name_pattern": "nonexistent|auth_probe",
+                    "role_meta": {
+                        "agent_parent": {
+                            "title": "上级代理",
+                            "purpose": "Demo 邀请人",
+                            "needs": {"fields": [], "refs": [], "preconditions": ["核验 inviter 关系"]},
+                        }
+                    },
+                },
             },
         }
         (pack_root / "pack.json").write_text(json.dumps(pack), encoding="utf-8")
         pool = {
             "version": 1,
-            "identities": [{"id": "user-1", "category": "user", "role": "default_client_login",
-                            "roles": ["default_client_login"], "username": "test-login", "password": "secret"},
-                           {"id": "agent-1", "category": "agent", "role": "agent_self"}],
-            "scenarios": [], "fixtures": [],
+            "identities": [
+                {
+                    "id": "user-1",
+                    "category": "user",
+                    "role": "default_client_login",
+                    "roles": ["default_client_login"],
+                    "username": "test-login",
+                    "password": "secret",
+                },
+                {"id": "agent-1", "category": "agent", "role": "agent_self"},
+            ],
+            "scenarios": [],
+            "fixtures": [],
         }
         (pack_root / "data" / "identity_pool.json").write_text(json.dumps(pool), encoding="utf-8")
-        source = '''
+        source = """
 from common.env_config import cli_user
 from identity_pool import get_identity
 DEFAULT_CLI = cli_user("module_alias")
@@ -59,7 +75,7 @@ CATALOG = [
      "fixture_scenario": "demo.nonexistent_record"},
     {"id": "DEMO-POS-1", "fixture_scenario": "positive_sample"},
 ]
-'''
+"""
         (root / "test-platform" / "example_cases.py").write_text(source, encoding="utf-8")
         return pack, pool
 
@@ -93,6 +109,7 @@ CATALOG = [
 
         from io import StringIO
         import contextlib
+
         output = StringIO()
         with contextlib.redirect_stdout(output):
             auditcli._print_audit(report)
@@ -115,9 +132,6 @@ CATALOG = [
             self.assertTrue(finding["purpose"])
             self.assertEqual(set(finding["needs"]), {"fields", "refs", "preconditions"})
 
-
-
-
     def test_apply_safe_changes_only_alias_roles_and_declared_negative_fixtures(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
@@ -137,7 +151,6 @@ CATALOG = [
         self.assertEqual([row["name"] for row in updated["fixtures"]], ["demo.nonexistent_record"])
         self.assertEqual(updated["fixtures"][0]["data"]["id"], 9223372036854000000)
         self.assertEqual(updated["scenarios"], original["scenarios"])
-
 
 
 if __name__ == "__main__":

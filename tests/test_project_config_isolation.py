@@ -24,11 +24,19 @@ class ProjectConfigIsolationTest(unittest.TestCase):
     def test_python_uses_selected_file_and_preserves_process_values(self):
         with tempfile.TemporaryDirectory() as td:
             selected, legacy = Path(td) / "selected.env", Path(td) / "legacy.env"
-            selected.write_text("PLATFORM_PACKS=other\nSELECTED_ONLY=selected\nKEEP_EMPTY=file\nPLATFORM_ENV_FILE=legacy.env\n")
+            selected.write_text(
+                "PLATFORM_PACKS=other\nSELECTED_ONLY=selected\nKEEP_EMPTY=file\nPLATFORM_ENV_FILE=legacy.env\n"
+            )
             legacy.write_text("LEGACY_ONLY=legacy\nTZ=UTC\n")
-            with patch.dict(os.environ, {"PLATFORM_ENV_FILE": str(selected), "PLATFORM_PACKS": "demo_pack",
-                                         "KEEP_EMPTY": ""}, clear=True), \
-                    patch.object(config, "ENV_FILE", legacy), patch.object(tz, "ENV_FILE", legacy):
+            with (
+                patch.dict(
+                    os.environ,
+                    {"PLATFORM_ENV_FILE": str(selected), "PLATFORM_PACKS": "demo_pack", "KEEP_EMPTY": ""},
+                    clear=True,
+                ),
+                patch.object(config, "ENV_FILE", legacy),
+                patch.object(tz, "ENV_FILE", legacy),
+            ):
                 config.load_project_env()
                 tz.now_project_iso()
                 self.assertEqual(os.environ["PLATFORM_PACKS"], "demo_pack")
@@ -41,8 +49,11 @@ class ProjectConfigIsolationTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             legacy = Path(td) / "legacy.env"
             legacy.write_text("LEGACY_ONLY=legacy\nTZ=UTC\n")
-            with patch.dict(os.environ, {"PLATFORM_ENV_FILE": "/dev/null"}, clear=True), \
-                    patch.object(config, "ENV_FILE", legacy), patch.object(tz, "ENV_FILE", legacy):
+            with (
+                patch.dict(os.environ, {"PLATFORM_ENV_FILE": "/dev/null"}, clear=True),
+                patch.object(config, "ENV_FILE", legacy),
+                patch.object(tz, "ENV_FILE", legacy),
+            ):
                 config.load_project_env()
                 tz.configure_timezone()
                 self.assertNotIn("LEGACY_ONLY", os.environ)
@@ -63,17 +74,34 @@ class ProjectConfigIsolationTest(unittest.TestCase):
     def test_shell_and_python_share_process_precedence(self):
         with tempfile.TemporaryDirectory() as td:
             env_file = Path(td) / "project.env"
-            env_file.write_text("PLATFORM_PACKS=sample_project\nKEEP_EMPTY=file\nFILE_ONLY=plain\nPLATFORM_ENV_FILE=other.env\n")
-            child_env = {"PATH": os.environ["PATH"], "PLATFORM_ENV_FILE": str(env_file),
-                         "PLATFORM_PACKS": "demo_pack", "KEEP_EMPTY": ""}
+            env_file.write_text(
+                "PLATFORM_PACKS=sample_project\nKEEP_EMPTY=file\nFILE_ONLY=plain\nPLATFORM_ENV_FILE=other.env\n"
+            )
+            child_env = {
+                "PATH": os.environ["PATH"],
+                "PLATFORM_ENV_FILE": str(env_file),
+                "PLATFORM_PACKS": "demo_pack",
+                "KEEP_EMPTY": "",
+            }
             for shell in ("bash", "zsh"):
                 if not shutil.which(shell):
                     continue
                 with self.subTest(shell=shell):
                     result = subprocess.run(
-                        [shell, "-c", 'export PLATFORM_ENV_FILE="$2"; source "$1"; printf "%s|%s|%s|%s" "$PLATFORM_PACKS" "$KEEP_EMPTY" "$FILE_ONLY" "$PLATFORM_ENV_FILE"',
-                         shell, str(ROOT / "scripts/load_env.sh"), str(env_file)],
-                        env=child_env, cwd=td, capture_output=True, text=True, timeout=10, check=True,
+                        [
+                            shell,
+                            "-c",
+                            'export PLATFORM_ENV_FILE="$2"; source "$1"; printf "%s|%s|%s|%s" "$PLATFORM_PACKS" "$KEEP_EMPTY" "$FILE_ONLY" "$PLATFORM_ENV_FILE"',
+                            shell,
+                            str(ROOT / "scripts/load_env.sh"),
+                            str(env_file),
+                        ],
+                        env=child_env,
+                        cwd=td,
+                        capture_output=True,
+                        text=True,
+                        timeout=10,
+                        check=True,
                     )
                     self.assertEqual(result.stdout, f"demo_pack||plain|{env_file}")
 
@@ -84,9 +112,14 @@ class ProjectConfigIsolationTest(unittest.TestCase):
             outside = Path(td) / "outside"
             outside.mkdir()
             (root / "linked").symlink_to(outside, target_is_directory=True)
-            for helper in (project_paths.business_knowledge_path, project_paths.pack_data_path,
-                           project_paths.artifact_path, project_inputs.business_knowledge_path,
-                           project_inputs.pack_data_path, project_inputs.artifact_path):
+            for helper in (
+                project_paths.business_knowledge_path,
+                project_paths.pack_data_path,
+                project_paths.artifact_path,
+                project_inputs.business_knowledge_path,
+                project_inputs.pack_data_path,
+                project_inputs.artifact_path,
+            ):
                 module = project_inputs if helper.__module__ == "project_inputs" else project_paths
                 method = "project_input_path" if module is project_inputs else "project_path"
                 with patch.object(module, method, return_value=root):

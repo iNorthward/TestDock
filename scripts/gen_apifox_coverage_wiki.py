@@ -8,6 +8,7 @@
 输出：所选 pack 配置的覆盖文档目录与 PLATFORM_PACK_DATA_DIR/coverage.json
 维护：新增/改动 *_cases.py 后重新运行本脚本。
 """
+
 from __future__ import annotations
 
 import argparse
@@ -26,8 +27,7 @@ from candidate_inputs import load_openapi_snapshot
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from timezone_config import configure_timezone  # noqa: E402
-from project_inputs import (business_knowledge_path, business_knowledge_subpath,
-                            pack_data_path, project_input_path)  # noqa: E402
+from project_inputs import business_knowledge_path, business_knowledge_subpath, pack_data_path, project_input_path  # noqa: E402
 
 configure_timezone()
 TP = ROOT / "test-platform"
@@ -109,9 +109,7 @@ MODULE_META: dict[str, tuple[str, str]] = {}
 for _pack in load_packs():
     for _name, _meta in (_pack.get("module_metadata") or {}).items():
         if isinstance(_meta, dict):
-            MODULE_META[str(_name)] = (
-                str(_meta.get("label") or _name), str(_meta.get("doc") or "")
-            )
+            MODULE_META[str(_name)] = (str(_meta.get("label") or _name), str(_meta.get("doc") or ""))
 
 
 def case_doc_wiki_path(doc_stem: str) -> str:
@@ -141,6 +139,7 @@ def _coverage_wiki_path(slug: str) -> str:
 def discover_modules() -> list[tuple[str, str, str, str]]:
     """(mod_name, label, code_path, doc_wiki)；模块列表来自 catalog 自动发现。"""
     import catalog as cat
+
     out = []
     for name in cat.discover_case_module_names():
         leaf = name.rsplit(".", 1)[-1]
@@ -243,9 +242,9 @@ def write_index(rows, path_index, today: str):
         "记录 **Apifox 接口 ↔ 自动化测试用例 id** 的机器可读映射；用例说明文档统一从主 index 进入。",
         "",
         f"- 生成日期：{today}",
-        f"- 生成命令：`python3 scripts/gen_apifox_coverage_wiki.py`",
-        f"- OpenAPI 源：`PLATFORM_OAS_BASELINE` 配置的本地快照",
-        f"- Apifox OAS：`PLATFORM_APIFOX_INDEX` 配置的在线索引（按 **method + 全路径** 匹配）",
+        "- 生成命令：`python3 scripts/gen_apifox_coverage_wiki.py`",
+        "- OpenAPI 源：`PLATFORM_OAS_BASELINE` 配置的本地快照",
+        "- Apifox OAS：`PLATFORM_APIFOX_INDEX` 配置的在线索引（按 **method + 全路径** 匹配）",
         f"- 自动化用例：**{total_cases}** 条 · 已映射 HTTP 路径：**{covered}** 个",
         "",
         "> 「Apifox 摘要」列来自 OAS 索引中同路径接口的 summary；「未收录」表示 Apifox 在线文档无该 path。",
@@ -260,10 +259,7 @@ def write_index(rows, path_index, today: str):
     for r in rows:
         slug = r["mod_name"].rsplit(".", 1)[-1].removesuffix("_cases")
         slug_map[r["label"]] = slug
-        lines.append(
-            f"| {r['label']} | {r['total_cases']} | `{r['code_path']}` | "
-            f"[[{_coverage_wiki_path(slug)}]] |"
-        )
+        lines.append(f"| {r['label']} | {r['total_cases']} | `{r['code_path']}` | [[{_coverage_wiki_path(slug)}]] |")
 
     lines += [
         "",
@@ -278,10 +274,7 @@ def write_index(rows, path_index, today: str):
             continue
         info = path_index[key]
         mods = " · ".join(sorted(info["modules"]))
-        lines.append(
-            f"| {method} | `{path}` | {apifox_cell(method, path)} | "
-            f"{len(info['cases'])} | {mods} |"
-        )
+        lines.append(f"| {method} | `{path}` | {apifox_cell(method, path)} | {len(info['cases'])} | {mods} |")
 
     lines += [
         "",
@@ -307,9 +300,11 @@ def write_module_page(r, today: str):
         f"# Apifox 覆盖 · {r['label']}",
         "",
         f"- 模块代码：`{r['code_path']}`",
-        (f"- 用例文档：[[{case_doc_wiki_path(r['doc_wiki'])}]]"
-         if r["doc_wiki"] and case_doc_wiki_path(r["doc_wiki"])
-         else "- 用例文档：暂无独立文档；用例明细见本页及 CATALOG。"),
+        (
+            f"- 用例文档：[[{case_doc_wiki_path(r['doc_wiki'])}]]"
+            if r["doc_wiki"] and case_doc_wiki_path(r["doc_wiki"])
+            else "- 用例文档：暂无独立文档；用例明细见本页及 CATALOG。"
+        ),
         f"- 用例总数：**{r['total_cases']}**",
         f"- 生成日期：{today}",
         "",
@@ -322,8 +317,7 @@ def write_module_page(r, today: str):
     ]
     for s in r["suites"]:
         lines.append(
-            f"| `{s['id']}` | {s['name']} | `{s['endpoint']}` | "
-            f"{s['case_count']} | {fmt_cases(s['case_ids'], 8)} |"
+            f"| `{s['id']}` | {s['name']} | `{s['endpoint']}` | {s['case_count']} | {fmt_cases(s['case_ids'], 8)} |"
         )
 
     if r["api_map"]:
@@ -358,42 +352,46 @@ def write_coverage_json(rows, path_index, today: str):
     for (method, path), summary in sorted(apifox.items(), key=lambda x: (x[0][1], x[0][0])):
         key = f"{method} {path}"
         info = path_index.get(key)
-        paths.append({
-            "method": method,
-            "path": path,
-            "summary": summary,
-            "apifoxModule": apifox_module_from_path(path, summary),
-            "summaryLabel": apifox_summary_label(path, summary),
-            "covered": bool(info),
-            "caseCount": len(info["cases"]) if info else 0,
-            "cases": sorted(set(info["cases"])) if info else [],
-            "modules": sorted(info["modules"]) if info else [],
-            "domain": path.strip("/").split("/")[0] if path.strip("/") else "",
-        })
+        paths.append(
+            {
+                "method": method,
+                "path": path,
+                "summary": summary,
+                "apifoxModule": apifox_module_from_path(path, summary),
+                "summaryLabel": apifox_summary_label(path, summary),
+                "covered": bool(info),
+                "caseCount": len(info["cases"]) if info else 0,
+                "cases": sorted(set(info["cases"])) if info else [],
+                "modules": sorted(info["modules"]) if info else [],
+                "domain": path.strip("/").split("/")[0] if path.strip("/") else "",
+            }
+        )
     # 覆盖清单中存在但 Apifox 未收录的路径也记录
     for key in sorted(covered_keys):
         method, path = key.split(" ", 1)
         if (method, path) not in apifox:
             info = path_index[key]
-            paths.append({
-                "method": method, "path": path, "summary": "",
-                "apifoxModule": apifox_module_from_path(path, ""),
-                "summaryLabel": apifox_module_from_path(path),
-                "covered": True, "caseCount": len(info["cases"]),
-                "cases": sorted(set(info["cases"])),
-                "modules": sorted(info["modules"]),
-                "domain": path.strip("/").split("/")[0] if path.strip("/") else "",
-                "notInApifox": True,
-            })
+            paths.append(
+                {
+                    "method": method,
+                    "path": path,
+                    "summary": "",
+                    "apifoxModule": apifox_module_from_path(path, ""),
+                    "summaryLabel": apifox_module_from_path(path),
+                    "covered": True,
+                    "caseCount": len(info["cases"]),
+                    "cases": sorted(set(info["cases"])),
+                    "modules": sorted(info["modules"]),
+                    "domain": path.strip("/").split("/")[0] if path.strip("/") else "",
+                    "notInApifox": True,
+                }
+            )
     data = {
         "generatedAt": today,
         "totalCases": sum(r["total_cases"] for r in rows),
         "coveredPaths": len(covered_keys),
         "apifoxPaths": len(apifox and {p for (_, p) in apifox}),
-        "modules": [
-            {"name": r["label"], "code": r["code_path"], "cases": r["total_cases"]}
-            for r in rows
-        ],
+        "modules": [{"name": r["label"], "code": r["code_path"], "cases": r["total_cases"]} for r in rows],
         "paths": paths,
     }
     if COVERAGE_JSON is None:
@@ -427,8 +425,7 @@ def main():
         write_module_page(r, today)
     cov = write_coverage_json(rows, path_index, today)
     print(f"Wrote {len(rows) + 1} files to {OUT}")
-    print(f"Wrote {COVERAGE_JSON} "
-          f"(covered {cov['coveredPaths']} paths, apifox {cov['apifoxPaths']} paths)")
+    print(f"Wrote {COVERAGE_JSON} (covered {cov['coveredPaths']} paths, apifox {cov['apifoxPaths']} paths)")
 
 
 if __name__ == "__main__":

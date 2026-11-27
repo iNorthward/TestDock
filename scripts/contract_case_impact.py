@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Preview case rechecks from reviewed OpenAPI snapshots for the selected Pack."""
+
 from __future__ import annotations
 
 import argparse
@@ -54,17 +55,25 @@ def _operation_values(document):
     for path, item in paths.items():
         if not re.fullmatch(r"/[^\s?#]*", path) or not isinstance(item, dict):
             raise ValueError("OpenAPI path 或 path item 无效")
-        if any(name.lower() in HTTP_METHODS and not isinstance(spec, dict)
-               for name, spec in item.items()):
+        if any(name.lower() in HTTP_METHODS and not isinstance(spec, dict) for name, spec in item.items()):
             raise ValueError("OpenAPI operation 须为对象")
     operations = {}
     for method, path, spec in OpenAPIContract(document).operations():
         key = method, path
         if key in operations:
             raise ValueError("OpenAPI 存在重复 method/path")
-        fields = {name: value for name, value in spec.items() if name not in {
-            "summary", "description", "tags", "externalDocs", "x-platform-path-methods",
-        }}
+        fields = {
+            name: value
+            for name, value in spec.items()
+            if name
+            not in {
+                "summary",
+                "description",
+                "tags",
+                "externalDocs",
+                "x-platform-path-methods",
+            }
+        }
         if schema_issues(fields) or _has_unexpanded_ref(fields):
             operations[key] = None
         else:
@@ -82,8 +91,9 @@ def _snapshot(path):
     except OSError:
         return {"status": "unavailable", "reason": "file_unreadable"}, {}
     try:
-        document = json.loads(raw, object_pairs_hook=_unique_object,
-                              parse_constant=_invalid_constant, parse_float=Decimal)
+        document = json.loads(
+            raw, object_pairs_hook=_unique_object, parse_constant=_invalid_constant, parse_float=Decimal
+        )
         operations = _operation_values(document)
     except (ValueError, ArithmeticError, RecursionError):
         return {"status": "unavailable", "reason": "invalid_openapi"}, {}
@@ -106,12 +116,16 @@ def _compare_source(source, before_path, after_path):
                 changes[key] = "removed"
             elif key not in unresolved and before[key] != after[key]:
                 changes[key] = "modified"
-    report = {"source": source, "before": before_meta, "after": after_meta,
-              "status": "complete" if comparable and not unresolved else "incomplete",
-              "changes": [{"method": method, "path": path, "change": changes[method, path]}
-                          for method, path in sorted(changes)],
-              "unresolvedOperations": [{"method": method, "path": path}
-                                       for method, path in sorted(unresolved)]}
+    report = {
+        "source": source,
+        "before": before_meta,
+        "after": after_meta,
+        "status": "complete" if comparable and not unresolved else "incomplete",
+        "changes": [
+            {"method": method, "path": path, "change": changes[method, path]} for method, path in sorted(changes)
+        ],
+        "unresolvedOperations": [{"method": method, "path": path} for method, path in sorted(unresolved)],
+    }
     return report, keys, changes, unresolved, comparable
 
 
@@ -125,8 +139,7 @@ def _resolve_binding(binding, source_index, endpoint_sources, missing_pairs):
     if source is None:
         candidates = endpoint_sources.get(key, [])
         if len(candidates) > 1:
-            return {**result, "status": "unresolved", "reason": "ambiguous_source",
-                    "candidateSources": candidates}
+            return {**result, "status": "unresolved", "reason": "ambiguous_source", "candidateSources": candidates}
         if missing_pairs:
             return {**result, "status": "unresolved", "reason": "snapshot_unavailable"}
         if not candidates:
@@ -151,8 +164,10 @@ def _case_impact(case, runner_api, source_index, endpoint_sources, missing_pairs
     roles = {}
     reasons = []
     for role, declarations in case_contract_bindings(case, runner_api).items():
-        bindings = [_resolve_binding(binding, source_index, endpoint_sources, missing_pairs)
-                    for binding in declarations["bindings"]]
+        bindings = [
+            _resolve_binding(binding, source_index, endpoint_sources, missing_pairs)
+            for binding in declarations["bindings"]
+        ]
         if not declarations["declared"]:
             status = "undeclared"
         elif declarations["errors"] or any(row["status"] == "unresolved" for row in bindings):
@@ -167,8 +182,13 @@ def _case_impact(case, runner_api, source_index, endpoint_sources, missing_pairs
                 reason = {"role": role, **{field: row[field] for field in ("source", "method", "path", "change")}}
                 if reason not in reasons:
                     reasons.append(reason)
-    result = {"caseId": case["id"], "mode": case.get("mode"), "suite": case.get("suite"),
-              "associations": roles, "retestReasons": reasons}
+    result = {
+        "caseId": case["id"],
+        "mode": case.get("mode"),
+        "suite": case.get("suite"),
+        "associations": roles,
+        "retestReasons": reasons,
+    }
     if reasons or roles["primary"]["status"] != "declared" or roles["fixture"]["status"] == "unresolved":
         result["verification"] = {"ok": None, "status": "incomplete"}
     return result
@@ -188,8 +208,11 @@ def _annotate_history(report, history):
                 evidence.append({"source": source, "sha256": observed, "matches": matches})
             else:
                 evidence.append({"source": source, "sha256": None, "matches": []})
-        case["history"] = {"runId": history["id"], "status": history["cases"][case["caseId"]],
-                           "contractFingerprints": evidence}
+        case["history"] = {
+            "runId": history["id"],
+            "status": history["cases"][case["caseId"]],
+            "contractFingerprints": evidence,
+        }
 
 
 def build_report(pack_id, modules, snapshots, *, history=None):
@@ -201,27 +224,38 @@ def build_report(pack_id, modules, snapshots, *, history=None):
         for key in keys:
             endpoint_sources.setdefault(key, []).append(source)
     missing_pairs = any(not index[-1] for index in source_index.values())
-    cases = [_case_impact(case, getattr(module, "RUNNER_API", {}), source_index, endpoint_sources, missing_pairs)
-             for module in modules for case in module.CATALOG]
+    cases = [
+        _case_impact(case, getattr(module, "RUNNER_API", {}), source_index, endpoint_sources, missing_pairs)
+        for module in modules
+        for case in module.CATALOG
+    ]
     cases.sort(key=lambda case: case["caseId"])
-    unresolved_cases = [case["caseId"] for case in cases
-                        if case["associations"]["primary"]["status"] != "declared"
-                        or case["associations"]["fixture"]["status"] == "unresolved"]
+    unresolved_cases = [
+        case["caseId"]
+        for case in cases
+        if case["associations"]["primary"]["status"] != "declared"
+        or case["associations"]["fixture"]["status"] == "unresolved"
+    ]
     report = {
-        "pack": pack_id, "scope": "contract-impact-preview", "businessCasesExecuted": 0,
-        "analysisStatus": "incomplete" if unresolved_cases or not reports or
-                          any(source["status"] == "incomplete" for source in reports) else "complete",
-        "sources": reports, "cases": cases, "unresolvedCaseIds": unresolved_cases,
+        "pack": pack_id,
+        "scope": "contract-impact-preview",
+        "businessCasesExecuted": 0,
+        "analysisStatus": "incomplete"
+        if unresolved_cases or not reports or any(source["status"] == "incomplete" for source in reports)
+        else "complete",
+        "sources": reports,
+        "cases": cases,
+        "unresolvedCaseIds": unresolved_cases,
         "affectedCaseIds": [case["caseId"] for case in cases if case["retestReasons"]],
-        "historyEvidence": {"status": "not_requested", "basis": "disk-at-execution",
-                            "consumedSnapshotVerified": False},
+        "historyEvidence": {"status": "not_requested", "basis": "disk-at-execution", "consumedSnapshotVerified": False},
     }
     if history is not None:
         if history["packId"] and history["packId"] != pack_id:
             report["historyEvidence"].update(status="unavailable", reason="different_pack")
         else:
-            report["historyEvidence"].update(status="read", runId=history["id"],
-                                             packEvidenceAvailable=history["packId"] == pack_id)
+            report["historyEvidence"].update(
+                status="read", runId=history["id"], packEvidenceAvailable=history["packId"] == pack_id
+            )
             _annotate_history(report, history)
     return report
 
@@ -256,8 +290,13 @@ def main():
     if not sources:
         snapshots = {"openapi": (project_path("PLATFORM_OAS_BASELINE"), project_path("PLATFORM_APIFOX_INDEX"))}
     else:
-        snapshots = {source: (before.get(source), after.get(source) if source not in configured or source in after
-                                                else project_path(configured[source])) for source in sources}
+        snapshots = {
+            source: (
+                before.get(source),
+                after.get(source) if source not in configured or source in after else project_path(configured[source]),
+            )
+            for source in sources
+        }
 
     history = None
     if args.history_run is not None:

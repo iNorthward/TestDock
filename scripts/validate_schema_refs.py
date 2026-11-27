@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """静态校验 SQL 表引用是否与所选 pack 的 schema 文件一致。"""
+
 from __future__ import annotations
 
 import json
@@ -17,10 +18,13 @@ PACKS = init_project_pack(ROOT)
 from platform_config import project_path  # noqa: E402
 
 SCHEMA = project_path("PLATFORM_SCHEMA_JSON")
-SCAN_DIRS = (ROOT / "test-platform", ROOT / "scripts",
-             *(pack["root"] for pack in PACKS),
-             *(ROOT / "adapters" / pack["id"] for pack in PACKS),
-             *(ROOT / relative for pack in PACKS for relative in pack.get("case_dirs", [])))
+SCAN_DIRS = (
+    ROOT / "test-platform",
+    ROOT / "scripts",
+    *(pack["root"] for pack in PACKS),
+    *(ROOT / "adapters" / pack["id"] for pack in PACKS),
+    *(ROOT / relative for pack in PACKS for relative in pack.get("case_dirs", [])),
+)
 TABLE_RE = re.compile(
     r"(?:FROM|JOIN|INTO|UPDATE)\s+(?:[a-z_][a-z0-9_]*\.)?`?([a-z_][a-z0-9_]*)`?",
     re.IGNORECASE,
@@ -78,7 +82,7 @@ def main() -> int:
         for match in TABLE_RE.finditer(text):
             # Ignore Python ``from module import name`` statements, which share
             # the SQL keyword but are not table references.
-            if re.match(r"\s+import\b", text[match.end():], re.IGNORECASE):
+            if re.match(r"\s+import\b", text[match.end() :], re.IGNORECASE):
                 continue
             refs.add(match.group(1))
         refs |= set(TABLE_CONST_RE.findall(text))

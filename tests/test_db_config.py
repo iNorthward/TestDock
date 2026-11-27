@@ -18,45 +18,69 @@ import platform_config  # noqa: E402
 class DatabaseConfigTests(unittest.TestCase):
     def test_project_setting_prefers_neutral_key_then_legacy_alias_then_pack_default(self):
         defaults = {"PLATFORM_AUTH_BASE": "https://pack.example.test"}
-        with patch.object(platform_config, "_PROJECT_DEFAULTS", defaults), \
-                patch.dict(os.environ, {
+        with (
+            patch.object(platform_config, "_PROJECT_DEFAULTS", defaults),
+            patch.dict(
+                os.environ,
+                {
                     "PLATFORM_AUTH_BASE": "https://project.example.test",
                     "EXAMPLE_PROJECT_AUTH_BASE": "https://legacy.example.test",
-                }, clear=True):
+                },
+                clear=True,
+            ),
+        ):
             self.assertEqual(
                 platform_config.project_setting(
-                    "PLATFORM_AUTH_BASE", aliases=("EXAMPLE_PROJECT_AUTH_BASE",), default="",
+                    "PLATFORM_AUTH_BASE",
+                    aliases=("EXAMPLE_PROJECT_AUTH_BASE",),
+                    default="",
                 ),
                 "https://project.example.test",
             )
 
-        with patch.object(platform_config, "_PROJECT_DEFAULTS", defaults), \
-                patch.dict(os.environ, {
+        with (
+            patch.object(platform_config, "_PROJECT_DEFAULTS", defaults),
+            patch.dict(
+                os.environ,
+                {
                     "PLATFORM_AUTH_BASE": "",
                     "EXAMPLE_PROJECT_AUTH_BASE": "https://legacy.example.test",
-                }, clear=True):
+                },
+                clear=True,
+            ),
+        ):
             self.assertEqual(
                 platform_config.project_setting(
-                    "PLATFORM_AUTH_BASE", aliases=("EXAMPLE_PROJECT_AUTH_BASE",), default="",
+                    "PLATFORM_AUTH_BASE",
+                    aliases=("EXAMPLE_PROJECT_AUTH_BASE",),
+                    default="",
                 ),
                 "https://legacy.example.test",
             )
 
-        with patch.object(platform_config, "_PROJECT_DEFAULTS", defaults), \
-                patch.dict(os.environ, {"PLATFORM_AUTH_BASE": ""}, clear=True):
+        with (
+            patch.object(platform_config, "_PROJECT_DEFAULTS", defaults),
+            patch.dict(os.environ, {"PLATFORM_AUTH_BASE": ""}, clear=True),
+        ):
             self.assertEqual(
                 platform_config.project_setting(
-                    "PLATFORM_AUTH_BASE", aliases=("EXAMPLE_PROJECT_AUTH_BASE",), default="",
+                    "PLATFORM_AUTH_BASE",
+                    aliases=("EXAMPLE_PROJECT_AUTH_BASE",),
+                    default="",
                 ),
                 "https://pack.example.test",
             )
 
     def test_empty_setting_without_pack_default_remains_empty(self):
-        with patch.object(platform_config, "_PROJECT_DEFAULTS", {}), \
-                patch.dict(os.environ, {"PLATFORM_AUTH_BASE": ""}, clear=True):
+        with (
+            patch.object(platform_config, "_PROJECT_DEFAULTS", {}),
+            patch.dict(os.environ, {"PLATFORM_AUTH_BASE": ""}, clear=True),
+        ):
             self.assertEqual(
                 platform_config.project_setting(
-                    "PLATFORM_AUTH_BASE", aliases=("EXAMPLE_PROJECT_AUTH_BASE",), default="fallback",
+                    "PLATFORM_AUTH_BASE",
+                    aliases=("EXAMPLE_PROJECT_AUTH_BASE",),
+                    default="fallback",
                 ),
                 "",
             )
@@ -74,9 +98,11 @@ class DatabaseConfigTests(unittest.TestCase):
             "PLATFORM_DB_WRITE_TIMEOUT": "9",
             "PLATFORM_DB_POOL_ENABLED": "0",
         }
-        with patch.object(platform_config, "_PROJECT_DEFAULTS", {}), \
-                patch.dict(os.environ, env, clear=True), \
-                patch.object(db_conn.pymysql, "connect") as connect:
+        with (
+            patch.object(platform_config, "_PROJECT_DEFAULTS", {}),
+            patch.dict(os.environ, env, clear=True),
+            patch.object(db_conn.pymysql, "connect") as connect,
+        ):
             db_conn.db()
 
         args = connect.call_args.kwargs
@@ -90,9 +116,11 @@ class DatabaseConfigTests(unittest.TestCase):
         self.assertEqual(args["write_timeout"], 9)
 
     def test_undeclared_legacy_credentials_are_not_used(self):
-        with patch.object(platform_config, "_PROJECT_DEFAULTS", {}), \
-                patch.object(platform_config, "_PROJECT_ALIASES", {}), \
-                patch.dict(os.environ, {"DB_NAME": "legacy", "DB_USER": "legacy", "DB_PWD": "legacy"}, clear=True):
+        with (
+            patch.object(platform_config, "_PROJECT_DEFAULTS", {}),
+            patch.object(platform_config, "_PROJECT_ALIASES", {}),
+            patch.dict(os.environ, {"DB_NAME": "legacy", "DB_USER": "legacy", "DB_PWD": "legacy"}, clear=True),
+        ):
             settings = db_conn._db_settings()
         self.assertEqual((settings["name"], settings["user"], settings["password"]), ("", "", ""))
 
@@ -103,32 +131,49 @@ class DatabaseConfigTests(unittest.TestCase):
             "PLATFORM_DB_USER": "user",
             "PLATFORM_DB_PASSWORD": "password",
         }
-        with patch.object(platform_config, "_PROJECT_DEFAULTS", {}), \
-                patch.dict(os.environ, env, clear=True), \
-                self.assertRaisesRegex(RuntimeError, "PLATFORM_DB_NAME"):
+        with (
+            patch.object(platform_config, "_PROJECT_DEFAULTS", {}),
+            patch.dict(os.environ, env, clear=True),
+            self.assertRaisesRegex(RuntimeError, "PLATFORM_DB_NAME"),
+        ):
             db_conn.db()
 
     def test_project_schema_path_resolves_relative_to_repository_and_legacy_alias(self):
-        with patch.object(platform_config, "_PROJECT_DEFAULTS", {}), \
-                patch.dict(os.environ, {"PLATFORM_SCHEMA_JSON": "schema/project.json"}, clear=True):
+        with (
+            patch.object(platform_config, "_PROJECT_DEFAULTS", {}),
+            patch.dict(os.environ, {"PLATFORM_SCHEMA_JSON": "schema/project.json"}, clear=True),
+        ):
             self.assertEqual(
                 platform_config.project_path("PLATFORM_SCHEMA_JSON"),
                 ROOT / "schema" / "project.json",
             )
 
-        with patch.object(platform_config, "_PROJECT_DEFAULTS", {}), \
-                patch.dict(os.environ, {
+        with (
+            patch.object(platform_config, "_PROJECT_DEFAULTS", {}),
+            patch.dict(
+                os.environ,
+                {
                     "PLATFORM_SCHEMA_JSON": "",
                     "LEGACY_SCHEMA_PATH": "schema/legacy.json",
-                }, clear=True):
+                },
+                clear=True,
+            ),
+        ):
             self.assertEqual(
                 platform_config.project_path("PLATFORM_SCHEMA_JSON", aliases=("LEGACY_SCHEMA_PATH",)),
                 ROOT / "schema" / "legacy.json",
             )
 
-        with patch.object(platform_config, "_PROJECT_DEFAULTS", {
-            "PLATFORM_SCHEMA_JSON": "db/default-schema.json",
-        }), patch.dict(os.environ, {"PLATFORM_SCHEMA_JSON": ""}, clear=True):
+        with (
+            patch.object(
+                platform_config,
+                "_PROJECT_DEFAULTS",
+                {
+                    "PLATFORM_SCHEMA_JSON": "db/default-schema.json",
+                },
+            ),
+            patch.dict(os.environ, {"PLATFORM_SCHEMA_JSON": ""}, clear=True),
+        ):
             self.assertEqual(
                 platform_config.project_path("PLATFORM_SCHEMA_JSON"),
                 ROOT / "db" / "default-schema.json",

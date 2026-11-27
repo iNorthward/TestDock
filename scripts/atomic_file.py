@@ -1,4 +1,5 @@
 """Small same-directory atomic text replacement for generated repository files."""
+
 from __future__ import annotations
 
 import os

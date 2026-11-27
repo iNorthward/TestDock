@@ -11,6 +11,7 @@
     recent_runs(limit) / run_detail(run_id)
     flaky_cases(window) / case_history(case_id, limit)
 """
+
 import json
 import re
 import sqlite3
@@ -81,17 +82,19 @@ def _migrate(conn):
         conn.execute("ALTER TABLE case_results ADD COLUMN status TEXT NOT NULL DEFAULT 'legacy'")
 
     # Reclassify old binary history using the assertion details already stored.
-    legacy_cases = conn.execute(
-        "SELECT id, case_id, ok, subs_json FROM case_results WHERE status='legacy'"
-    ).fetchall()
+    legacy_cases = conn.execute("SELECT id, case_id, ok, subs_json FROM case_results WHERE status='legacy'").fetchall()
     for row in legacy_cases:
         try:
             subs = json.loads(row["subs_json"] or "[]")
         except (TypeError, ValueError):
             subs = []
-        normalized = normalize_case_result({
-            "id": row["case_id"], "ok": bool(row["ok"]), "subs": subs,
-        })
+        normalized = normalize_case_result(
+            {
+                "id": row["case_id"],
+                "ok": bool(row["ok"]),
+                "subs": subs,
+            }
+        )
         status = normalized["status"]
         conn.execute(
             "UPDATE case_results SET status=?, ok=? WHERE id=?",
@@ -100,22 +103,24 @@ def _migrate(conn):
 
     legacy_runs = conn.execute("SELECT id, passed, total FROM runs WHERE status='legacy'").fetchall()
     for row in legacy_runs:
-        statuses = [r["status"] for r in conn.execute(
-            "SELECT status FROM case_results WHERE run_id=?", (row["id"],)
-        ).fetchall()]
-        counts = {status: statuses.count(status) for status in
-                  ("passed", "failed", "skipped", "incomplete")}
+        statuses = [
+            r["status"] for r in conn.execute("SELECT status FROM case_results WHERE run_id=?", (row["id"],)).fetchall()
+        ]
+        counts = {status: statuses.count(status) for status in ("passed", "failed", "skipped", "incomplete")}
         missing = max(0, int(row["total"]) - len(statuses))
         counts["incomplete"] += missing
         total = max(int(row["total"]), len(statuses))
-        run_status = ("failed" if counts["failed"] else
-                      "incomplete" if counts["skipped"] or counts["incomplete"] or not total else
-                      "passed")
+        run_status = (
+            "failed"
+            if counts["failed"]
+            else "incomplete"
+            if counts["skipped"] or counts["incomplete"] or not total
+            else "passed"
+        )
         conn.execute(
             """UPDATE runs SET passed=?, failed=?, skipped=?, incomplete=?, total=?, status=?
                WHERE id=?""",
-            (counts["passed"], counts["failed"], counts["skipped"],
-             counts["incomplete"], total, run_status, row["id"]),
+            (counts["passed"], counts["failed"], counts["skipped"], counts["incomplete"], total, run_status, row["id"]),
         )
 
 
@@ -143,8 +148,7 @@ def validate_history_parameter(value, *, name, maximum):
     """Validate bounded positive history query parameters before constructing SQL."""
     if type(value) is int:
         parsed = value
-    elif (isinstance(value, str) and 1 <= len(value) <= len(str(maximum))
-          and value.isascii() and value.isdecimal()):
+    elif isinstance(value, str) and 1 <= len(value) <= len(str(maximum)) and value.isascii() and value.isdecimal():
         parsed = int(value)
     else:
         raise ValueError(f"{name} 必须是 1 到 {maximum} 的十进制整数")
@@ -164,9 +168,7 @@ def _stored_case(case_result):
         raw_subs = case_result.get("subs")
         subs = list(raw_subs) if isinstance(raw_subs, list) else []
         if not any(
-            isinstance(sub, dict) and sub.get("label") == "执行异常"
-            and sub.get("detail") == str(error)
-            for sub in subs
+            isinstance(sub, dict) and sub.get("label") == "执行异常" and sub.get("detail") == str(error) for sub in subs
         ):
             subs.append({"label": "执行异常", "ok": False, "detail": str(error)})
         case_result["subs"] = subs
@@ -179,8 +181,10 @@ def record_run(result, source="panel", duration_ms=None, metadata=None):
     execution_metadata = metadata if metadata is not None else result.get("executionMetadata")
     if execution_metadata is None:
         from execution_provenance import execution_metadata as capture_metadata
-        execution_metadata = capture_metadata({"mode": result.get("mode", "safe"),
-                                               "suite": result.get("suite"), "source": source})
+
+        execution_metadata = capture_metadata(
+            {"mode": result.get("mode", "safe"), "suite": result.get("suite"), "source": source}
+        )
     if not isinstance(execution_metadata, dict):
         raise ValueError("执行元数据须为对象")
     encoded_metadata = json.dumps(redact_secrets(execution_metadata), ensure_ascii=False, allow_nan=False)
@@ -195,20 +199,35 @@ def record_run(result, source="panel", duration_ms=None, metadata=None):
         cur = conn.execute(
             """INSERT INTO runs(ts, mode, suite, source, passed, failed, skipped,
                incomplete, total, status, duration_ms, metadata_json) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
-            (now, result.get("mode", "safe"), result.get("suite"), source,
-             counts["passed"], counts["failed"], counts["skipped"], counts["incomplete"],
-             counts["total"], counts["status"], duration_ms,
-             encoded_metadata),
+            (
+                now,
+                result.get("mode", "safe"),
+                result.get("suite"),
+                source,
+                counts["passed"],
+                counts["failed"],
+                counts["skipped"],
+                counts["incomplete"],
+                counts["total"],
+                counts["status"],
+                duration_ms,
+                encoded_metadata,
+            ),
         )
         run_id = cur.lastrowid
         conn.executemany(
             """INSERT INTO case_results(run_id, case_id, ok, status, subs_json, ts, duration_ms)
                VALUES (?,?,?,?,?,?,?)""",
             [
-                (run_id, c.get("id", "?"), 1 if c.get("status") == "passed" else 0,
-                 c.get("status", "failed"),
-                 json.dumps(redact_secrets(c.get("subs") or []), ensure_ascii=False), now,
-                 c.get("durationMs"))
+                (
+                    run_id,
+                    c.get("id", "?"),
+                    1 if c.get("status") == "passed" else 0,
+                    c.get("status", "failed"),
+                    json.dumps(redact_secrets(c.get("subs") or []), ensure_ascii=False),
+                    now,
+                    c.get("durationMs"),
+                )
                 for c in cases
             ],
         )
@@ -220,10 +239,16 @@ def record_case(case_result, source="panel", mode="safe", duration_ms=None, meta
     normalized = _stored_case(case_result)
     ok = 1 if normalized.get("status") == "passed" else 0
     return record_run(
-        {"mode": mode, "suite": normalized.get("suite"), "cases": [normalized],
-         "executionStatus": case_result.get("executionStatus"),
-         "passed": ok, "total": 1},
-        source=source, duration_ms=duration_ms,
+        {
+            "mode": mode,
+            "suite": normalized.get("suite"),
+            "cases": [normalized],
+            "executionStatus": case_result.get("executionStatus"),
+            "passed": ok,
+            "total": 1,
+        },
+        source=source,
+        duration_ms=duration_ms,
         metadata=metadata if metadata is not None else case_result.get("executionMetadata"),
     )
 
@@ -231,9 +256,7 @@ def record_case(case_result, source="panel", mode="safe", duration_ms=None, meta
 def recent_runs(limit=50):
     limit = validate_history_parameter(limit, name="limit", maximum=MAX_HISTORY_LIMIT)
     with _conn() as conn:
-        rows = conn.execute(
-            "SELECT * FROM runs ORDER BY id DESC LIMIT ?", (limit,)
-        ).fetchall()
+        rows = conn.execute("SELECT * FROM runs ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
     return [_run_row(r) for r in rows]
 
 
@@ -255,9 +278,13 @@ def run_detail(run_id):
         ).fetchall()
     out = _run_row(run)
     out["cases"] = [
-        {"id": c["case_id"], "ok": True if c["status"] == "passed" else False if c["status"] == "failed" else None, "status": c["status"],
-         "subs": redact_secrets(json.loads(c["subs_json"] or "[]")),
-         "durationMs": c["duration_ms"]}
+        {
+            "id": c["case_id"],
+            "ok": True if c["status"] == "passed" else False if c["status"] == "failed" else None,
+            "status": c["status"],
+            "subs": redact_secrets(json.loads(c["subs_json"] or "[]")),
+            "durationMs": c["duration_ms"],
+        }
         for c in cases
     ]
     return out
@@ -282,7 +309,8 @@ def read_run_evidence(run_id):
         case_columns = {row["name"] for row in conn.execute("PRAGMA table_info(case_results)")}
         status_column = "status" if "status" in case_columns else "NULL AS status"
         cases = conn.execute(
-            f"SELECT case_id, {status_column} FROM case_results WHERE run_id=? ORDER BY id", (run_id,),
+            f"SELECT case_id, {status_column} FROM case_results WHERE run_id=? ORDER BY id",
+            (run_id,),
         ).fetchall()
     metadata = json.loads(run["metadata_json"] or "{}")
     if not isinstance(metadata, dict):
@@ -308,10 +336,16 @@ def case_history(case_id, limit=20):
             (case_id, limit),
         ).fetchall()
     return [
-        {"ts": r["ts"], "ok": True if r["status"] == "passed" else False if r["status"] == "failed" else None, "status": r["status"],
-         "source": r["source"], "mode": r["mode"],
-         "durationMs": r["duration_ms"], "subs": redact_secrets(json.loads(r["subs_json"] or "[]")),
-         "executionMetadata": redact_secrets(json.loads(r["metadata_json"] or "{}"))}
+        {
+            "ts": r["ts"],
+            "ok": True if r["status"] == "passed" else False if r["status"] == "failed" else None,
+            "status": r["status"],
+            "source": r["source"],
+            "mode": r["mode"],
+            "durationMs": r["duration_ms"],
+            "subs": redact_secrets(json.loads(r["subs_json"] or "[]")),
+            "executionMetadata": redact_secrets(json.loads(r["metadata_json"] or "{}")),
+        }
         for r in rows
     ]
 
@@ -330,11 +364,21 @@ def case_badges(window=10):
         ).fetchall()
     out = {}
     for r in rows:
-        b = out.setdefault(r["case_id"], {
-            "ok": None, "status": None, "ts": None, "durationMs": None,
-            "passed": 0, "failed": 0, "skipped": 0, "incomplete": 0,
-            "total": 0, "evaluated": 0,
-        })
+        b = out.setdefault(
+            r["case_id"],
+            {
+                "ok": None,
+                "status": None,
+                "ts": None,
+                "durationMs": None,
+                "passed": 0,
+                "failed": 0,
+                "skipped": 0,
+                "incomplete": 0,
+                "total": 0,
+                "evaluated": 0,
+            },
+        )
         if r["rn"] == 1:
             b["ok"] = True if r["status"] == "passed" else False if r["status"] == "failed" else None
             b["status"] = r["status"]
@@ -350,7 +394,9 @@ def flaky_cases(window=10, min_samples=3):
     """近 window 次执行内既有通过又有失败的用例 → flaky 候选。"""
     window = validate_history_parameter(window, name="window", maximum=MAX_HISTORY_WINDOW)
     min_samples = validate_history_parameter(
-        min_samples, name="min_samples", maximum=MAX_HISTORY_WINDOW,
+        min_samples,
+        name="min_samples",
+        maximum=MAX_HISTORY_WINDOW,
     )
     with _conn() as conn:
         rows = conn.execute(
@@ -369,10 +415,14 @@ def flaky_cases(window=10, min_samples=3):
     out = []
     for cid, s in stats.items():
         if s["total"] >= min_samples and 0 < s["passed"] < s["total"]:
-            out.append({
-                "case_id": cid, "samples": s["total"], "passed": s["passed"],
-                "pass_rate": round(s["passed"] / s["total"], 3),
-            })
+            out.append(
+                {
+                    "case_id": cid,
+                    "samples": s["total"],
+                    "passed": s["passed"],
+                    "pass_rate": round(s["passed"] / s["total"], 3),
+                }
+            )
     out.sort(key=lambda x: x["pass_rate"])
     return out
 

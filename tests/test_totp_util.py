@@ -1,4 +1,5 @@
 """RFC 6238 HMAC-SHA1 TOTP：30 秒步长、6 位，使用附录 B 公开测试向量。"""
+
 from __future__ import annotations
 
 import sys

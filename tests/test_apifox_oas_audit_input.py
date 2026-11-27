@@ -18,17 +18,21 @@ import run_apifox_inspection as inspection  # noqa: E402
 
 class ApifoxOasAuditInputTests(unittest.TestCase):
     def test_load_ops_ignores_path_item_fields_and_invalid_methods(self):
-        oas = {"paths": {"/mgr/demo": {
-            "summary": "path summary",
-            "description": "path description",
-            "parameters": [{"name": "tenant", "in": "header"}],
-            "$ref": "#/components/pathItems/Demo",
-            "x-apifox-folder": "Demo",
-            "get": {"summary": "read"},
-            "POST": {"summary": "write"},
-            "trace": {"summary": "unsupported"},
-            "put": "not-an-operation",
-        }}}
+        oas = {
+            "paths": {
+                "/mgr/demo": {
+                    "summary": "path summary",
+                    "description": "path description",
+                    "parameters": [{"name": "tenant", "in": "header"}],
+                    "$ref": "#/components/pathItems/Demo",
+                    "x-apifox-folder": "Demo",
+                    "get": {"summary": "read"},
+                    "POST": {"summary": "write"},
+                    "trace": {"summary": "unsupported"},
+                    "put": "not-an-operation",
+                }
+            }
+        }
 
         operations = contract_audit.load_ops_from_oas(oas)
 
@@ -49,8 +53,7 @@ class ApifoxOasAuditInputTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             local = Path(td) / "local.json"
             online = Path(td) / "online.json"
-            with patch.object(inspection, "LOCAL_OAS", local), \
-                    patch.object(inspection, "APIFOX_INDEX", online):
+            with patch.object(inspection, "LOCAL_OAS", local), patch.object(inspection, "APIFOX_INDEX", online):
                 local.write_text(json.dumps(empty), encoding="utf-8")
                 online.write_text(json.dumps(valid), encoding="utf-8")
                 with self.assertRaisesRegex(ValueError, "没有有效 HTTP operation"):
@@ -73,13 +76,22 @@ class ApifoxOasAuditInputTests(unittest.TestCase):
                     local.write_text(json.dumps(empty if bad_side == "local" else valid), encoding="utf-8")
                     online.write_text(json.dumps(empty if bad_side == "online" else valid), encoding="utf-8")
                     stdout = io.StringIO()
-                    with patch.object(contract_audit, "LOCAL_OAS", local), \
-                            patch.object(sys, "argv", [
-                                "apifox_contract_audit.py", "--apifox-index", str(online), "--json",
-                            ]), \
-                            patch.object(contract_audit, "covered_ops", side_effect=AssertionError("audit must not start")), \
-                            contextlib.redirect_stdout(stdout), \
-                            self.assertRaises(SystemExit) as raised:
+                    with (
+                        patch.object(contract_audit, "LOCAL_OAS", local),
+                        patch.object(
+                            sys,
+                            "argv",
+                            [
+                                "apifox_contract_audit.py",
+                                "--apifox-index",
+                                str(online),
+                                "--json",
+                            ],
+                        ),
+                        patch.object(contract_audit, "covered_ops", side_effect=AssertionError("audit must not start")),
+                        contextlib.redirect_stdout(stdout),
+                        self.assertRaises(SystemExit) as raised,
+                    ):
                         contract_audit.main()
 
                     self.assertEqual(raised.exception.code, 1)

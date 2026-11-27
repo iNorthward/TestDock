@@ -1,4 +1,5 @@
 """Discover and initialize project packs from portable JSON manifests."""
+
 from __future__ import annotations
 
 import importlib
@@ -37,14 +38,16 @@ def _repo_path(pack, configured, field):
     if path != root and root not in path.parents:
         raise RuntimeError(f"pack {pack['id']} {field} 必须位于仓库目录内")
     packs_root = PACKS_ROOT.resolve()
-    if packs_root in path.parents and path != pack['root'] and pack['root'] not in path.parents:
+    if packs_root in path.parents and path != pack["root"] and pack["root"] not in path.parents:
         raise RuntimeError(f"pack {pack['id']} {field} 不得引用其他 pack 的资源")
     return path
 
 
 def _validate_target(pack, target, field):
     if not isinstance(target, str) or not re.fullmatch(
-        r"[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*:[A-Za-z_]\w*", target, re.ASCII,
+        r"[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*:[A-Za-z_]\w*",
+        target,
+        re.ASCII,
     ):
         raise RuntimeError(f"pack {pack['id']} {field} 必须写成 module:function")
 
@@ -80,15 +83,20 @@ def _namespace_only(source):
     if Path(source).name != "__init__.py":
         return False
     tree = ast.parse(Path(source).read_text(encoding="utf-8"))
-    return all(isinstance(n, ast.Pass) or isinstance(n, ast.Expr) and
-               isinstance(n.value, ast.Constant) and isinstance(n.value.value, str) for n in tree.body)
+    return all(
+        isinstance(n, ast.Pass)
+        or isinstance(n, ast.Expr)
+        and isinstance(n.value, ast.Constant)
+        and isinstance(n.value.value, str)
+        for n in tree.body
+    )
 
 
 def _source_spec(name, search):
     """FileFinder also resolves unimported namespace parents without sys.modules."""
     namespaces = []
     for directory in search:
-        spec = FileFinder(str(directory), (SourceFileLoader, ['.py'])).find_spec(name)
+        spec = FileFinder(str(directory), (SourceFileLoader, [".py"])).find_spec(name)
         if spec is not None and spec.origin:
             return spec
         if spec is not None:
@@ -102,13 +110,13 @@ def _source_spec(name, search):
 
 def _module_sources(pack, module_name, *, shared=False, optional=False):
     """Resolve package/module origins without executing any parent package."""
-    if module_name.startswith("packs.") and module_name.split(".")[1] != pack['id']:
+    if module_name.startswith("packs.") and module_name.split(".")[1] != pack["id"]:
         raise RuntimeError(f"pack {pack['id']} 扩展入口不得引用其他 Pack: {module_name}")
     case_dirs = [str(p) for p in _owned_paths(pack)[1:] if p.is_dir()]
     search = [*case_dirs, str(REPO_ROOT), str(REPO_ROOT / "test-platform")]
     parts, sources = module_name.split("."), []
     for index in range(len(parts)):
-        prefix = ".".join(parts[:index + 1])
+        prefix = ".".join(parts[: index + 1])
         spec = _source_spec(prefix, search)
         if spec is None:
             if optional and (module_name.startswith(f"packs.{pack['id']}.") or index > 0 and sources):
@@ -117,7 +125,9 @@ def _module_sources(pack, module_name, *, shared=False, optional=False):
         if spec.origin:
             source = Path(spec.origin).resolve()
             owned = _source_owned(pack, source, shared=shared)
-            parent_namespace = index < len(parts) - 1 and REPO_ROOT.resolve() in source.parents and _namespace_only(source)
+            parent_namespace = (
+                index < len(parts) - 1 and REPO_ROOT.resolve() in source.parents and _namespace_only(source)
+            )
             if not owned and not parent_namespace:
                 raise RuntimeError(f"pack {pack['id']} 扩展入口源码不属于当前项目: {module_name}")
             loaded = sys.modules.get(prefix)
@@ -149,11 +159,10 @@ def _manifest_identity(manifest, manifest_path):
         raise RuntimeError(f"pack manifest 顶层必须是对象: {manifest_path}")
     pack = dict(manifest)
     pack_id = pack.get("id", manifest_path.parent.name)
-    if (not isinstance(pack_id, str) or pack_id in {".", ".."}
-            or not re.fullmatch(r"[A-Za-z0-9_.-]+", pack_id)):
+    if not isinstance(pack_id, str) or pack_id in {".", ".."} or not re.fullmatch(r"[A-Za-z0-9_.-]+", pack_id):
         raise RuntimeError(f"pack manifest id 无效: {manifest_path}")
     pack.update(id=pack_id, manifest_path=manifest_path, root=manifest_path.parent.resolve())
-    if PACKS_ROOT.resolve() not in pack['root'].parents:
+    if PACKS_ROOT.resolve() not in pack["root"].parents:
         raise RuntimeError(f"pack {pack_id} manifest 必须位于 packs 目录内")
     if pack_id != manifest_path.parent.name:
         raise RuntimeError(f"pack {pack_id} id 必须与所在目录名一致")
@@ -162,51 +171,81 @@ def _manifest_identity(manifest, manifest_path):
     return pack
 
 
-DIAGNOSTIC_CAPABILITIES = {'contract', 'database', 'error_log'}
+DIAGNOSTIC_CAPABILITIES = {"contract", "database", "error_log"}
+
 
 def diagnostic_capabilities(pack):
-    values = pack.get('diagnostic_capabilities', [])
-    if (not isinstance(values, list) or any(not isinstance(v, str) or v not in DIAGNOSTIC_CAPABILITIES for v in values)
-            or len(set(values)) != len(values)):
-        raise ValueError('diagnostic_capabilities 必须声明不重复的 contract/database/error_log 能力')
+    values = pack.get("diagnostic_capabilities", [])
+    if (
+        not isinstance(values, list)
+        or any(not isinstance(v, str) or v not in DIAGNOSTIC_CAPABILITIES for v in values)
+        or len(set(values)) != len(values)
+    ):
+        raise ValueError("diagnostic_capabilities 必须声明不重复的 contract/database/error_log 能力")
     return list(values)
 
 
 def _validate_manifest(manifest, manifest_path):
     pack = _manifest_identity(manifest, manifest_path)
-    pack_id = pack['id']
+    pack_id = pack["id"]
     from platform_protocol import compatibility
+
     compatibility(pack)
     diagnostic_capabilities(pack)
     from platform_capabilities import validate_adoption
+
     validate_adoption(manifest)
-    catalog_policy=pack.get('catalog_policy',{})
-    if (not isinstance(catalog_policy,dict) or set(catalog_policy)-{'group_tokens','require_readonly_baseline'}
-            or not isinstance(catalog_policy.get('group_tokens',[]),list)
-            or any(not isinstance(v,str) or not v.strip() for v in catalog_policy.get('group_tokens',[]))
-            or type(catalog_policy.get('require_readonly_baseline',False)) is not bool):
-        raise ValueError('catalog_policy 只能显式声明 group_tokens 与 require_readonly_baseline')
-    execution_policy=pack.get('execution_policy',{})
+    catalog_policy = pack.get("catalog_policy", {})
+    if (
+        not isinstance(catalog_policy, dict)
+        or set(catalog_policy) - {"group_tokens", "require_readonly_baseline"}
+        or not isinstance(catalog_policy.get("group_tokens", []), list)
+        or any(not isinstance(v, str) or not v.strip() for v in catalog_policy.get("group_tokens", []))
+        or type(catalog_policy.get("require_readonly_baseline", False)) is not bool
+    ):
+        raise ValueError("catalog_policy 只能显式声明 group_tokens 与 require_readonly_baseline")
+    execution_policy = pack.get("execution_policy", {})
     import math
-    isolated=execution_policy.get('isolated_case_ids',[]) if isinstance(execution_policy,dict) else None
-    timeout=execution_policy.get('case_timeout_seconds',30) if isinstance(execution_policy,dict) else None
-    if (not isinstance(execution_policy,dict) or set(execution_policy)-{'isolated_case_ids','case_timeout_seconds'}
-            or not isinstance(isolated,list) or any(not isinstance(v,str) or not v for v in isolated) or len(set(isolated))!=len(isolated)
-            or type(timeout) not in (int,float) or not math.isfinite(timeout) or not 0<timeout<=3600):
-        raise ValueError('execution_policy requires unique isolated_case_ids and finite timeout <=3600')
+
+    isolated = execution_policy.get("isolated_case_ids", []) if isinstance(execution_policy, dict) else None
+    timeout = execution_policy.get("case_timeout_seconds", 30) if isinstance(execution_policy, dict) else None
+    if (
+        not isinstance(execution_policy, dict)
+        or set(execution_policy) - {"isolated_case_ids", "case_timeout_seconds"}
+        or not isinstance(isolated, list)
+        or any(not isinstance(v, str) or not v for v in isolated)
+        or len(set(isolated)) != len(isolated)
+        or type(timeout) not in (int, float)
+        or not math.isfinite(timeout)
+        or not 0 < timeout <= 3600
+    ):
+        raise ValueError("execution_policy requires unique isolated_case_ids and finite timeout <=3600")
     display_name = pack.get("display_name", pack_id)
     if not isinstance(display_name, str) or not display_name.strip():
         raise RuntimeError(f"pack {pack_id} display_name 必须是非空字符串")
     pack["display_name"] = display_name.strip()
     if "default" in pack and not isinstance(pack["default"], bool):
         raise RuntimeError(f"pack {pack_id} default 必须是 bool")
-    for field in ("case_dirs", "module_order_hint", "optional_panel_services", "adapter_files", "shared_core_services", "compatibility_files", "distribution_excludes", "required_environment"):
+    for field in (
+        "case_dirs",
+        "module_order_hint",
+        "optional_panel_services",
+        "adapter_files",
+        "shared_core_services",
+        "compatibility_files",
+        "distribution_excludes",
+        "required_environment",
+    ):
         _string_list(pack, field)
-    if any(not re.fullmatch(r'[A-Z][A-Z0-9_]*',key) for key in pack.get('required_environment',[])):
-        raise ValueError('required_environment must contain environment key names only')
-    for relative in pack.get('compatibility_files', []):
-        source = _repo_path(pack, relative, 'compatibility_files')
-        if not source.is_file() or source in {(REPO_ROOT / path).resolve() for path in CORE_FILES} or source.name.startswith('.env'):
+    if any(not re.fullmatch(r"[A-Z][A-Z0-9_]*", key) for key in pack.get("required_environment", [])):
+        raise ValueError("required_environment must contain environment key names only")
+    for relative in pack.get("compatibility_files", []):
+        source = _repo_path(pack, relative, "compatibility_files")
+        if (
+            not source.is_file()
+            or source in {(REPO_ROOT / path).resolve() for path in CORE_FILES}
+            or source.name.startswith(".env")
+        ):
             raise RuntimeError(f"pack {pack_id} compatibility_files 不得声明 Core、凭据或缺失文件")
     for field in ("config_defaults", "panel_services", "module_metadata", "identity_requirements"):
         if field in pack and not isinstance(pack[field], dict):
@@ -216,33 +255,46 @@ def _validate_manifest(manifest, manifest_path):
             raise RuntimeError(f"pack {pack_id} config_defaults 必须是环境变量名称到字符串的映射")
         if key in {"PLATFORM_PACKS", "PLATFORM_ENV_FILE"}:
             raise RuntimeError(f"pack {pack_id} config_defaults 不得声明运行时选择器 {key}")
-    aliases = pack.get('config_aliases', {})
+    aliases = pack.get("config_aliases", {})
     if not isinstance(aliases, dict):
         raise RuntimeError(f"pack {pack_id} config_aliases 必须是对象")
     for key, values in aliases.items():
-        if not isinstance(key, str) or not re.fullmatch(r'[A-Z][A-Z0-9_]*', key) or key in {'PLATFORM_PACKS', 'PLATFORM_ENV_FILE'}:
+        if (
+            not isinstance(key, str)
+            or not re.fullmatch(r"[A-Z][A-Z0-9_]*", key)
+            or key in {"PLATFORM_PACKS", "PLATFORM_ENV_FILE"}
+        ):
             raise RuntimeError(f"pack {pack_id} config_aliases key 无效")
-        values = _string_list({'id': pack_id, 'aliases': values}, 'aliases')
-        if any(not re.fullmatch(r'[A-Z][A-Z0-9_]*', value) or value in {'PLATFORM_PACKS', 'PLATFORM_ENV_FILE'} for value in values):
+        values = _string_list({"id": pack_id, "aliases": values}, "aliases")
+        if any(
+            not re.fullmatch(r"[A-Z][A-Z0-9_]*", value) or value in {"PLATFORM_PACKS", "PLATFORM_ENV_FILE"}
+            for value in values
+        ):
             raise RuntimeError(f"pack {pack_id} config_aliases value 无效")
     contracts = pack.get("execution_contract_sources", {})
     if not isinstance(contracts, dict) or any(
-        not isinstance(label, str) or not label.strip() or not isinstance(key, str)
+        not isinstance(label, str)
+        or not label.strip()
+        or not isinstance(key, str)
         or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", key)
         for label, key in contracts.items()
     ):
         raise RuntimeError(f"pack {pack_id} execution_contract_sources 须为名称到配置键的映射")
     exceptions = pack.get("case_doc_exceptions", {})
-    if not isinstance(exceptions, dict) or any(not isinstance(key, str) or not key.strip()
-            or not isinstance(reason, str) or not reason.strip() for key, reason in exceptions.items()):
+    if not isinstance(exceptions, dict) or any(
+        not isinstance(key, str) or not key.strip() or not isinstance(reason, str) or not reason.strip()
+        for key, reason in exceptions.items()
+    ):
         raise RuntimeError(f"pack {pack_id} case_doc_exceptions 须逐条声明案例编号与原因")
     if "regression_manifest" in pack:
         target = _repo_path(pack, pack["regression_manifest"], "regression_manifest")
-        if not target.is_file() or pack['root'] not in target.parents:
+        if not target.is_file() or pack["root"] not in target.parents:
             raise RuntimeError(f"pack {pack_id} regression_manifest 须位于当前 Pack 内")
     for alias, module in pack.get("panel_services", {}).items():
-        if not alias.isidentifier() or not isinstance(module, str) or not all(
-            part.isidentifier() for part in module.split(".")
+        if (
+            not alias.isidentifier()
+            or not isinstance(module, str)
+            or not all(part.isidentifier() for part in module.split("."))
         ):
             raise RuntimeError(f"pack {pack_id} panel_services 必须是名称到模块的映射")
     if set(pack.get("optional_panel_services", [])) - set(pack.get("panel_services", {})):
@@ -251,30 +303,35 @@ def _validate_manifest(manifest, manifest_path):
     if not isinstance(checks, list):
         raise RuntimeError(f"pack {pack_id} optional_environment_checks 必须是数组")
     for check in checks:
-        if not isinstance(check, dict) or not isinstance(check.get('name'), str) or not check['name'].strip():
+        if not isinstance(check, dict) or not isinstance(check.get("name"), str) or not check["name"].strip():
             raise RuntimeError(f"pack {pack_id} 可选环境检查必须提供 name")
-        variables = _string_list({'id': pack_id, 'variables': check.get('variables')}, 'variables')
+        variables = _string_list({"id": pack_id, "variables": check.get("variables")}, "variables")
         if any(not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name) for name in variables):
             raise RuntimeError(f"pack {pack_id} 可选环境检查包含无效变量名称")
-        if 'any_is_enough' in check and not isinstance(check['any_is_enough'], bool):
+        if "any_is_enough" in check and not isinstance(check["any_is_enough"], bool):
             raise RuntimeError(f"pack {pack_id} any_is_enough 必须是 bool")
     tools = pack.get("cli_tools", {})
     if not isinstance(tools, dict):
         raise RuntimeError(f"pack {pack_id} cli_tools 必须是对象")
     for alias, module in tools.items():
-        if not isinstance(alias, str) or not alias.isidentifier() or not isinstance(module, str) or not all(
-                part.isidentifier() for part in module.split('.')):
+        if (
+            not isinstance(alias, str)
+            or not alias.isidentifier()
+            or not isinstance(module, str)
+            or not all(part.isidentifier() for part in module.split("."))
+        ):
             raise RuntimeError(f"pack {pack_id} cli_tools 必须是名称到模块的映射")
         _module_sources(pack, module)
-    distinct = pack.get('identity_requirements', {}).get('distinct_roles', [])
+    distinct = pack.get("identity_requirements", {}).get("distinct_roles", [])
     if not isinstance(distinct, list):
         raise RuntimeError(f"pack {pack_id} distinct_roles 必须是数组")
     for rule in distinct:
-        if not isinstance(rule, dict) or any(not isinstance(rule.get(key), str) or not rule[key].strip()
-                                            for key in ('category', 'role', 'other_role')):
+        if not isinstance(rule, dict) or any(
+            not isinstance(rule.get(key), str) or not rule[key].strip() for key in ("category", "role", "other_role")
+        ):
             raise RuntimeError(f"pack {pack_id} distinct_roles 必须声明 category / role / other_role")
-        _string_list({'id': pack_id, 'fields': rule.get('fields')}, 'fields')
-        if 'unique' in rule and not isinstance(rule['unique'], bool):
+        _string_list({"id": pack_id, "fields": rule.get("fields")}, "fields")
+        if "unique" in rule and not isinstance(rule["unique"], bool):
             raise RuntimeError(f"pack {pack_id} distinct_roles.unique 必须是 bool")
     for field in ("panel_extension", "catalog_extension"):
         targets = pack.get(field, [])
@@ -323,44 +380,63 @@ def _validate_manifest(manifest, manifest_path):
             raise RuntimeError(f"pack {pack_id} panel_html 不存在")
     if "identity_pool_file" in pack:
         relative = pack["identity_pool_file"]
-        if (not isinstance(relative, str) or not relative.strip() or Path(relative).is_absolute()
-                or pack['root'] not in (pack['root'] / relative).resolve().parents):
+        if (
+            not isinstance(relative, str)
+            or not relative.strip()
+            or Path(relative).is_absolute()
+            or pack["root"] not in (pack["root"] / relative).resolve().parents
+        ):
             raise RuntimeError(f"pack {pack_id} identity_pool_file 必须位于 pack 目录内")
     _owned_paths(pack)
     shared = set(pack.get("shared_core_services", []))
     if shared - set(pack.get("panel_services", {})):
         raise RuntimeError(f"pack {pack_id} shared_core_services 必须引用已声明的 service")
     from resource_pool_config import resource_pool_definition, valid_category
+
     try:
         resource_pool_definition(pack)
     except ValueError as exc:
         raise RuntimeError(f"pack {pack_id}: {exc}") from exc
-    pattern = pack.get('identity_requirements', {}).get('notes', {}).get('fixture_name_pattern')
+    pattern = pack.get("identity_requirements", {}).get("notes", {}).get("fixture_name_pattern")
     if pattern is not None:
         if not isinstance(pattern, str):
-            raise RuntimeError(f'pack {pack_id} fixture_name_pattern 必须是字符串')
+            raise RuntimeError(f"pack {pack_id} fixture_name_pattern 必须是字符串")
         try:
             re.compile(pattern)
         except re.error as exc:
-            raise RuntimeError(f'pack {pack_id} fixture_name_pattern 无效') from exc
-    registration = pack.get('identity_registration_policy', {})
-    if not isinstance(registration, dict) or not isinstance(registration.get('existing_only', {}), dict):
-        raise RuntimeError(f'pack {pack_id} identity_registration_policy 无效')
-    for category, rule in registration.get('existing_only', {}).items():
-        if (not valid_category(category) or not isinstance(rule, dict)
-                or not isinstance(rule.get('role'), str) or not rule['role'].strip()
-                or type(rule.get('unique', False)) is not bool
-                or not isinstance(rule.get('message', ''), str)):
-            raise RuntimeError(f'pack {pack_id} existing_only 身份约束无效')
-    alias = pack.get('identity_alias_policy', {})
-    if not isinstance(alias, dict) or alias and (not valid_category(alias.get('category'))
-            or not isinstance(alias.get('role'), str) or not alias['role'].strip()
-            or not isinstance(alias.get('source_kind'), str) or not alias['source_kind'].strip()):
-        raise RuntimeError(f'pack {pack_id} identity_alias_policy 无效')
+            raise RuntimeError(f"pack {pack_id} fixture_name_pattern 无效") from exc
+    registration = pack.get("identity_registration_policy", {})
+    if not isinstance(registration, dict) or not isinstance(registration.get("existing_only", {}), dict):
+        raise RuntimeError(f"pack {pack_id} identity_registration_policy 无效")
+    for category, rule in registration.get("existing_only", {}).items():
+        if (
+            not valid_category(category)
+            or not isinstance(rule, dict)
+            or not isinstance(rule.get("role"), str)
+            or not rule["role"].strip()
+            or type(rule.get("unique", False)) is not bool
+            or not isinstance(rule.get("message", ""), str)
+        ):
+            raise RuntimeError(f"pack {pack_id} existing_only 身份约束无效")
+    alias = pack.get("identity_alias_policy", {})
+    if (
+        not isinstance(alias, dict)
+        or alias
+        and (
+            not valid_category(alias.get("category"))
+            or not isinstance(alias.get("role"), str)
+            or not alias["role"].strip()
+            or not isinstance(alias.get("source_kind"), str)
+            or not alias["source_kind"].strip()
+        )
+    ):
+        raise RuntimeError(f"pack {pack_id} identity_alias_policy 无效")
     policy = pack.get("identity_password_policy", {})
     if not isinstance(policy, dict):
         raise RuntimeError(f"pack {pack_id} identity_password_policy 必须是对象")
-    categories = _string_list({"id": pack_id, "default_categories": policy.get("default_categories", [])}, "default_categories")
+    categories = _string_list(
+        {"id": pack_id, "default_categories": policy.get("default_categories", [])}, "default_categories"
+    )
     if any(not valid_category(category) for category in categories):
         raise RuntimeError(f"pack {pack_id} 密码策略类别无效")
     for field in ("bootstrap", "catalog_extension", "panel_extension"):
@@ -377,7 +453,7 @@ def _validate_manifest(manifest, manifest_path):
 def load_pack_tool_module(alias):
     """Resolve a capability from the selected Pack, never a project fallback."""
     pack = load_packs()[0]
-    target = pack.get('cli_tools', {}).get(alias)
+    target = pack.get("cli_tools", {}).get(alias)
     if target is None:
         raise ValueError(f"[incomplete] Pack {pack['id']} 未提供工具: {alias}")
     return _import_owned(pack, target)
@@ -396,7 +472,7 @@ def _read_candidates(pack_id=None):
         except (OSError, json.JSONDecodeError) as exc:
             raise RuntimeError(f"无法读取 pack manifest {manifest_path}: {exc}") from exc
         pack = _manifest_identity(manifest, manifest_path)
-        if any(other['id'] == pack['id'] for other in candidates):
+        if any(other["id"] == pack["id"] for other in candidates):
             raise RuntimeError(f"pack manifest id 重复: {pack['id']}")
         candidates.append(pack)
     return candidates
@@ -415,14 +491,11 @@ def _configured_pack_id():
 
 def panel_pack_summaries(packs):
     """Return the selected pack IDs and safe display names for panel headers."""
-    return [
-        {"id": str(pack["id"]), "name": str(pack.get("display_name") or pack["id"])}
-        for pack in packs
-    ]
+    return [{"id": str(pack["id"]), "name": str(pack.get("display_name") or pack["id"])} for pack in packs]
 
 
 def _select(candidates):
-    ids = [pack['id'] for pack in candidates]
+    ids = [pack["id"] for pack in candidates]
     if len(ids) != len(set(ids)):
         raise RuntimeError("pack manifest id 重复")
     configured = _configured_pack_id()
@@ -465,10 +538,11 @@ def _prepare_pack(pack):
 
         register_project_defaults(config_defaults)
     from platform_config import register_project_aliases
-    register_project_aliases(pack.get('config_aliases', {}))
+
+    register_project_aliases(pack.get("config_aliases", {}))
 
     # Core APIs must be importable before a Pack registers its adapters.
-    for core_path in reversed([REPO_ROOT / 'test-platform' / 'common', REPO_ROOT / 'test-platform', REPO_ROOT]):
+    for core_path in reversed([REPO_ROOT / "test-platform" / "common", REPO_ROOT / "test-platform", REPO_ROOT]):
         if str(core_path) not in sys.path:
             sys.path.insert(0, str(core_path))
 
@@ -492,8 +566,7 @@ def load_packs():
         raise RuntimeError("Pack 初始化曾失败，无法安全复用当前上下文；请修复后重启进程")
     if _PACKS is not None:
         configured = _configured_pack_id()
-        same_default = (len(_PACKS) == 1 and _PACKS[0].get('default') is True
-                        and configured in {None, _PACKS[0]['id']})
+        same_default = len(_PACKS) == 1 and _PACKS[0].get("default") is True and configured in {None, _PACKS[0]["id"]}
         if configured != _PACK_SELECTOR and not same_default:
             raise RuntimeError("项目 Pack 选择已变化；请重启进程后加载新项目")
         return tuple(_PACKS)
@@ -506,7 +579,7 @@ def load_packs():
     load_project_env()
     _PACK_SELECTOR = _configured_pack_id()
     _CANDIDATES = _read_candidates(_PACK_SELECTOR)
-    selected = [_validate_manifest(pack, pack['manifest_path']) for pack in _select(_CANDIDATES)]
+    selected = [_validate_manifest(pack, pack["manifest_path"]) for pack in _select(_CANDIDATES)]
     _INITIALIZING = True
     try:
         _PACKS = [_prepare_pack(pack) for pack in selected]
@@ -533,7 +606,12 @@ def load_panel_services(packs=None):
                 shared = service_name in pack.get("shared_core_services", [])
                 if shared and module_name not in SHARED_SERVICE_MODULES:
                     raise RuntimeError("共享 service 不是已声明的 Core 能力")
-                module = _import_owned(pack, str(module_name), shared=shared, optional=service_name in pack.get("optional_panel_services", []))
+                module = _import_owned(
+                    pack,
+                    str(module_name),
+                    shared=shared,
+                    optional=service_name in pack.get("optional_panel_services", []),
+                )
                 if module is not None:
                     modules[service_name] = module
             except ModuleNotFoundError as exc:
@@ -565,11 +643,7 @@ def load_panel_extensions(packs=None, *, services=None, core=None):
             targets = [targets]
         if not isinstance(targets, list):
             raise RuntimeError(f"pack {pack['id']} panel_extension 必须是 module:factory 或数组")
-        pack_services = {
-            name: services[name]
-            for name in (pack.get("panel_services") or {})
-            if name in services
-        }
+        pack_services = {name: services[name] for name in (pack.get("panel_services") or {}) if name in services}
         for target in targets:
             module_name, separator, factory_name = str(target).partition(":")
             if not separator or not module_name or not factory_name:

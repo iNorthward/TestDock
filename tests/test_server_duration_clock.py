@@ -22,7 +22,8 @@ class FakePostHandler:
         self.body = body
         self.responses = []
 
-    _diagnostic_allowed = lambda self, path: True
+    def _diagnostic_allowed(self, path):
+        return True
 
     def _body(self):
         return self.body
@@ -35,17 +36,21 @@ class ServerDurationClockTests(unittest.TestCase):
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
-        mocked = patch.object(server.jobs, "get_store", return_value=server.jobs.JobStore(Path(directory.name) / "jobs.db"))
+        mocked = patch.object(
+            server.jobs, "get_store", return_value=server.jobs.JobStore(Path(directory.name) / "jobs.db")
+        )
         mocked.start()
         self.addCleanup(mocked.stop)
 
     def test_history_save_failure_is_visible_and_does_not_repeat_runner(self):
         case = {"id": "K-R01", "ok": True, "status": "passed", "subs": [{"ok": True}]}
         handler = FakePostHandler("/api/run-case", {"id": "K-R01"})
-        with patch.object(server.cat, "_CAT", {"K-R01": {"suite": "demo"}}), \
-                patch.object(server.cat, "exec_case", return_value=case) as run, \
-                patch.object(server.rh, "record_case", side_effect=OSError("disk full")) as record, \
-                self.assertLogs(server.__name__, level="ERROR") as logs:
+        with (
+            patch.object(server.cat, "_CAT", {"K-R01": {"suite": "demo"}}),
+            patch.object(server.cat, "exec_case", return_value=case) as run,
+            patch.object(server.rh, "record_case", side_effect=OSError("disk full")) as record,
+            self.assertLogs(server.__name__, level="ERROR") as logs,
+        ):
             handler.do_POST()
         result = handler.responses[0][1]["data"]
         self.assertTrue(result["ok"])
@@ -58,9 +63,11 @@ class ServerDurationClockTests(unittest.TestCase):
 
     def test_successful_history_save_returns_one_run_id_without_error(self):
         handler = FakePostHandler("/api/run-case", {"id": "K-R01"})
-        with patch.object(server.cat, "_CAT", {"K-R01": {"suite": "demo"}}), \
-                patch.object(server.cat, "exec_case", return_value={"id": "K-R01", "ok": True}) as run, \
-                patch.object(server.rh, "record_case", return_value=42) as record:
+        with (
+            patch.object(server.cat, "_CAT", {"K-R01": {"suite": "demo"}}),
+            patch.object(server.cat, "exec_case", return_value={"id": "K-R01", "ok": True}) as run,
+            patch.object(server.rh, "record_case", return_value=42) as record,
+        ):
             handler.do_POST()
         result = handler.responses[0][1]["data"]
         self.assertEqual(result["runId"], 42)
@@ -75,10 +82,12 @@ class ServerDurationClockTests(unittest.TestCase):
         handler = FakePostHandler("/api/run", {"mode": "safe", "suite": "demo"})
         clock = types.SimpleNamespace(monotonic=Mock(side_effect=[10.0, 12.75]))
 
-        with patch.object(server, "time", clock), \
-                patch.object(server.cat, "run_all", return_value=result), \
-                patch.object(server.cat, "SUITES", [{"id": "demo"}]), \
-                patch.object(server.rh, "record_run", record):
+        with (
+            patch.object(server, "time", clock),
+            patch.object(server.cat, "run_all", return_value=result),
+            patch.object(server.cat, "SUITES", [{"id": "demo"}]),
+            patch.object(server.rh, "record_run", record),
+        ):
             handler.do_POST()
 
         self.assertEqual(record.call_args.kwargs["duration_ms"], 2750)
@@ -86,17 +95,20 @@ class ServerDurationClockTests(unittest.TestCase):
 
     def test_single_case_history_duration_uses_monotonic_clock(self):
         case_result = {
-            "id": "K-R01", "ok": True,
+            "id": "K-R01",
+            "ok": True,
             "subs": [{"ok": True, "status": "passed", "detail": "pass"}],
         }
         record = Mock(return_value=1)
         handler = FakePostHandler("/api/run-case", {"id": "K-R01"})
         clock = types.SimpleNamespace(monotonic=Mock(side_effect=[50.0, 50.5]))
 
-        with patch.object(server, "time", clock), \
-                patch.object(server.cat, "_CAT", {"K-R01": {"suite": "demo", "mode": "safe"}}), \
-                patch.object(server.cat, "exec_case", return_value=case_result), \
-                patch.object(server.rh, "record_case", record):
+        with (
+            patch.object(server, "time", clock),
+            patch.object(server.cat, "_CAT", {"K-R01": {"suite": "demo", "mode": "safe"}}),
+            patch.object(server.cat, "exec_case", return_value=case_result),
+            patch.object(server.rh, "record_case", record),
+        ):
             handler.do_POST()
 
         self.assertEqual(record.call_args.kwargs["duration_ms"], 500)

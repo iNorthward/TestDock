@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """Shared input validation for OpenAPI candidate/report commands."""
+
 from __future__ import annotations
 
 import json
@@ -43,9 +44,7 @@ def load_coverage(path: Path | None, *, required: bool = False) -> dict[str, dic
         return {}
     if not path.exists():
         if required:
-            raise ValueError(
-                f"--covered-only 需要 coverage 文件 {path}；请先运行 scripts/gen_apifox_coverage_wiki.py"
-            )
+            raise ValueError(f"--covered-only 需要 coverage 文件 {path}；请先运行 scripts/gen_apifox_coverage_wiki.py")
         return {}
     if not path.is_file():
         raise ValueError(f"coverage 路径不是文件: {path}")
@@ -63,7 +62,12 @@ def load_coverage(path: Path | None, *, required: bool = False) -> dict[str, dic
         if not isinstance(item, dict):
             raise ValueError(f"coverage paths[{index}] 必须是对象: {path}")
         method, endpoint_path = item.get("method"), item.get("path")
-        if not isinstance(method, str) or not method.strip() or not isinstance(endpoint_path, str) or not endpoint_path.strip():
+        if (
+            not isinstance(method, str)
+            or not method.strip()
+            or not isinstance(endpoint_path, str)
+            or not endpoint_path.strip()
+        ):
             raise ValueError(f"coverage paths[{index}] 缺少有效 method/path: {path}")
         method = method.strip().upper()
         endpoint_path = endpoint_path.strip()

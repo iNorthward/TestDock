@@ -19,6 +19,7 @@
   python3 scripts/gen_r_series_candidates.py --prefix /v1/items
   python3 scripts/gen_r_series_candidates.py --covered-only --json
 """
+
 from __future__ import annotations
 
 import argparse
@@ -33,6 +34,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 sys.path.insert(0, str(ROOT / "scripts"))
 from project_inputs import pack_data_path, project_input_path  # noqa: E402
+
 LOCAL_OAS = project_input_path("PLATFORM_OAS_BASELINE", required=False)
 COVERAGE_JSON = pack_data_path("coverage.json")
 from openapi_contract import resolve_schema, schema_issues, schema_type  # noqa: E402
@@ -69,46 +71,74 @@ def _fields_of(schema: dict) -> list[dict]:
     out = []
     for name, fs in (schema.get("properties") or {}).items():
         fs = resolve_schema(fs) if isinstance(fs, dict) else {}
-        out.append({
-            "name": name,
-            "type": schema_type(fs) or ("array" if fs.get("items") else "object" if fs.get("properties") else None),
-            "nullable": fs.get("nullable", False) or (isinstance(fs.get("type"), list) and "null" in fs["type"]),
-            "schema": fs,
-            "enum": fs.get("enum") if isinstance(fs.get("enum"), list) else None,
-            "format": fs.get("format"),
-            "required": name in required,
-        })
+        out.append(
+            {
+                "name": name,
+                "type": schema_type(fs) or ("array" if fs.get("items") else "object" if fs.get("properties") else None),
+                "nullable": fs.get("nullable", False) or (isinstance(fs.get("type"), list) and "null" in fs["type"]),
+                "schema": fs,
+                "enum": fs.get("enum") if isinstance(fs.get("enum"), list) else None,
+                "format": fs.get("format"),
+                "required": name in required,
+            }
+        )
     return out
 
 
 def walk_response(spec: dict) -> dict | None:
     """解析成功响应，区分标准信封、原始值、文件和 OAS 未知结构。"""
     responses = spec.get("responses") or {}
-    successful = {str(status): response for status, response in responses.items()
-                  if str(status).startswith("2") and isinstance(response, dict)}
+    successful = {
+        str(status): response
+        for status, response in responses.items()
+        if str(status).startswith("2") and isinstance(response, dict)
+    }
     if not successful:
-        return {"kind": "unresolved", "fields": [], "mediaTypes": [],
-                "enveloped": False, "reason": "缺少可用成功响应，需确认状态与响应契约"}
+        return {
+            "kind": "unresolved",
+            "fields": [],
+            "mediaTypes": [],
+            "enveloped": False,
+            "reason": "缺少可用成功响应，需确认状态与响应契约",
+        }
     if len(successful) != 1:
-        return {"kind": "unresolved", "fields": [], "mediaTypes": [],
-                "enveloped": False, "reason": "多个成功响应，需分别确认状态和响应形状"}
+        return {
+            "kind": "unresolved",
+            "fields": [],
+            "mediaTypes": [],
+            "enveloped": False,
+            "reason": "多个成功响应，需分别确认状态和响应形状",
+        }
     status, response = next(iter(successful.items()))
     response_issues = schema_issues(response)
     if response_issues:
-        return {"kind": "unresolved", "fields": [], "mediaTypes": [],
-                "enveloped": False, "reason": "; ".join(dict.fromkeys(response_issues))}
+        return {
+            "kind": "unresolved",
+            "fields": [],
+            "mediaTypes": [],
+            "enveloped": False,
+            "reason": "; ".join(dict.fromkeys(response_issues)),
+        }
     if status == "204" and not response.get("content"):
         return {"kind": "no_content", "fields": [], "mediaTypes": [], "enveloped": False}
     r = response.get("content", {})
     if not isinstance(r, dict) or not r:
-        return {"kind": "unresolved", "fields": [], "mediaTypes": [],
-                "enveloped": False, "reason": "成功响应缺少 content/schema，需确认响应体"}
+        return {
+            "kind": "unresolved",
+            "fields": [],
+            "mediaTypes": [],
+            "enveloped": False,
+            "reason": "成功响应缺少 content/schema，需确认响应体",
+        }
     media_types = [str(media_type).split(";", 1)[0].strip().lower() for media_type in r]
-    media_entries = [(media_type, value) for media_type, value in zip(media_types, r.values())
-                     if isinstance(value, dict)]
+    media_entries = [
+        (media_type, value) for media_type, value in zip(media_types, r.values()) if isinstance(value, dict)
+    ]
     if len(media_entries) != 1 or len(media_entries) != len(r):
         return {
-            "kind": "unresolved", "fields": [], "mediaTypes": media_types,
+            "kind": "unresolved",
+            "fields": [],
+            "mediaTypes": media_types,
             "enveloped": False,
             "reason": "多个或无效的响应媒体类型，需确认实际响应表示",
         }
@@ -121,8 +151,13 @@ def walk_response(spec: dict) -> dict | None:
 
     issues = schema_issues(schema)
     if issues:
-        return {"kind": "unresolved", "fields": [], "mediaTypes": media_types,
-                "enveloped": False, "reason": "; ".join(dict.fromkeys(issues))}
+        return {
+            "kind": "unresolved",
+            "fields": [],
+            "mediaTypes": media_types,
+            "enveloped": False,
+            "reason": "; ".join(dict.fromkeys(issues)),
+        }
 
     file_media_types = [media_type for media_type in media_types if media_type in FILE_MEDIA_TYPES]
     is_binary_schema = schema.get("type") == "string" and schema.get("format") == "binary"
@@ -139,35 +174,47 @@ def walk_response(spec: dict) -> dict | None:
     envelope_markers = {"success", "code", "msg", "data"}
     if "data" in props and not envelope_markers.issubset(props):
         return {
-            "kind": "unresolved", "fields": [], "mediaTypes": media_types,
+            "kind": "unresolved",
+            "fields": [],
+            "mediaTypes": media_types,
             "enveloped": False,
             "reason": "schema 含 data 但未声明完整 success/code/msg/data 标准信封",
         }
     if "data" not in props:
         top_type = schema_type(wrapper)
         if top_type == "union":
-            return {"kind": "raw_union", "schema": wrapper, "fields": [],
-                    "mediaTypes": media_types, "enveloped": False}
+            return {"kind": "raw_union", "schema": wrapper, "fields": [], "mediaTypes": media_types, "enveloped": False}
         if top_type in ("boolean", "string", "integer", "number", "null"):
             return {
-                "kind": "raw_scalar", "scalarType": top_type, "schema": wrapper,
-                "mediaTypes": media_types, "enveloped": False, "fields": [],
+                "kind": "raw_scalar",
+                "scalarType": top_type,
+                "schema": wrapper,
+                "mediaTypes": media_types,
+                "enveloped": False,
+                "fields": [],
             }
         if top_type == "array":
             item_schema = wrapper.get("items") or {}
             return {
-                "kind": "raw_array", "fields": _fields_of(item_schema),
-                "itemType": schema_type(resolve_schema(item_schema)), "itemSchema": resolve_schema(item_schema),
-                "mediaTypes": media_types, "enveloped": False,
+                "kind": "raw_array",
+                "fields": _fields_of(item_schema),
+                "itemType": schema_type(resolve_schema(item_schema)),
+                "itemSchema": resolve_schema(item_schema),
+                "mediaTypes": media_types,
+                "enveloped": False,
             }
         if top_type == "object" and props:
             return {
-                "kind": "raw_object", "fields": _fields_of(wrapper),
-                "mediaTypes": media_types, "enveloped": False,
+                "kind": "raw_object",
+                "fields": _fields_of(wrapper),
+                "mediaTypes": media_types,
+                "enveloped": False,
             }
         return {
-            "kind": "unresolved", "fields": [],
-            "mediaTypes": media_types, "enveloped": False,
+            "kind": "unresolved",
+            "fields": [],
+            "mediaTypes": media_types,
+            "enveloped": False,
         }
 
     data = resolve_schema(props["data"])
@@ -176,24 +223,69 @@ def walk_response(spec: dict) -> dict | None:
     if "records" in dprops:
         records = resolve_schema(dprops["records"] or {})
         if schema_type(records) != "array":
-            return {"kind": "unresolved", "fields": [], "mediaTypes": media_types,
-                    "enveloped": False, "reason": "records 未声明 array，不推断分页结构"}
+            return {
+                "kind": "unresolved",
+                "fields": [],
+                "mediaTypes": media_types,
+                "enveloped": False,
+                "reason": "records 未声明 array，不推断分页结构",
+            }
         row = records.get("items", {})
-        return {"kind": "page", "fields": _fields_of(row), "pageFields": _fields_of(data), "mediaTypes": media_types, "enveloped": True, "envelopeFields": _fields_of(wrapper)}
+        return {
+            "kind": "page",
+            "fields": _fields_of(row),
+            "pageFields": _fields_of(data),
+            "mediaTypes": media_types,
+            "enveloped": True,
+            "envelopeFields": _fields_of(wrapper),
+        }
     # 数组：data 本身是数组
     if schema_type(data) == "array":
-        item = (props["data"].get("items") or data.get("items") or {})
-        return {"kind": "array", "fields": _fields_of(item), "itemType": resolve_schema(item).get("type"), "itemSchema": resolve_schema(item), "mediaTypes": media_types, "enveloped": True, "envelopeFields": _fields_of(wrapper)}
+        item = props["data"].get("items") or data.get("items") or {}
+        return {
+            "kind": "array",
+            "fields": _fields_of(item),
+            "itemType": resolve_schema(item).get("type"),
+            "itemSchema": resolve_schema(item),
+            "mediaTypes": media_types,
+            "enveloped": True,
+            "envelopeFields": _fields_of(wrapper),
+        }
     if schema_type(data) == "union":
-        return {"kind": "union", "dataSchema": data, "fields": [], "mediaTypes": media_types,
-                "enveloped": True, "envelopeFields": _fields_of(wrapper)}
+        return {
+            "kind": "union",
+            "dataSchema": data,
+            "fields": [],
+            "mediaTypes": media_types,
+            "enveloped": True,
+            "envelopeFields": _fields_of(wrapper),
+        }
     # 标量
     if schema_type(data) in ("boolean", "string", "integer", "number", "null"):
-        return {"kind": "scalar", "scalarType": schema_type(data), "dataSchema": data, "mediaTypes": media_types, "enveloped": True, "envelopeFields": _fields_of(wrapper)}
+        return {
+            "kind": "scalar",
+            "scalarType": schema_type(data),
+            "dataSchema": data,
+            "mediaTypes": media_types,
+            "enveloped": True,
+            "envelopeFields": _fields_of(wrapper),
+        }
     # 对象 VO（详情）
     if dprops:
-        return {"kind": "object", "fields": _fields_of(data), "mediaTypes": media_types, "enveloped": True, "envelopeFields": _fields_of(wrapper)}
-    return {"kind": "envelope_only", "fields": [], "mediaTypes": media_types, "enveloped": True, "envelopeFields": _fields_of(wrapper)}
+        return {
+            "kind": "object",
+            "fields": _fields_of(data),
+            "mediaTypes": media_types,
+            "enveloped": True,
+            "envelopeFields": _fields_of(wrapper),
+        }
+    return {
+        "kind": "envelope_only",
+        "fields": [],
+        "mediaTypes": media_types,
+        "enveloped": True,
+        "envelopeFields": _fields_of(wrapper),
+    }
 
 
 def derive_for_op(method: str, path: str, spec: dict, cov: dict) -> dict | None:
@@ -227,67 +319,124 @@ def derive_for_op(method: str, path: str, spec: dict, cov: dict) -> dict | None:
         return [dict(f) for f in fs]
 
     if resp.get("enveloped"):
-        add("contract_base", "响应信封契约", "HTTP 状态按接口契约；字段类型/必返按 schema；成功业务码由所选 Adapter 确认",
-            uncertain=True, confirmation="Adapter 成功语义", fields=_fields_payload(resp.get("envelopeFields", [])))
+        add(
+            "contract_base",
+            "响应信封契约",
+            "HTTP 状态按接口契约；字段类型/必返按 schema；成功业务码由所选 Adapter 确认",
+            uncertain=True,
+            confirmation="Adapter 成功语义",
+            fields=_fields_payload(resp.get("envelopeFields", [])),
+        )
     elif kind == "no_content":
         add("no_content_response", "204 无响应体契约", "HTTP 204；响应体为空")
     elif kind == "file":
-        add("file_response_contract", "文件响应契约",
+        add(
+            "file_response_contract",
+            "文件响应契约",
             "HTTP 成功；Content-Type 与文件类型相符；响应体非空，并按已知格式校验文件签名",
-            mediaTypes=resp.get("mediaTypes", []))
+            mediaTypes=resp.get("mediaTypes", []),
+        )
     elif kind == "raw_union":
-        add("raw_response_union", "未包裹响应联合约束",
+        add(
+            "raw_response_union",
+            "未包裹响应联合约束",
             "校验完整 schema：oneOf 恰好命中一个分支，anyOf 至少命中一个；保留各分支线型与值域，不预先转换",
-            schema=resp["schema"], mediaTypes=resp.get("mediaTypes", []))
+            schema=resp["schema"],
+            mediaTypes=resp.get("mediaTypes", []),
+        )
     elif kind == "raw_scalar":
-        add("raw_response_type", f"未包裹响应标量类型 = {resp['scalarType']}",
+        add(
+            "raw_response_type",
+            f"未包裹响应标量类型 = {resp['scalarType']}",
             f"响应 body 顶层类型匹配 {resp['scalarType']}（OAS 未声明标准 data 信封）",
-            scalarType=resp["scalarType"], schema=resp.get("schema"), mediaTypes=resp.get("mediaTypes", []))
+            scalarType=resp["scalarType"],
+            schema=resp.get("schema"),
+            mediaTypes=resp.get("mediaTypes", []),
+        )
     elif kind == "raw_array":
-        add("raw_response_array", "未包裹响应数组契约",
+        add(
+            "raw_response_array",
+            "未包裹响应数组契约",
             "响应 body 顶层为数组，数组项类型与 OAS schema 一致",
-            itemType=resp.get("itemType"), itemSchema=resp.get("itemSchema"), fields=_fields_payload(biz_fields),
-            mediaTypes=resp.get("mediaTypes", []))
+            itemType=resp.get("itemType"),
+            itemSchema=resp.get("itemSchema"),
+            fields=_fields_payload(biz_fields),
+            mediaTypes=resp.get("mediaTypes", []),
+        )
     elif kind == "raw_object":
-        add("raw_response_object", "未包裹响应对象契约",
+        add(
+            "raw_response_object",
+            "未包裹响应对象契约",
             _contract_expect("响应对象 "),
-            fields=_fields_payload(biz_fields), mediaTypes=resp.get("mediaTypes", []))
+            fields=_fields_payload(biz_fields),
+            mediaTypes=resp.get("mediaTypes", []),
+        )
     elif kind == "unresolved":
-        add("response_schema_unresolved", "响应 schema 不足以派生契约",
-            resp.get("reason") or
-            "按实际接口确认响应 body 与 Content-Type；OAS 未给可用结构，不假设 success/code/msg 或文件格式",
-            mediaTypes=resp.get("mediaTypes", []), uncertain=True)
+        add(
+            "response_schema_unresolved",
+            "响应 schema 不足以派生契约",
+            resp.get("reason")
+            or "按实际接口确认响应 body 与 Content-Type；OAS 未给可用结构，不假设 success/code/msg 或文件格式",
+            mediaTypes=resp.get("mediaTypes", []),
+            uncertain=True,
+        )
 
     if kind == "page":
-        add("page_envelope", "分页信封结构",
+        add(
+            "page_envelope",
+            "分页信封结构",
             "分页字段类型和必返按 schema；请求回显、total 线型及统计口径由 Pack/Adapter 确认",
-            fields=_fields_payload(resp.get("pageFields", [])), uncertain=True)
+            fields=_fields_payload(resp.get("pageFields", [])),
+            uncertain=True,
+        )
         if biz_fields:
-            add("field_contract", f"records 行字段契约（{len(biz_fields)} 字段，必返 {len(req_names)}）",
-                _contract_expect("records 非空时，"), fields=_fields_payload(biz_fields))
+            add(
+                "field_contract",
+                f"records 行字段契约（{len(biz_fields)} 字段，必返 {len(req_names)}）",
+                _contract_expect("records 非空时，"),
+                fields=_fields_payload(biz_fields),
+            )
     elif kind == "object":
         if biz_fields:
-            add("field_contract", f"详情字段契约（{len(biz_fields)} 字段，必返 {len(req_names)}）",
-                _contract_expect(""), fields=_fields_payload(biz_fields))
+            add(
+                "field_contract",
+                f"详情字段契约（{len(biz_fields)} 字段，必返 {len(req_names)}）",
+                _contract_expect(""),
+                fields=_fields_payload(biz_fields),
+            )
         else:
             add("field_contract", "data 对象存在", "data 非 null（结构见 OAS）")
     elif kind == "array":
-        add("array_contract", f"data 为数组（项 {len(biz_fields)} 字段，必返 {len(req_names)}）",
+        add(
+            "array_contract",
+            f"data 为数组（项 {len(biz_fields)} 字段，必返 {len(req_names)}）",
             "data 为 list；项类型与 schema 一致；" + _contract_expect("非空时每项，"),
-            fields=_fields_payload(biz_fields), itemType=resp.get("itemType"), itemSchema=resp.get("itemSchema"))
+            fields=_fields_payload(biz_fields),
+            itemType=resp.get("itemType"),
+            itemSchema=resp.get("itemSchema"),
+        )
     elif kind == "union":
-        add("data_union_contract", "data 联合线型与值域",
+        add(
+            "data_union_contract",
+            "data 联合线型与值域",
             "按完整 schema 校验原始 data：oneOf 恰好一个分支，anyOf 至少一个；禁止任意混收或只选首分支",
-            schema=resp["dataSchema"])
+            schema=resp["dataSchema"],
+        )
     elif kind == "scalar":
-        add("data_type", f"data 标量类型 = {resp['scalarType']}",
-            f"data 类型匹配 {resp['scalarType']}；null 许可按 schema 确认", schema=resp.get("dataSchema"))
+        add(
+            "data_type",
+            f"data 标量类型 = {resp['scalarType']}",
+            f"data 类型匹配 {resp['scalarType']}；null 许可按 schema 确认",
+            schema=resp.get("dataSchema"),
+        )
 
     if enum_fields:
-        add("enum_field_contract",
+        add(
+            "enum_field_contract",
             f"枚举字段取值受控（{', '.join(f['name'] for f in enum_fields)}）",
             "字段出现时值按 enum 校验；nullable 按 schema 版本/项目线型核实",
-            fields=_fields_payload(enum_fields))
+            fields=_fields_payload(enum_fields),
+        )
 
     return {
         "endpoint": ep,
@@ -329,8 +478,11 @@ def main():
         return
 
     total_cand = sum(r["candidateCount"] for r in results)
-    print(f"读接口 {len(results)} 个，派生 R 契约候选 {total_cand} 条"
-          + (f"（前缀 {args.prefix}）" if args.prefix else "") + "\n")
+    print(
+        f"读接口 {len(results)} 个，派生 R 契约候选 {total_cand} 条"
+        + (f"（前缀 {args.prefix}）" if args.prefix else "")
+        + "\n"
+    )
     for r in results[:12]:
         flag = f"已覆盖 {r['existingCaseCount']} 条" if r["covered"] else "★ 未覆盖"
         print(f"● {r['endpoint']}  [{r['summary']}]  ({flag})  {r['respKind']}/{r['fieldCount']}字段")

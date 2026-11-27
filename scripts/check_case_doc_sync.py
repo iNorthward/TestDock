@@ -10,6 +10,7 @@
   python3 scripts/check_case_doc_sync.py            # 全部模块
   python3 scripts/check_case_doc_sync.py --strict   # 有差异时 exit 1（供验收流程用）
 """
+
 from __future__ import annotations
 
 import argparse
@@ -64,6 +65,7 @@ def main():
     known = {}
     if args.allow_known:
         from pack_registry import load_packs
+
         for pack in load_packs():
             known.update(pack.get("case_doc_exceptions", {}))
 
@@ -76,8 +78,7 @@ def main():
 
     docs, undocumented = collect_code_ids()
     if undocumented:
-        print("[缺文档映射] " + "、".join(undocumented)
-              + "（这些模块的用例未参与后续 id 对照）")
+        print("[缺文档映射] " + "、".join(undocumented) + "（这些模块的用例未参与后续 id 对照）")
     all_code_ids = set()
     for entry in docs.values():
         all_code_ids |= entry["ids"]
@@ -104,10 +105,7 @@ def main():
                 print(f"    - {identifier}: {known[identifier]}")
         missing_in_doc = sorted(missing - known.keys())
         # 只报告与已知前缀同族、且不属于任何模块代码的 id（避免误报）
-        stale_in_doc = sorted(
-            t for t in in_doc
-            if t.split("-")[0] in known_prefixes and t not in all_code_ids
-        )
+        stale_in_doc = sorted(t for t in in_doc if t.split("-")[0] in known_prefixes and t not in all_code_ids)
         if missing_in_doc:
             problems += 1
             print(f"[文档缺 id] {labels} → {doc_path.name}（{len(missing_in_doc)} 条）:")
@@ -117,17 +115,22 @@ def main():
             # 文档已声明这些编号是手工/历史记录时，只报条数，不把 id 再铺开
             warnings += 1
             if MANUAL_MARK in text:
-                print(f"[已标注手工] {labels} → {doc_path.name}"
-                      f"（{len(stale_in_doc)} 条文档独有 id，文档已声明不由自动化执行）")
+                print(
+                    f"[已标注手工] {labels} → {doc_path.name}"
+                    f"（{len(stale_in_doc)} 条文档独有 id，文档已声明不由自动化执行）"
+                )
             else:
-                print(f"[提示·文档独有 id] {labels} → {doc_path.name}（{len(stale_in_doc)} 条，"
-                      f"代码 CATALOG 中不存在）:")
+                print(
+                    f"[提示·文档独有 id] {labels} → {doc_path.name}（{len(stale_in_doc)} 条，代码 CATALOG 中不存在）:"
+                )
                 print("    " + ", ".join(stale_in_doc))
 
     total = len(all_code_ids)
     if problems == 0 and not undocumented:
-        print(f"OK：{total} 条代码用例 id / {len(docs)} 篇文档未发现未豁免差异"
-              + (f"（另有 {warnings} 处文档独有 id 提示）" if warnings else "。"))
+        print(
+            f"OK：{total} 条代码用例 id / {len(docs)} 篇文档未发现未豁免差异"
+            + (f"（另有 {warnings} 处文档独有 id 提示）" if warnings else "。")
+        )
     else:
         print(
             f"\n文档内容差异 {problems} 处；缺少文档映射 {len(undocumented)} 个模块 "

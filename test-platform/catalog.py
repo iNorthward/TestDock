@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 """Pack-discovered case registry: suite aggregation, execution, and navigation."""
+
 import importlib
 import os
 from contextlib import ExitStack, contextmanager
@@ -19,8 +20,10 @@ from pack_registry import case_module_name, case_source_files, load_catalog_exte
 from execution_guard import ExecutionBusy, resource_guard  # noqa: E402
 from execution_jobs import JobCancelled, JobTimedOut, checkpoint  # noqa: E402
 
+
 class RegistryLock:
     """Concurrent executions hold read leases; reload waits for every lease."""
+
     def __init__(self):
         self.condition = threading.Condition(threading.RLock())
         self.readers = {}
@@ -32,9 +35,10 @@ class RegistryLock:
     def read(self, *, wait_for_writers=True):
         owner = threading.get_ident()
         with self.condition:
-            while ((self.writer is not None and self.writer != owner)
-                   or (wait_for_writers and self.waiting_writers and owner not in self.readers and self.writer != owner)):
-                self.condition.wait(.1)
+            while (self.writer is not None and self.writer != owner) or (
+                wait_for_writers and self.waiting_writers and owner not in self.readers and self.writer != owner
+            ):
+                self.condition.wait(0.1)
                 checkpoint()
             self.readers[owner] = self.readers.get(owner, 0) + 1
         try:
@@ -68,8 +72,8 @@ class RegistryLock:
                 raise RuntimeError("执行期间不能重载目录")
             self.waiting_writers += 1
             try:
-                while ((self.writer is not None and self.writer != owner) or self.readers):
-                    self.condition.wait(.1)
+                while (self.writer is not None and self.writer != owner) or self.readers:
+                    self.condition.wait(0.1)
                     checkpoint()
                 self.writer = owner
                 self.depth += 1
@@ -93,6 +97,7 @@ def registry_locked(function):
     def locked(*args, **kwargs):
         with REGISTRY_LOCK:
             return function(*args, **kwargs)
+
     return locked
 
 
@@ -101,6 +106,7 @@ def registry_read(function):
     def locked(*args, **kwargs):
         with REGISTRY_LOCK.read():
             return function(*args, **kwargs)
+
     return locked
 
 
@@ -111,6 +117,7 @@ def registry_view(function):
         # the unchanged catalog from the panel during a long execution.
         with REGISTRY_LOCK.read(wait_for_writers=False):
             return function(*args, **kwargs)
+
     return locked
 
 
@@ -123,8 +130,7 @@ if COMMON_ROOT.is_dir() and str(COMMON_ROOT) not in sys.path:
 
 from case_result_status import normalize_case_result, summarize_cases  # noqa: E402
 from security_helpers import guard_unscoped_write, guard_write_case  # noqa: E402
-from execution_provenance import (capture_code_snapshot, initialize_runtime_snapshot,
-                                  refresh_case_runtime_snapshot)  # noqa: E402
+from execution_provenance import capture_code_snapshot, initialize_runtime_snapshot, refresh_case_runtime_snapshot  # noqa: E402
 
 
 def discover_case_module_names():
@@ -164,8 +170,7 @@ def _resolve_node(node, suites, claimed):
         out["suites"] = [s["id"] for s in suites if s["id"] in set(node["suites"])]
         return out
     parents = set(node.get("parents") or [])
-    matched = [s["id"] for s in suites
-               if s.get("parent") in parents and s["id"] not in claimed]
+    matched = [s["id"] for s in suites if s.get("parent") in parents and s["id"] not in claimed]
     claimed.update(matched)
     out["suites"] = matched
     return out
@@ -197,9 +202,11 @@ def _assign_modules(modules):
     global MODULES, SUITES, GROUPS, _ALL, _CAT, _EXEC
     suites = [s for m in modules for s in m.SUITES]
     cases = [c for m in modules for c in m.CATALOG]
-    for label, ids in (("suite", [s["id"] for s in suites]),
-                       ("case", [c["id"] for c in cases]),
-                       ("runner case", [cid for mod in modules for cid in mod.CAT])):
+    for label, ids in (
+        ("suite", [s["id"] for s in suites]),
+        ("case", [c["id"] for c in cases]),
+        ("runner case", [cid for mod in modules for cid in mod.CAT]),
+    ):
         duplicates = sorted(key for key, count in Counter(ids).items() if count > 1)
         if duplicates:
             raise RuntimeError(f"CATALOG {label} id 重复: " + ", ".join(duplicates))
@@ -263,7 +270,9 @@ def _call_catalog_extensions(method, *args, **kwargs):
 def catalog_section(section_id, force_refresh=False):
     """Return a pack-owned lazy catalog section, if any selected pack provides it."""
     for _pack_id, payload in _call_catalog_extensions(
-        "catalog_section", section_id, force_refresh=force_refresh,
+        "catalog_section",
+        section_id,
+        force_refresh=force_refresh,
     ):
         if payload is not None:
             return payload
@@ -291,9 +300,19 @@ def reload_registry():
 
 def _case_row(c):
     keys = (
-        "id", "suite", "group", "desc", "mode", "payload", "expected", "liveRisk",
-        "requires_unscoped_write_opt_in", "requires_write_opt_in", "write_risk_reason",
-        "regressionNote", "regressionExcluded",
+        "id",
+        "suite",
+        "group",
+        "desc",
+        "mode",
+        "payload",
+        "expected",
+        "liveRisk",
+        "requires_unscoped_write_opt_in",
+        "requires_write_opt_in",
+        "write_risk_reason",
+        "regressionNote",
+        "regressionExcluded",
     )
     row = {k: c[k] for k in keys if k in c}
     if "payload" not in row:
@@ -306,7 +325,8 @@ def _case_write_guard(case):
         return guard_unscoped_write(case["id"])
     if case.get("requires_write_opt_in"):
         return guard_write_case(
-            case["id"], case.get("write_risk_reason") or "该用例可能产生持久化副作用",
+            case["id"],
+            case.get("write_risk_reason") or "该用例可能产生持久化副作用",
         )
     return None
 
@@ -331,8 +351,7 @@ def _ensure_case_identities(case, mod):
 
     for required in case.get("fixture_roles") or []:
         if isinstance(required, dict):
-            get_identity(str(required.get("category") or ""),
-                         str(required.get("role") or "unknown"), required=True)
+            get_identity(str(required.get("category") or ""), str(required.get("role") or "unknown"), required=True)
 
 
 @registry_read
@@ -346,31 +365,55 @@ def exec_case(case_id, execution_options=None):
     case = next((c for c in _ALL if c["id"] == case_id), None)
     if case and case.get("regressionExcluded"):
         note = str(case.get("regressionNote") or "本轮回归范围排除")
-        return normalize_case_result({
-            "id": case_id, "ok": True,
-            "subs": [{"label": case_id, "ok": True, "status": "skipped", "detail": note}],
-        })
+        return normalize_case_result(
+            {
+                "id": case_id,
+                "ok": True,
+                "subs": [{"label": case_id, "ok": True, "status": "skipped", "detail": note}],
+            }
+        )
     if case:
         guarded = _case_write_guard(case)
         if guarded:
             return normalize_case_result({"id": case_id, "ok": True, "subs": [guarded]})
-    policy=PACKS[0].get('execution_policy',{})
-    if case_id in policy.get('isolated_case_ids',[]) and os.environ.get('PLATFORM_ISOLATED_WORKER')!='1':
-        if not case or case.get('mode')!='safe' or case.get('requires_write_opt_in') or case.get('requires_unscoped_write_opt_in'):
-            raise ValueError('hard process isolation is only allowed for explicitly readonly SAFE cases')
+    policy = PACKS[0].get("execution_policy", {})
+    if case_id in policy.get("isolated_case_ids", []) and os.environ.get("PLATFORM_ISOLATED_WORKER") != "1":
+        if (
+            not case
+            or case.get("mode") != "safe"
+            or case.get("requires_write_opt_in")
+            or case.get("requires_unscoped_write_opt_in")
+        ):
+            raise ValueError("hard process isolation is only allowed for explicitly readonly SAFE cases")
         from isolated_runner import run_isolated
-        return normalize_case_result(run_isolated(case_id,execution_options,policy.get('case_timeout_seconds',30),pack_id=PACKS[0]['id']))
+
+        return normalize_case_result(
+            run_isolated(case_id, execution_options, policy.get("case_timeout_seconds", 30), pack_id=PACKS[0]["id"])
+        )
     t0 = time.monotonic()
     try:
         with ExitStack() as contexts:
-            policies = [value for _pack_id, value in _call_catalog_extensions(
-                "execution_resources", case, execution_options or {}) if value is not None]
-            if not policies and case and (case.get("mode") == "live" or case.get("requires_write_opt_in") or case.get("requires_unscoped_write_opt_in")):
-                policies = [{"exclusive": ["pack:"+pack["id"]+":write" for pack in PACKS]}]
-            contexts.enter_context(resource_guard(
-                exclusive=sorted({key for value in policies for key in value.get("exclusive", [])}),
-                shared=sorted({key for value in policies for key in value.get("shared", [])}),
-            ))
+            policies = [
+                value
+                for _pack_id, value in _call_catalog_extensions("execution_resources", case, execution_options or {})
+                if value is not None
+            ]
+            if (
+                not policies
+                and case
+                and (
+                    case.get("mode") == "live"
+                    or case.get("requires_write_opt_in")
+                    or case.get("requires_unscoped_write_opt_in")
+                )
+            ):
+                policies = [{"exclusive": ["pack:" + pack["id"] + ":write" for pack in PACKS]}]
+            contexts.enter_context(
+                resource_guard(
+                    exclusive=sorted({key for value in policies for key in value.get("exclusive", [])}),
+                    shared=sorted({key for value in policies for key in value.get("shared", [])}),
+                )
+            )
             for _pack_id, extension in CATALOG_EXTENSIONS:
                 context = getattr(extension, "case_context", None)
                 if callable(context):
@@ -398,23 +441,29 @@ def exec_case(case_id, execution_options=None):
                 label = "账号池"
             else:
                 label = str(getattr(exc, "case_label", "") or "基础设施")
-            return normalize_case_result({
-                "id": case_id,
-                "ok": None,
-                "status": "incomplete",
-                "subs": [{
-                    "label": label,
+            return normalize_case_result(
+                {
+                    "id": case_id,
                     "ok": None,
                     "status": "incomplete",
-                    "detail": str(exc),
-                }],
+                    "subs": [
+                        {
+                            "label": label,
+                            "ok": None,
+                            "status": "incomplete",
+                            "detail": str(exc),
+                        }
+                    ],
+                    "durationMs": int((time.monotonic() - t0) * 1000),
+                }
+            )
+        return normalize_case_result(
+            {
+                "id": case_id,
+                "error": f"{type(exc).__name__}: {exc}",
                 "durationMs": int((time.monotonic() - t0) * 1000),
-            })
-        return normalize_case_result({
-            "id": case_id,
-            "error": f"{type(exc).__name__}: {exc}",
-            "durationMs": int((time.monotonic() - t0) * 1000),
-        })
+            }
+        )
     if isinstance(result, dict) and "durationMs" not in result:
         result = dict(result)
         result["durationMs"] = int((time.monotonic() - t0) * 1000)
@@ -428,9 +477,11 @@ def selected_cases(mode="safe", suite=None):
     """Use one selection rule for execution and its preflight write checks."""
     if mode not in ("safe", "live"):
         raise ValueError("mode 必须是 safe 或 live")
-    return [case for case in _ALL
-            if (not suite or case.get("suite") == suite)
-            and (mode != "safe" or case["mode"] == "safe")]
+    return [
+        case
+        for case in _ALL
+        if (not suite or case.get("suite") == suite) and (mode != "safe" or case["mode"] == "safe")
+    ]
 
 
 @registry_read
@@ -453,7 +504,9 @@ def run_all(mode="safe", suite=None, execution_options=None):
     for case in selected:
         if case.get("regressionExcluded"):
             guarded = {
-                "label": case["id"], "ok": True, "status": "skipped",
+                "label": case["id"],
+                "ok": True,
+                "status": "skipped",
                 "detail": str(case.get("regressionNote") or "本轮回归范围排除"),
             }
         else:
@@ -480,9 +533,15 @@ def run_all(mode="safe", suite=None, execution_options=None):
         for c in selected:
             checkpoint()
             if c["id"] in blocked:
-                out.append(normalize_case_result({
-                    "id": c["id"], "ok": True, "subs": [blocked[c["id"]]],
-                }))
+                out.append(
+                    normalize_case_result(
+                        {
+                            "id": c["id"],
+                            "ok": True,
+                            "subs": [blocked[c["id"]]],
+                        }
+                    )
+                )
                 continue
             out.append(exec_case(c["id"], execution_options=execution_options or {}))
         # Retain every completed result when cancellation arrives at the end.
@@ -492,11 +551,23 @@ def run_all(mode="safe", suite=None, execution_options=None):
         completed = {row["id"] for row in out}
         for case in selected:
             if case["id"] not in completed:
-                out.append(normalize_case_result({
-                    "id": case["id"], "ok": None, "status": "incomplete",
-                    "subs": [{"label": "执行停止", "ok": None, "status": "incomplete",
-                              "detail": str(exc) + "；未取得完成结果，不推断业务操作已回滚"}],
-                }))
+                out.append(
+                    normalize_case_result(
+                        {
+                            "id": case["id"],
+                            "ok": None,
+                            "status": "incomplete",
+                            "subs": [
+                                {
+                                    "label": "执行停止",
+                                    "ok": None,
+                                    "status": "incomplete",
+                                    "detail": str(exc) + "；未取得完成结果，不推断业务操作已回滚",
+                                }
+                            ],
+                        }
+                    )
+                )
     summary = summarize_cases(out)
     result = {
         "mode": mode,

@@ -16,12 +16,14 @@ import sync_db_schema as schema_sync  # noqa: E402
 def _cache(database="test_sample_project"):
     return {
         "database": database,
-        "tables": [{
-            "name": "demo",
-            "columns": [{"COLUMN_NAME": "id", "COLUMN_TYPE": "bigint"}],
-            "indexes": [],
-            "fks": [],
-        }],
+        "tables": [
+            {
+                "name": "demo",
+                "columns": [{"COLUMN_NAME": "id", "COLUMN_TYPE": "bigint"}],
+                "indexes": [],
+                "fks": [],
+            }
+        ],
     }
 
 
@@ -42,8 +44,7 @@ class SchemaCacheValidationTests(unittest.TestCase):
             (json.dumps({"tables": []}), "缺少有效 database"),
             (json.dumps({"database": "db", "tables": {}}), "tables 必须是数组"),
             (json.dumps({"database": "db", "tables": [None]}), r"tables\[0\] 必须是对象"),
-            (json.dumps({"database": "db", "tables": [{"name": "t"}]}),
-             r"tables\[0\]\.columns 必须是对象数组"),
+            (json.dumps({"database": "db", "tables": [{"name": "t"}]}), r"tables\[0\]\.columns 必须是对象数组"),
         )
         with tempfile.TemporaryDirectory() as td:
             path = Path(td) / "schema.json"
@@ -82,8 +83,10 @@ class SchemaCacheValidationTests(unittest.TestCase):
             original = json.dumps(_cache(), ensure_ascii=False)
             path.write_text(original, encoding="utf-8")
             current = {"database": "staging_db", "tables": []}
-            with patch.object(schema_sync, "SCHEMA_CACHE_FILE", path), \
-                    patch.object(schema_sync, "fetch_current_schema_with_progress", return_value=current):
+            with (
+                patch.object(schema_sync, "SCHEMA_CACHE_FILE", path),
+                patch.object(schema_sync, "fetch_current_schema_with_progress", return_value=current),
+            ):
                 with self.assertRaisesRegex(ValueError, "拒绝覆盖缓存"):
                     schema_sync.sync_schema_with_progress(conn=object())
             self.assertEqual(path.read_text(encoding="utf-8"), original)

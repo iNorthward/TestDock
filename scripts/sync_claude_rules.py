@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """兼容入口：请改用 scripts/sync_agent_rules.py。"""
+
 from __future__ import annotations
 
 import runpy

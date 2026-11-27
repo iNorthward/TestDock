@@ -1,0 +1,21 @@
+# Developer tooling only. The platform has no build step and is not an installable package.
+[tool.ruff]
+target-version = "py39"
+line-length = 120
+# Pack sources follow their owning project's style; this gate covers platform-owned code only.
+extend-exclude = ["packs", "data", "artifacts", ".run", ".execution-locks"]
+
+[tool.ruff.format]
+quote-style = "double"
+line-ending = "lf"
+# Code samples inside the manuals are reviewed as prose and stay as written.
+exclude = ["*.md"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "B"]
+ignore = [
+    # Line length is the formatter's job; long strings and comments stay readable as written.
+    "E501",
+    # Entry points extend sys.path before importing Core modules. Remove once Core is an importable package.
+    "E402",
+]

@@ -1,4 +1,5 @@
 """Resolve optional project-pack knowledge, data and artifact roots for core code."""
+
 from __future__ import annotations
 
 from pathlib import Path
