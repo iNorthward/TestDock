@@ -216,6 +216,7 @@
     "test-platform/server.py": "44eeb2de15f328394e74c79a2f50644f7c0c5fc5513f66c01a9719d08f3113de",
     "test-platform/ui-scenes-demo.html": "9000d453eeb5e4577ffabde700503840261a1310af461ca98cac572e5a02f059",
     "test-platform/ui-scenes.html": "717c55e36594a15d8e0a542e014c402180e77c2ac48e3b37e7720f73e9000ae9",
+    "tests/README.md": "0d69ff64d49e9cf4ab51cff02796f813c941af10787773f42666a1ca2b515654",
     "tests/_platform_paths.py": "81a3ca73fd2db99089842ff04a0a7c359a177a41c304553ade0b5257044fab2e",
     "tests/identity_fixtures.py": "35a4921a3f7146d46552ee30fd1b0a49fa319b66c76c9a73bbd941816dd2c320",
     "tests/test_adapter_recipes.py": "5b0b2f8f0147c3ad84cd199f2baaa9bc1ba943b8dce6dd69f801f4a3172783bd",
