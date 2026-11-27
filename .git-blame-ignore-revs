@@ -1,0 +1,2 @@
+# Repository-wide ruff formatting; behaviour-neutral (AST-identical) apart from the lint fixes listed in the commit message.
+cc4ac4af22d7e8cffb3408a3180f858849a5cd90
