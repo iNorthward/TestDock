@@ -137,7 +137,7 @@ test('error log GET stream sends session header and releases the reader', async 
     assert.equal(calls[1][1].method, 'GET');
     assert.equal(calls[1][1].headers.get('X-TestDock-Token'), 'synthetic-stream-token');
     assert.equal(cancelled, true);
-    const page = require('node:fs').readFileSync(require('node:path').join(__dirname,'../test-platform/insights.html'),'utf8');
+    const page = require('node:fs').readFileSync(require('node:path').join(__dirname,'../assets/insights.js'),'utf8');
     assert.doesNotMatch(page, /new\s+EventSource\s*\(/);
     assert.match(page, /errorLogEs=TestDockSecurity\.getEvents\(url\)/);
   } finally { global.fetch = previous; }
@@ -195,9 +195,9 @@ test('panel shows pending reload and refreshes after the catalog revision advanc
 
 test('Core diagnostic tabs and deep links stay available without Pack capabilities', async () => {
   const vm=require('node:vm'),fs=require('node:fs'),path=require('node:path');
-  const page=fs.readFileSync(path.join(__dirname,'../test-platform/insights.html'),'utf8');
+  const page=fs.readFileSync(path.join(__dirname,'../assets/insights.js'),'utf8');
   const setup=page.slice(page.indexOf('const allowedTabs='),page.indexOf('function switchTab('));
-  const init=page.slice(page.indexOf('(async function init(){'),page.lastIndexOf('</script>'));
+  const init=page.slice(page.indexOf('(async function init(){'),page.length);
   for(const diagnostics of [[],['contract','database','error_log'],null]) {
     const tabs=['inspect','coverage','db-inspection','error-log'].map(tab=>({dataset:{tab},hidden:false}));
     const context=vm.createContext({Set,URLSearchParams,location:{search:'?tab=db-inspection'},console,
@@ -211,7 +211,7 @@ test('Core diagnostic tabs and deep links stay available without Pack capabiliti
 
 test('unconfigured diagnostics show setup guidance without offering execution',()=>{
   const vm=require('node:vm'),fs=require('node:fs'),path=require('node:path');
-  const page=fs.readFileSync(path.join(__dirname,'../test-platform/insights.html'),'utf8');
+  const page=fs.readFileSync(path.join(__dirname,'../assets/insights.js'),'utf8');
   const source=page.slice(page.indexOf('const allowedTabs='),page.indexOf('function switchTab('));
   const box={replaceChildren(){this.children=[];},append(...nodes){this.children.push(...nodes);}};
   const context=vm.createContext({Set,$:()=>box,el:tag=>({tag})});vm.runInContext(source,context);

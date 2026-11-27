@@ -168,7 +168,8 @@
         "assets/themes/*.css",
         "assets/security-client.js",
         "assets/workspace-shell.js",
-        "assets/reference-workspace.css"
+        "assets/reference-workspace.css",
+        "assets/insights.js"
       ],
       "python": [
         "test_panel_pack_labels"
@@ -177,7 +178,8 @@
         "tests/test_execution_client.js",
         "tests/test_workbench_components.js",
         "tests/test_theme_contract.js",
-        "tests/test_security_client.js"
+        "tests/test_security_client.js",
+        "tests/test_insights_script.js"
       ]
     },
     "ui-scenes": {

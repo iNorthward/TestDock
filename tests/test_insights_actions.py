@@ -111,7 +111,7 @@ class InsightsActionsTest(unittest.TestCase):
 
     def test_server_and_insights_page_are_wired_to_the_action_payload(self):
         server = (ROOT / "test-platform" / "server.py").read_text(encoding="utf-8")
-        page = (ROOT / "test-platform" / "insights.html").read_text(encoding="utf-8")
+        page = (ROOT / "assets" / "insights.js").read_text(encoding="utf-8")
         self.assertIn('@_route(_GET_ROUTES, "/api/insights/actions")', server)
         self.assertIn("build_action_sections(coverage, scorecard, issue_runs, run_details)", server)
         self.assertIn("api('/api/insights/actions')", page)
@@ -121,7 +121,7 @@ class InsightsActionsTest(unittest.TestCase):
 
     def test_partial_source_failures_keep_repair_hints_visible(self):
         server = (ROOT / "test-platform" / "server.py").read_text(encoding="utf-8")
-        page = (ROOT / "test-platform" / "insights.html").read_text(encoding="utf-8")
+        page = (ROOT / "assets" / "insights.js").read_text(encoding="utf-8")
         self.assertIn(
             "覆盖索引不可用；配置 PLATFORM_PACK_DATA_DIR 后运行 python3 scripts/gen_apifox_coverage_wiki.py 生成。",
             server,
@@ -134,7 +134,7 @@ class InsightsActionsTest(unittest.TestCase):
         self.assertIn("行动清单暂不可用；可查看下方覆盖视图与回归历史。", page)
 
     def test_recent_issues_precede_module_collapsed_gap_lists(self):
-        page = (ROOT / "test-platform" / "insights.html").read_text(encoding="utf-8")
+        page = (ROOT / "assets" / "insights.js").read_text(encoding="utf-8")
         recent = page.index("addGroup(`近期失败 / 跳过 / 未完成 ·")
         uncovered = page.index("addGroup(`未覆盖接口 ·")
         candidates = page.index("addGroup(`候选未落地 ·")
@@ -153,7 +153,7 @@ class InsightsActionsTest(unittest.TestCase):
         )
 
     def test_optional_capability_empty_states_name_missing_items_and_next_commands(self):
-        page = (ROOT / "test-platform" / "insights.html").read_text(encoding="utf-8")
+        page = (ROOT / "assets" / "insights.js").read_text(encoding="utf-8")
         self.assertIn("缺少配置名：${apifoxMissingConfig.join('、')}", page)
         self.assertIn("python3 scripts/run_apifox_inspection.py", page)
         self.assertIn("缺少配置名 PLATFORM_PACK_DATA_DIR", page)
