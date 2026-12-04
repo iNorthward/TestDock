@@ -225,7 +225,9 @@ def derive_for_op(method: str, path: str, spec: dict, cov: dict, wire_profile=_N
     if wire_profile is _NO_WIRE_PROFILE:
         wire_profile = active_wire_profile()
     wire_extra, wire_map = (
-        wire_type_profile.wire_candidates(ep, spec, wire_profile) if kind not in ("file", "no_content", "unresolved") else ([], {})
+        wire_type_profile.wire_candidates(ep, spec, wire_profile)
+        if kind not in ("file", "no_content", "unresolved")
+        else ([], {})
     )
     for candidate in candidates:
         # Pack 画像已声明线型的字段不再待确认；字段条目带上命中的规则

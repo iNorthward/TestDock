@@ -103,7 +103,13 @@ class CheckWireTests(unittest.TestCase):
             rule(id="ids", name="^id$", wire="int64_string"),
             rule(id="code", field="code", wire="json_integer", enum=[0, 40100]),
             rule(id="amount", operations=[ITEMS], field="data.records[].amount", wire="decimal_string", empty=["null"]),
-            rule(id="remark", operations=[ITEMS], field="data.records[].remark", wire="json_string", empty=["absent", "empty_string"]),
+            rule(
+                id="remark",
+                operations=[ITEMS],
+                field="data.records[].remark",
+                wire="json_string",
+                empty=["absent", "empty_string"],
+            ),
             rule(id="fee", operations=[ITEMS], field="data.records[].fee", wire="json_number", empty=["zero"]),
             rule(id="ts", operations=[ITEMS], field="data.records[].createdAt", wire="epoch_millis", empty=[]),
         )
@@ -118,9 +124,7 @@ class CheckWireTests(unittest.TestCase):
         self.assertEqual((check.status, check.ok), ("passed", True), check.errors + check.gaps)
         self.assertEqual(check.values["data.records[0].id"], 7)
         self.assertEqual(check.values["data.records[0].amount"].as_tuple(), Decimal("1.50").as_tuple())
-        self.assertEqual(
-            check.values["data.records[0].createdAt"], datetime.fromtimestamp(1700000000, tz=timezone.utc)
-        )
+        self.assertEqual(check.values["data.records[0].createdAt"], datetime.fromtimestamp(1700000000, tz=timezone.utc))
         outcomes = {entry["path"]: entry["outcome"] for entry in check.fields}
         self.assertEqual(outcomes["data.records[0].fee"], "empty:zero")
         self.assertEqual(outcomes["data.records[0].remark"], "empty:empty_string")
@@ -198,7 +202,9 @@ class CheckWireTests(unittest.TestCase):
             check = wp.check_wire({"tradeTime": "2026-01-01 00:00:00"}, ITEMS, profile=p)
             self.assertEqual(check.status, "incomplete")
             self.assertIn("未注册", check.detail())
-            wire.register_wire_rule("example_time_text", lambda value: value if type(value) is str and len(value) == 19 else None)
+            wire.register_wire_rule(
+                "example_time_text", lambda value: value if type(value) is str and len(value) == 19 else None
+            )
             self.assertEqual(wp.check_wire({"tradeTime": "2026-01-01 00:00:00"}, ITEMS, profile=p).status, "passed")
             self.assertEqual(wp.check_wire({"tradeTime": 1}, ITEMS, profile=p).status, "failed")
 
@@ -207,8 +213,12 @@ class CheckWireTests(unittest.TestCase):
             rule(direction="request", operations=["POST /v1/items"], field="amount", wire="json_number"),
             rule(name="^amount$", wire="decimal_string"),
         )
-        self.assertEqual(wp.check_wire({"amount": 1.5}, "POST /v1/items", direction="request", profile=p).status, "passed")
-        self.assertEqual(wp.check_wire({"amount": "1.5"}, "POST /v1/items", direction="request", profile=p).status, "failed")
+        self.assertEqual(
+            wp.check_wire({"amount": 1.5}, "POST /v1/items", direction="request", profile=p).status, "passed"
+        )
+        self.assertEqual(
+            wp.check_wire({"amount": "1.5"}, "POST /v1/items", direction="request", profile=p).status, "failed"
+        )
         self.assertEqual(wp.check_wire({"amount": "1.5"}, "POST /v1/items", profile=p).status, "passed")
         with self.assertRaises(ValueError):
             wp.check_wire({}, ITEMS, direction="db", profile=p)

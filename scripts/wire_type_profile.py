@@ -197,7 +197,7 @@ def load_samples(pairs, directory) -> list[tuple[str, object, str]]:
     samples = []
     for pair in pairs or []:
         if "=" not in pair:
-            raise ValueError(f"--sample 须写成 \"METHOD /path=文件\"：{pair}")
+            raise ValueError(f'--sample 须写成 "METHOD /path=文件"：{pair}')
         operation, file_name = pair.split("=", 1)
         path = Path(file_name).expanduser()
         try:
@@ -215,7 +215,7 @@ def load_samples(pairs, directory) -> list[tuple[str, object, str]]:
             except (OSError, json.JSONDecodeError) as exc:
                 raise ValueError(f"无法读取样本 {path}: {exc}") from exc
             if not isinstance(wrapper, dict) or not isinstance(wrapper.get("operation"), str) or "body" not in wrapper:
-                raise ValueError(f"样本 {path} 须写成 {{\"operation\": \"GET /x\", \"body\": ...}}")
+                raise ValueError(f'样本 {path} 须写成 {{"operation": "GET /x", "body": ...}}')
             samples.append((wrapper["operation"].strip(), wrapper["body"], str(path)))
     for operation, _, source in samples:
         if not re.fullmatch(r"(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS) /\S*", operation):
@@ -331,29 +331,54 @@ def analyse(document: dict, profile, samples=(), prefix: str = "") -> dict:
             continue
         # 空串不参与类型判断：对 json_string 它是合法值，对其他规则它是一种空值表示
         wire, reason = suggest_wire(non_empty, declared)
-        mixed = bool(non_empty & {"integer", "number"}) and bool(non_empty & {"string", "string-int", "string-decimal", "string-exp"})
+        mixed = bool(non_empty & {"integer", "number"}) and bool(
+            non_empty & {"string", "string-int", "string-decimal", "string-exp"}
+        )
         if mixed:
             conflicts.append(
-                {"type": "sample_mixed", "operation": operation, "path": path, "observed": dict(classes),
-                 "note": "同一字段样本混有数字与字符串"}
+                {
+                    "type": "sample_mixed",
+                    "operation": operation,
+                    "path": path,
+                    "observed": dict(classes),
+                    "note": "同一字段样本混有数字与字符串",
+                }
             )
         if oas:
             kind = declared.split("/", 1)[0]
             incompatible = [name for name in non_empty if kind not in _COMPATIBLE.get(name, {kind})]
             if incompatible:
                 conflicts.append(
-                    {"type": "oas_sample_mismatch", "operation": operation, "path": path, "declared": declared,
-                     "observed": dict(classes), "note": f"OAS 声明 {declared}，样本出现 {sorted(incompatible)}"}
+                    {
+                        "type": "oas_sample_mismatch",
+                        "operation": operation,
+                        "path": path,
+                        "declared": declared,
+                        "observed": dict(classes),
+                        "note": f"OAS 声明 {declared}，样本出现 {sorted(incompatible)}",
+                    }
                 )
             if classes.get("null") and not oas["nullable"]:
                 conflicts.append(
-                    {"type": "oas_sample_mismatch", "operation": operation, "path": path, "declared": declared,
-                     "observed": dict(classes), "note": "OAS 未声明 nullable，样本出现 null"}
+                    {
+                        "type": "oas_sample_mismatch",
+                        "operation": operation,
+                        "path": path,
+                        "declared": declared,
+                        "observed": dict(classes),
+                        "note": "OAS 未声明 nullable，样本出现 null",
+                    }
                 )
             if absent and oas["required"]:
                 conflicts.append(
-                    {"type": "oas_sample_mismatch", "operation": operation, "path": path, "declared": declared,
-                     "observed": {"absent": absent}, "note": "OAS 声明 required，样本里有缺失"}
+                    {
+                        "type": "oas_sample_mismatch",
+                        "operation": operation,
+                        "path": path,
+                        "declared": declared,
+                        "observed": {"absent": absent},
+                        "note": "OAS 声明 required，样本里有缺失",
+                    }
                 )
         # 画像已有规则时，用样本反证它
         rule = conflict = None
@@ -361,7 +386,11 @@ def analyse(document: dict, profile, samples=(), prefix: str = "") -> dict:
             rule, conflict = profile.resolve("response", path, slot["key"], operation=operation)
         if rule is not None:
             parser = parsers.get(rule.wire)
-            rejected = [value for value in slot.get("values", []) if value is not None and value != "" and parser and parser(value) is None]
+            rejected = [
+                value
+                for value in slot.get("values", [])
+                if value is not None and value != "" and parser and parser(value) is None
+            ]
             notes = []
             if parser is None:
                 notes.append(f"规则 {rule.wire} 在本进程未注册，无法对照")
@@ -375,8 +404,14 @@ def analyse(document: dict, profile, samples=(), prefix: str = "") -> dict:
                 notes.append("样本出现空串，规则 empty 未包含 empty_string")
             if notes:
                 conflicts.append(
-                    {"type": "profile_sample_mismatch", "operation": operation, "path": path, "ruleId": rule.id,
-                     "observed": dict(classes), "note": "；".join(notes)}
+                    {
+                        "type": "profile_sample_mismatch",
+                        "operation": operation,
+                        "path": path,
+                        "ruleId": rule.id,
+                        "observed": dict(classes),
+                        "note": "；".join(notes),
+                    }
                 )
             continue
         if conflict:
@@ -398,8 +433,12 @@ def analyse(document: dict, profile, samples=(), prefix: str = "") -> dict:
     for name, kinds in sorted(declared_by_name.items()):
         if len(kinds) > 1:
             conflicts.append(
-                {"type": "same_name_mismatch", "key": name, "declared": sorted(kinds),
-                 "note": f"同名字段 {name} 在不同接口的 OAS 声明不同：{sorted(kinds)}"}
+                {
+                    "type": "same_name_mismatch",
+                    "key": name,
+                    "declared": sorted(kinds),
+                    "note": f"同名字段 {name} 在不同接口的 OAS 声明不同：{sorted(kinds)}",
+                }
             )
     suggested_by_name: dict = defaultdict(set)
     for item in suggestions.values():
@@ -408,16 +447,28 @@ def analyse(document: dict, profile, samples=(), prefix: str = "") -> dict:
     for name, wires in sorted(suggested_by_name.items()):
         if len(wires) > 1:
             conflicts.append(
-                {"type": "same_name_mismatch", "key": name, "observed": sorted(wires),
-                 "note": f"同名字段 {name} 在不同接口的样本线型不同：{sorted(wires)}"}
+                {
+                    "type": "same_name_mismatch",
+                    "key": name,
+                    "observed": sorted(wires),
+                    "note": f"同名字段 {name} 在不同接口的样本线型不同：{sorted(wires)}",
+                }
             )
 
     # 画像冲突与落空
     seen_conflicts = set()
-    for (operation, direction, path), (rule, conflict) in resolved.items():
+    for (operation, direction, path), (_rule, conflict) in resolved.items():
         if conflict and conflict not in seen_conflicts:
             seen_conflicts.add(conflict)
-            conflicts.append({"type": "profile_conflict", "operation": operation, "direction": direction, "path": path, "note": conflict})
+            conflicts.append(
+                {
+                    "type": "profile_conflict",
+                    "operation": operation,
+                    "direction": direction,
+                    "path": path,
+                    "note": conflict,
+                }
+            )
     if profile is not None:
         used = {rule.id for rule, _ in resolved.values() if rule is not None}
         for rule in profile.rules:
@@ -425,8 +476,12 @@ def analyse(document: dict, profile, samples=(), prefix: str = "") -> dict:
                 continue
             sampled = any(rule.in_scope(op) for op in sample_ops)
             conflicts.append(
-                {"type": "profile_unmatched", "ruleId": rule.id, "direction": rule.direction,
-                 "note": "规则没有匹配到 OAS 中的任何字段" + ("（样本里可能有）" if sampled else "")}
+                {
+                    "type": "profile_unmatched",
+                    "ruleId": rule.id,
+                    "direction": rule.direction,
+                    "note": "规则没有匹配到 OAS 中的任何字段" + ("（样本里可能有）" if sampled else ""),
+                }
             )
         unknown = sorted({rule.wire for rule in profile.rules if rule.wire and rule.wire not in BUILTIN_WIRE_RULES})
     else:
@@ -448,7 +503,13 @@ def analyse(document: dict, profile, samples=(), prefix: str = "") -> dict:
         "projectRules": unknown,
         "suggestedRules": _suggested_rules(suggestions),
         "unsuggested": [
-            {"operation": op, "path": path, "reason": item["reason"], "observed": item["observed"], "declared": item["declared"]}
+            {
+                "operation": op,
+                "path": path,
+                "reason": item["reason"],
+                "observed": item["observed"],
+                "declared": item["declared"],
+            }
             for (op, path), item in sorted(suggestions.items())
             if not item["wire"]
         ],
@@ -475,15 +536,25 @@ def _suggested_rules(suggestions: dict) -> list[dict]:
         if len(policies) == 1 and len(operations) > 1:
             wire, empty = next(iter(policies))
             out.append(
-                {"direction": "response", "name": f"^{re.escape(name)}$", "wire": wire, "empty": list(empty),
-                 "evidence": f"待核实（统计建议）：{len(operations)} 个接口样本 {dict(observed)}"}
+                {
+                    "direction": "response",
+                    "name": f"^{re.escape(name)}$",
+                    "wire": wire,
+                    "empty": list(empty),
+                    "evidence": f"待核实（统计建议）：{len(operations)} 个接口样本 {dict(observed)}",
+                }
             )
             continue
         for operation, path, item in sorted(entries, key=lambda entry: (entry[0], entry[1])):
             out.append(
-                {"direction": "response", "operations": [operation], "field": path, "wire": item["wire"],
-                 "empty": item["empty"],
-                 "evidence": f"待核实（统计建议）：样本 {item['observed']}；OAS {item['declared']}"}
+                {
+                    "direction": "response",
+                    "operations": [operation],
+                    "field": path,
+                    "wire": item["wire"],
+                    "empty": item["empty"],
+                    "evidence": f"待核实（统计建议）：样本 {item['observed']}；OAS {item['declared']}",
+                }
             )
     return out
 
@@ -513,9 +584,7 @@ def wire_candidates(operation: str, spec: dict, profile) -> tuple[list[dict], di
             continue
         attention = wire_attention(field_schema)
         if conflict or attention:
-            gaps.append(
-                {"path": path, "oasDeclared": _declared(field_schema), "reason": conflict or attention}
-            )
+            gaps.append({"path": path, "oasDeclared": _declared(field_schema), "reason": conflict or attention})
     out = []
     if declared:
         out.append(
@@ -555,15 +624,22 @@ def _print_show(profile, report):
         print(f"wire_profile 规则 {len(profile.rules)} 条（越靠上越具体）：\n")
         for rule in sorted(profile.rules, key=lambda item: (item.direction, item.rank), reverse=True):
             scope = (
-                ",".join(rule.operations) if rule.operations else f"path~{rule.path}" if rule.path
-                else f"table={rule.table}" if rule.table else "全局"
+                ",".join(rule.operations)
+                if rule.operations
+                else f"path~{rule.path}"
+                if rule.path
+                else f"table={rule.table}"
+                if rule.table
+                else "全局"
             )
             selector = rule.field if rule.field is not None else f"name~{rule.name}"
             policy = rule.wire or rule.db_type
             print(f"  [{rule.direction}] {rule.id}: {scope} {selector} → {policy} empty={list(rule.empty)}")
     if report:
-        print(f"\nOAS 字段 {report['fieldCount']} 个，画像覆盖 {report['covered']} 个；"
-              f"需确认未覆盖 {len(report['needsConfirmation'])} 个。")
+        print(
+            f"\nOAS 字段 {report['fieldCount']} 个，画像覆盖 {report['covered']} 个；"
+            f"需确认未覆盖 {len(report['needsConfirmation'])} 个。"
+        )
         if report["projectRules"]:
             print(f"引用的 Pack 注册规则（须在 install() 里 register_wire_rule）：{report['projectRules']}")
 
@@ -591,7 +667,9 @@ def _print_suggest(report):
     if report["needsConfirmation"]:
         print(f"\n需要确认线型、但画像与样本都没覆盖的字段 {len(report['needsConfirmation'])} 个：")
         for item in report["needsConfirmation"][:40]:
-            print(f"  - [{item['direction']}] {item['operation']} {item['path']}（{item['declared']}）：{item['attention']}")
+            print(
+                f"  - [{item['direction']}] {item['operation']} {item['path']}（{item['declared']}）：{item['attention']}"
+            )
         if len(report["needsConfirmation"]) > 40:
             print("  ... 用 --json 查看完整列表")
 

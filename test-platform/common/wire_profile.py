@@ -195,9 +195,7 @@ def _rule(index, raw):
 
     empty = raw.get("empty")
     if not isinstance(empty, list) or any(item not in EMPTY_FORMS for item in empty) or len(set(empty)) != len(empty):
-        raise WireProfileError(
-            f"{where}.empty 必须是 {'/'.join(EMPTY_FORMS)} 组成的不重复数组；字段不允许空值时写 []"
-        )
+        raise WireProfileError(f"{where}.empty 必须是 {'/'.join(EMPTY_FORMS)} 组成的不重复数组；字段不允许空值时写 []")
     if direction == "db" and "absent" in empty:
         raise WireProfileError(f"{where}.empty 不能含 absent：DB 行总带着查询选出的列")
     values["empty"] = tuple(empty)
@@ -464,7 +462,9 @@ def check_wire(payload, operation, *, direction="response", fields=None, profile
         check.fields.append(_apply(check, rule, value, concrete, parsers))
     for rule in profile.exact_rules(direction, operation=operation):
         # 已出现的值在上面逐个检查过；这里只找缺失的落点（含数组里个别项缺字段）
-        best, conflict = profile.resolve(direction, rule.field, parse_field_path(rule.field)[-1][0], operation=operation)
+        best, conflict = profile.resolve(
+            direction, rule.field, parse_field_path(rule.field)[-1][0], operation=operation
+        )
         if conflict or best is not rule:
             continue
         places, unreachable = _locate(payload, rule.field)

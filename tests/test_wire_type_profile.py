@@ -44,17 +44,35 @@ ROW = {
 
 
 def document():
-    page = envelope({"type": "object", "properties": {"records": {"type": "array", "items": ROW}, "total": {"type": "integer", "format": "int64"}}})
+    page = envelope(
+        {
+            "type": "object",
+            "properties": {"records": {"type": "array", "items": ROW}, "total": {"type": "integer", "format": "int64"}},
+        }
+    )
     detail = envelope({"type": "object", "properties": {"id": {"type": "string"}, "amount": {"type": "number"}}})
     return {
         "openapi": "3.0.0",
         "paths": {
-            "/v1/items": {"get": {"parameters": [{"name": "current", "in": "query", "schema": {"type": "integer"}}],
-                                  "responses": {"200": {"content": {"application/json": {"schema": page}}}}}},
+            "/v1/items": {
+                "get": {
+                    "parameters": [{"name": "current", "in": "query", "schema": {"type": "integer"}}],
+                    "responses": {"200": {"content": {"application/json": {"schema": page}}}},
+                }
+            },
             "/v1/items/{id}": {"get": {"responses": {"200": {"content": {"application/json": {"schema": detail}}}}}},
-            "/v1/items/create": {"post": {"requestBody": {"content": {"application/json": {"schema": {
-                "type": "object", "properties": {"amount": {"type": "number"}}}}}},
-                "responses": {"200": {"content": {"application/json": {"schema": envelope({"type": "boolean"})}}}}}},
+            "/v1/items/create": {
+                "post": {
+                    "requestBody": {
+                        "content": {
+                            "application/json": {
+                                "schema": {"type": "object", "properties": {"amount": {"type": "number"}}}
+                            }
+                        }
+                    },
+                    "responses": {"200": {"content": {"application/json": {"schema": envelope({"type": "boolean"})}}}},
+                }
+            },
         },
     }
 
@@ -103,18 +121,36 @@ class SuggestTests(unittest.TestCase):
         decoded = lossless_json_loads('[1, 1.50, "1", "1.5", "1e3", "", "x", true, null]')
         self.assertEqual(
             [tool.value_class(value) for value in decoded],
-            ["integer", "number", "string-int", "string-decimal", "string-exp", "string-empty", "string", "boolean", "null"],
+            [
+                "integer",
+                "number",
+                "string-int",
+                "string-decimal",
+                "string-exp",
+                "string-empty",
+                "string",
+                "boolean",
+                "null",
+            ],
         )
 
     def test_suggestions_follow_samples_and_oas_together(self):
-        page = {"code": 0, "data": {"total": "2", "records": [
-            {"id": "9007199254740993", "amount": "1.50", "name": "a", "status": 1},
-            {"id": "2", "amount": None, "status": 2},
-        ]}}
+        page = {
+            "code": 0,
+            "data": {
+                "total": "2",
+                "records": [
+                    {"id": "9007199254740993", "amount": "1.50", "name": "a", "status": 1},
+                    {"id": "2", "amount": None, "status": 2},
+                ],
+            },
+        }
         detail = {"code": 0, "data": {"id": "5", "amount": "3.00"}}
         report = self.analyse([self.sample("GET /v1/items", page), self.sample("GET /v1/items/{id}", detail)])
         suggested = report["suggestedRules"]
-        by_field = {(tuple(item.get("operations", [])), item.get("field") or item.get("name")): item for item in suggested}
+        by_field = {
+            (tuple(item.get("operations", [])), item.get("field") or item.get("name")): item for item in suggested
+        }
         record_id = by_field[(("GET /v1/items",), "data.records[].id")]
         self.assertEqual(record_id["wire"], "int64_string")
         self.assertEqual(record_id["empty"], [])
@@ -133,7 +169,9 @@ class SuggestTests(unittest.TestCase):
     def test_mixed_samples_are_reported_without_a_suggestion(self):
         page = {"code": 0, "data": {"records": [{"id": 1, "amount": 1}, {"id": "9007199254740993", "amount": 2}]}}
         report = self.analyse([self.sample("GET /v1/items", page)])
-        self.assertTrue(any(item["type"] == "sample_mixed" and item["path"] == "data.records[].id" for item in report["conflicts"]))
+        self.assertTrue(
+            any(item["type"] == "sample_mixed" and item["path"] == "data.records[].id" for item in report["conflicts"])
+        )
         self.assertTrue(any(item["path"] == "data.records[].id" for item in report["unsuggested"]))
         self.assertFalse(any(item.get("field") == "data.records[].id" for item in report["suggestedRules"]))
 
@@ -144,11 +182,13 @@ class SuggestTests(unittest.TestCase):
         self.assertIn("Pack 注册", reasons["data.records[].createTime"])
 
     def test_profile_is_checked_against_samples_and_oas(self):
-        declaration = {"rules": [
-            rule(id="ids", name="^id$", wire="int64_string"),
-            rule(id="amount", operations=["GET /v1/items"], field="data.records[].amount", wire="decimal_string"),
-            rule(id="ghost", operations=["GET /v1/none"], field="x", wire="json_string"),
-        ]}
+        declaration = {
+            "rules": [
+                rule(id="ids", name="^id$", wire="int64_string"),
+                rule(id="amount", operations=["GET /v1/items"], field="data.records[].amount", wire="decimal_string"),
+                rule(id="ghost", operations=["GET /v1/none"], field="x", wire="json_string"),
+            ]
+        }
         page = {"code": 0, "data": {"records": [{"id": 1, "amount": None}]}}
         report = self.analyse([self.sample("GET /v1/items", page)], declaration)
         notes = {(item["type"], item.get("ruleId")): item["note"] for item in report["conflicts"]}
@@ -203,12 +243,16 @@ class RCandidateTests(unittest.TestCase):
         self.assertEqual(candidates["field_contract"]["tier"], "confirm")
 
     def test_declared_fields_become_mechanical_assertions(self):
-        profile = wp.build_wire_profile({"rules": [
-            rule(id="ids", name="^id$", wire="int64_string"),
-            rule(id="money", name="^amount$", wire="decimal_string", empty=["null"]),
-            rule(id="time", path="^/v1/", name="^createTime$", wire="epoch_millis"),
-            rule(id="ints", name="^(code|total)$", wire="json_integer"),
-        ]})
+        profile = wp.build_wire_profile(
+            {
+                "rules": [
+                    rule(id="ids", name="^id$", wire="int64_string"),
+                    rule(id="money", name="^amount$", wire="decimal_string", empty=["null"]),
+                    rule(id="time", path="^/v1/", name="^createTime$", wire="epoch_millis"),
+                    rule(id="ints", name="^(code|total)$", wire="json_integer"),
+                ]
+            }
+        )
         result = gen_r.derive_for_op("GET", "/v1/items", self.spec, {}, profile)
         candidates = self.kinds(result)
         contract = candidates["wire_field_contract"]
@@ -227,11 +271,15 @@ class RCandidateTests(unittest.TestCase):
         self.assertEqual(by_name["id"]["wireProfile"]["ruleId"], "ids")
 
     def test_partial_profile_keeps_the_rest_as_gaps_and_conflicts_never_assert(self):
-        profile = wp.build_wire_profile({"rules": [
-            rule(id="ids", name="^id$", wire="int64_string"),
-            rule(id="a", name="^amount$", wire="decimal_string"),
-            rule(id="b", name="^am.*$", wire="json_number"),
-        ]})
+        profile = wp.build_wire_profile(
+            {
+                "rules": [
+                    rule(id="ids", name="^id$", wire="int64_string"),
+                    rule(id="a", name="^amount$", wire="decimal_string"),
+                    rule(id="b", name="^am.*$", wire="json_number"),
+                ]
+            }
+        )
         result = gen_r.derive_for_op("GET", "/v1/items", self.spec, {}, profile)
         candidates = self.kinds(result)
         gaps = {item["path"]: item["reason"] for item in candidates["wire_profile_gap"]["wireGaps"]}
