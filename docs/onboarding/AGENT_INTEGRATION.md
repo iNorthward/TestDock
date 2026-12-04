@@ -135,6 +135,8 @@ runner 先验证 HTTP 状态、信封、字段是否存在、原始 JSON 类型�
 4. `--show` 核对覆盖数，再跑 `gen_r_series_candidates.py`：已声明字段出 `wire_field_contract`（可直接落地），其余出 `wire_profile_gap` 并列入 inputGaps。
 5. runner 用 `wire_profile.check_wire(body, "GET /path")` 判原始线型，结果的 `as_sub()` 直接作子断言；DB 行用 `check_db_row(row, "表名")`。画像缺失、字段未声明、数组为空都是 incomplete，不算通过。交付前做一次故障注入：改坏一个已声明字段的线型，确认结果从 passed 变为 failed。
 
+写 E（异常与安全）案例前声明分层错误契约：运行 `scripts/error_contract_profile.py --suggest`（有真实错误响应样本时加 `--samples <文件或目录>`），核对网关、框架、业务三层各自的 body 形状、码字段与类别后写入 pack.json 的 `error_contract`，再用 `--show` 确认已声明的类别。业务码的类别以源码或接口文档为准，工具只给证据；HTTP 200 + 业务失败码的项目同时声明 `success`。没有契约时认证与参数校验类 E 候选停在 confirm，断言返回 incomplete。E 断言用 `security_helpers.sub_error_expect(case_id, body, http_status=status, expect=候选的 errorExpect)`，不要在案例里自列拒绝码。已用 `register_auth_reject_codes` 的 Pack 可继续使用，契约覆盖不到的响应仍按旧码判定。
+
 缺配置、未执行或跳过使用 ok=None；ok=False 表示真实失败，会优先归类为 failed。不要把 status=incomplete 与 ok=False 混用。
 
 返回例子：

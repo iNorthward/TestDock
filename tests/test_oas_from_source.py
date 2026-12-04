@@ -1312,6 +1312,15 @@ class GeneratorIntegrationTests(SourceCase):
     def test_same_document_without_the_marker_keeps_previous_tiers(self):
         document = self.build(SAMPLE, prefix="/svc")
         exported = {key: value for key, value in document.items() if key != tool.CONTRACT_SOURCE}
+        # 必填类 E 候选还要求 Pack 声明了 validation 类拒绝；这里只比较快照来源标记的影响
+        from error_contract import parse_error_contract
+
+        validation = parse_error_contract(
+            {"framework": {"body_fields": ["error"], "rules": [{"category": "validation", "http_status": [400]}]}}
+        )
+        patcher = patch.object(gen_e, "ERROR_CONTRACT", validation)
+        patcher.start()
+        self.addCleanup(patcher.stop)
         normal = self.derive(exported)
         self.assertFalse(any("contractConfidence" in item for items in normal.values() for item in items))
         tiers = {item["kind"]: item["tier"] for item in normal["E"]}

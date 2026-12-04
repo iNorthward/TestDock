@@ -51,6 +51,7 @@
 | `candidate_profile` | 对象 | 候选生成器使用的项目约定；未声明的字段使用平台默认值。可用 scripts/candidate_profile.py --suggest 按 OAS 统计后核对填写。 |
 | `wire_profile` | 对象 | 逐字段线型画像：字段在请求、响应、DB 三种表示下的类型与空值表示，供 R 候选与 wire_profile.check_wire / check_db_row 断言使用；越具体的规则越优先（逐接口 &gt; 路径正则或表 &gt; 全局，精确字段 &gt; 字段名正则），同级结论不同即冲突。可用 scripts/wire_type_profile.py --suggest 按 OAS 与样本统计后核对填写。 |
 | `capability_adoption` | 对象 | 平台能力的采用方式声明；声明不等于运行验证。 |
+| `error_contract` | 对象 | 分层错误契约：网关、框架、业务三层失败响应各自的识别方式与语义类别；E 候选与 security_helpers 据此判定「被正确拒绝」。判定时按 business → framework → gateway 找第一个 body 形状吻合的层，再按该层规则定类别。可用 scripts/error_contract_profile.py --suggest 按 OAS 与样本统计后核对填写。 |
 
 ## `platform_api` 的字段
 
@@ -135,3 +136,15 @@
 | --- | --- |
 | `version` | 声明格式版本。 |
 | `items` | 能力标识到采用声明的映射。 |
+
+## `error_contract` 的字段
+
+| 字段 | 说明 |
+| --- | --- |
+| `description` | 说明。 |
+| `gateway` | 网关层（如 HTTP 401/403/429/502 与网关自有 body）；常只靠 HTTP 状态识别，可不写 body_fields。 |
+| `framework` | 框架层（参数绑定与反序列化失败、方法不支持、路由 404 等框架默认错误 body）。 |
+| `business` | 业务层（统一信封里的业务码与消息，含 HTTP 200 + 业务失败码的风格）。 |
+| `success` | 成功的判定：{http_status?, field?, equals?}；未声明时用 Adapter 信封的 is_ok，再不行按 2xx。 |
+| `expectations` | 按候选 kind 改写期望：{"no_token": {"categories": [...], "layers": ["gateway"]}}。 |
+| `leak_patterns` | 在平台默认之外追加的泄露识别正则（堆栈、内部异常）。 |

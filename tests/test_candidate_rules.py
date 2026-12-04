@@ -871,7 +871,8 @@ class IsolatedTrialRegressionTests(ProfileCase):
             self.assertTrue(result["candidates"])
             for candidate in result["candidates"]:
                 self.assertNotEqual(candidate["tier"], "mechanical", candidate["kind"])
-                self.assertEqual(candidate["inputGaps"], ["query 对象 PageQuery 未解析"])
+                # 拒绝类 E 候选还可能带「error_contract 未声明」的缺口，快照缺口总在第一位
+                self.assertEqual(candidate["inputGaps"][0], "query 对象 PageQuery 未解析")
         partial = {
             "responses": {
                 "200": {
