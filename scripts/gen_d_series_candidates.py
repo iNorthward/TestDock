@@ -2,19 +2,20 @@
 # -*- coding: utf-8 -*-
 """从 OpenAPI 快照 + 表结构机械派生 D 系列（SAFE 数据对账）候选清单。
 
-对齐《SAFE模式数据对账测试规范》「对账类型矩阵」，按接口形态派生对账检查项，
+规则见 docs/guides/候选案例生成规则.md「D 数据对账」，按接口形态派生对账检查项，
 并自动推断涉及表 / 软删列（复用 gen_interface_profile 的表名推断）：
 
   分页列表   → total_reconcile：api.total = DB COUNT（同业务口径：软删+tenant+态）
              → sample_in_records：DB 样本 id 精准查回，应在结果中
   枚举字段   → enum_group_reconcile：api count(字段=值) = DB COUNT ... GROUP BY 字段（逐值）
-  时间窗口   → time_window_reconcile：稳定历史窗口内 api total = DB COUNT（防并发抖动）
+  时间窗口   → time_window_reconcile：每组起止参数一条，稳定历史窗口内 api total = DB COUNT
   详情/嵌套  → record_fields_reconcile：api 字段 = DB 同行映射
   统计/概览  → aggregate_reconcile：api 聚合 = DB SUM/COUNT（口径需人工确认）
 
 产出的 db.where 是**口径骨架**（含软删列占位 + tenant/status TODO），Agent 落地时
-须复刻接口业务口径，禁止 `1=1` 全表对账。活跃写入表（订单/成交/登录/出入金）自动
-附「稳定历史窗口或重试」提醒。本脚本只产出候选，不写死断言码与 SQL 值。
+须复刻接口业务口径，禁止 `1=1` 全表对账。Pack 在 candidate_profile.active_write_path_words
+声明的活跃写入路径词会自动附「稳定历史窗口或重试」提醒。本脚本只产出候选，不写死断言码与 SQL 值。
+接口形态与分页参数名由 candidate_rules.classify 统一判定。
 
 用法：
   python3 scripts/gen_d_series_candidates.py --prefix /v1/items
@@ -27,6 +28,8 @@ import json
 import re
 from pathlib import Path
 import _platform_paths
+import candidate_rules as rules
+from candidate_rules import candidate_key  # noqa: F401  (re-exported for callers)
 from project_inputs import pack_data_path, project_input_path, project_input_setting
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -36,30 +39,9 @@ COVERAGE_JSON = pack_data_path("coverage.json")
 from candidate_inputs import load_coverage as _load_coverage, load_openapi_snapshot, iter_openapi_operations  # noqa: E402
 from gen_interface_profile import load_schema_tables, infer_tables_from_path  # noqa: E402
 
-SKIP_PARAMS = {"current", "size"}
-
-LIST_PATH_PATTERN = r"/(page|list|query|search|records?)"
-DETAIL_PATTERN = r"/(detail|info|view)(/|$)"
-AGGREGATE_PATTERN = r"/(statistics|stats|overview|summary|chart|total|count|amount)(/|$)"
-TIME_PARAM_PATTERN = r"(time|date).*(from|to|start|end)|(start|end).*(time|date)"
-ENUM_NAME_PATTERN = r"(status|state|type|category|direction|result|mode)"
-# 活跃写入表：API 查询与 DB COUNT 非原子，易闪断 → 需稳定窗口/重试
-ACTIVE_WRITE_PATTERN = r"(order|trade|login|deposit|withdraw|position|entrust|bag)"
-
 
 def load_coverage(*, required: bool = False) -> dict[str, dict]:
     return _load_coverage(COVERAGE_JSON, required=required)
-
-
-def _enum_from_schema(schema: dict) -> list:
-    return schema.get("enum", []) if isinstance(schema.get("enum"), list) else []
-
-
-def candidate_key(endpoint: str, kind: str, param: str = None) -> str:
-    key = f"{endpoint}|{kind}"
-    if param:
-        key += f"|{param}"
-    return key
 
 
 def _where_skeleton(table: str, schema_tables: dict) -> tuple[str, tuple, str | None, str | None]:
@@ -83,15 +65,24 @@ def _where_skeleton(table: str, schema_tables: dict) -> tuple[str, tuple, str | 
 
 
 def derive_for_op(method: str, path: str, spec: dict, cov: dict, schema_tables: dict) -> dict | None:
-    if method != "GET":
+    profile = rules.active_profile()
+    shape = rules.classify(method, path, spec, profile)
+    if not shape.read or shape.excluded:
         return None  # D 只对读接口；写路径一致性归 LIVE
 
-    all_query = [p for p in (spec.get("parameters") or []) if p.get("in") == "query"]
-    params = [p for p in all_query if p["name"] not in SKIP_PARAMS]
+    if shape.response_kind == "file":
+        return None  # 文件响应没有可与库行对比的记录
+    response = rules.walk_response(spec) if spec.get("responses") else None
+    # 数组项是标量（如逗号拼接的行情串）时没有记录 id，样本回查与字段对账都无从谈起
+    scalar_items = bool(
+        response and response["kind"] in ("array", "raw_array") and response.get("itemType") not in (None, "object")
+    )
 
-    is_list = bool(re.search(LIST_PATH_PATTERN, path, re.I) or any(p["name"] in ("current", "size") for p in all_query))
-    is_detail = bool(re.search(DETAIL_PATTERN, path, re.I) or re.search(r"\{[^}]+\}", path))
-    is_aggregate = bool(re.search(AGGREGATE_PATTERN, path, re.I))
+    params = shape.business_filters
+    is_detail = shape.detail
+    is_aggregate = shape.aggregate
+    # 树形接口没有 total，不做 COUNT 对账
+    is_list = shape.list_like and not shape.tree
     if not (is_list or is_detail or is_aggregate):
         return None
 
@@ -100,7 +91,8 @@ def derive_for_op(method: str, path: str, spec: dict, cov: dict, schema_tables: 
     resolved = [t for t in tables if t in schema_tables]
     table0 = resolved[0] if resolved else None
     table_hint = ", ".join(resolved) if resolved else "（表未确认，先查 PLATFORM_SCHEMA_JSON 指向的文件，勿编造口径）"
-    active = bool(re.search(ACTIVE_WRITE_PATTERN, path, re.I))
+    path_tokens = {token for segment in rules.path_words(path) for token in segment}
+    active = bool(path_tokens & {word.lower() for word in profile.active_write_path_words})
     ep = f"{method} {path}"
 
     if table0:
@@ -131,7 +123,9 @@ def derive_for_op(method: str, path: str, spec: dict, cov: dict, schema_tables: 
 
     # 分页列表：total 对账 + 样本回查
     if is_list and not is_detail:
-        if table0:
+        if shape.has_total is False:
+            pass  # 成功响应没有总数字段（如游标分页），不做 COUNT 对账
+        elif table0:
             add(
                 "total_reconcile",
                 f"分页 total 与 DB COUNT 一致（口径：{where}）",
@@ -146,17 +140,18 @@ def derive_for_op(method: str, path: str, spec: dict, cov: dict, schema_tables: 
                 "api.total == db_count(同口径)；**表未确认前勿写 SQL，避免对错表假绿**",
                 "reconcile_page_total",
             )
-        add(
-            "sample_in_records",
-            "DB 取样本 id → 精准查询 → 样本在结果中",
-            "sample_id ∈ api.records",
-            "sample_in_records + F 样本",
-        )
+        if not scalar_items:
+            add(
+                "sample_in_records",
+                "DB 取样本 id → 精准查询 → 样本在结果中",
+                "sample_id ∈ api.records",
+                "sample_in_records + F 样本",
+            )
 
-        # 枚举字段：逐值 GROUP BY 对账（高价值，防某一态漏统计）
-        for p in params:
-            enum_vals = _enum_from_schema(p.get("schema") or {})
-            if enum_vals or re.search(ENUM_NAME_PATTERN, p["name"], re.I):
+        # 枚举字段：逐值 GROUP BY 对账（高价值，防某一态漏统计）；没有总数字段就没有可比的计数
+        for p in params if shape.has_total is not False else []:
+            enum_vals = rules.enum_from_schema(p.get("schema") or {})
+            if enum_vals or rules.is_enum_name(p["name"]):
                 vh = f"（枚举≈{enum_vals[:6]}）" if enum_vals else "（枚举全集查 DB/Wiki）"
                 col = re.sub(r"([A-Z])", r"_\1", p["name"]).lower()  # camelCase → snake_case 列名提示
                 add(
@@ -168,12 +163,16 @@ def derive_for_op(method: str, path: str, spec: dict, cov: dict, schema_tables: 
                 )
 
         # 时间窗口对账（稳定历史窗口，防并发抖动）
-        if any(re.search(TIME_PARAM_PATTERN, p["name"], re.I) for p in params):
+        for pair in rules.range_pairs(params):
+            if pair["kind"] != "time" or shape.has_total is False:
+                continue
             add(
                 "time_window_reconcile",
-                "稳定历史时间窗口内 total 与 DB COUNT 一致",
+                f"稳定历史时间窗口内 total 与 DB COUNT 一致（{pair['from']} ~ {pair['to']}）",
                 "api.total(窗口) == db_count(时间列 in 窗口 AND 软删口径)",
                 "reconcile_page_total",
+                param=f"{pair['from']}+{pair['to']}",
+                params=[pair["from"], pair["to"]],
                 note="窗口右界取今日0点，规避活跃写入抖动",
             )
 
@@ -197,6 +196,7 @@ def derive_for_op(method: str, path: str, spec: dict, cov: dict, schema_tables: 
 
     if not candidates:
         return None
+    rules.finalize("D", candidates, gaps=rules.spec_gaps(spec))
 
     return {
         "endpoint": ep,
@@ -204,6 +204,9 @@ def derive_for_op(method: str, path: str, spec: dict, cov: dict, schema_tables: 
         "tableResolved": bool(table0),
         "softDeleteCol": soft_col,
         "activeWrite": active,
+        "readPost": shape.read_post,
+        "shapeSource": shape.shape_source,
+        "shapeConflict": shape.conflict,
         "summary": spec.get("summary", ""),
         "existingCaseCount": cov.get("caseCount", 0),
         "covered": bool(cov.get("covered")),
@@ -217,10 +220,13 @@ def main():
     parser.add_argument("--prefix", default="", help="只处理该路径前缀")
     parser.add_argument("--covered-only", action="store_true", help="只针对已接入用例的路径")
     parser.add_argument("--json", action="store_true", help="输出 JSON")
+    rules.add_output_arguments(parser)
     args = parser.parse_args()
 
     try:
+        rules.active_profile()  # 画像声明有误时在这里报清楚，不留到逐接口派生时才抛
         oas = load_openapi_snapshot(LOCAL_OAS)
+        rules.use_contract_source(oas)
         cover = load_coverage(required=args.covered_only)
     except ValueError as exc:
         parser.error(str(exc))
@@ -236,6 +242,7 @@ def main():
         if r:
             results.append(r)
 
+    results = rules.filter_tiers(results, args.tier)
     if args.json:
         print(json.dumps(results, ensure_ascii=False, indent=1))
         return
@@ -257,6 +264,7 @@ def main():
         print()
     if len(results) > 12:
         print(f"... 还有 {len(results) - 12} 个接口，用 --json 查看完整列表")
+    print(rules.tier_summary(results))
 
 
 if __name__ == "__main__":

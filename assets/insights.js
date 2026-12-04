@@ -1418,7 +1418,7 @@ function renderInsightActions(stack,actions){
     mkStat('近期问题回归',history.runsWithIssues||0,(history.runsWithIssues||0)?'red':'green'),
     mkStat('未覆盖 path',c.uncoveredCount||0,(c.uncoveredCount||0)?'amber':'green'),
     mkStat('候选未落地项',candidate.gapCount||0,(candidate.gapCount||0)?'amber':'green'),
-    mkStat('候选已落地 / 应覆盖',`${candidate.realizedEndpoints||0} / ${candidate.expectedEndpoints||0}`,''),
+    mkStat('候选已落地 / 应覆盖',`${candidate.realizedEndpoints===null?'n/a':(candidate.realizedEndpoints||0)} / ${candidate.expectedEndpoints||0}`,''),
   ].forEach(x=>stats.append(x));
   mod.bd.append(stats);
   const groups=el('div','ins-action-groups');

@@ -113,6 +113,9 @@ def collect_existing_cases() -> dict[str, dict[str, list]]:
     return out
 
 
+OTHER = "OTHER"  # 不属于 R/F/D/E 的案例（LIVE、自定义系列）声明的 covers
+
+
 def collect_covers() -> dict[str, set]:
     """→ {series: set(candidate_key)}：读 CATALOG 用例的 `covers` 字段（kind 级追溯）。
 
@@ -127,9 +130,8 @@ def collect_covers() -> dict[str, set]:
         covers = c.get("covers")
         if not covers:
             continue
-        series = _series_bucket(c.get("id", ""), c.get("coverageSeries"))
-        if series:
-            out.setdefault(series, set()).update(covers)
+        series = _series_bucket(c.get("id", ""), c.get("coverageSeries")) or OTHER
+        out.setdefault(series, set()).update(covers)
     return out
 
 
@@ -137,6 +139,11 @@ def build_scorecard(prefix: str, covered_only: bool) -> dict:
     existing = collect_existing_cases()
     candidates = collect_candidates(prefix, covered_only)
     covers = collect_covers()
+
+    # 候选键全局唯一：写类候选常由 LIVE 案例落地，所以任何案例的 covers 都可以命中任何系列的候选
+    every_cover = set().union(*covers.values()) if covers else set()
+    every_key = {key for eps in candidates.values() for item in eps.values() for key in item.get("keys", [])}
+    has_coverage_index = any(existing.values())
 
     scorecard = {}
     for series in ("R", "F", "D", "E"):
@@ -158,12 +165,13 @@ def build_scorecard(prefix: str, covered_only: bool) -> dict:
                 by_kind[k] = by_kind.get(k, 0) + n
         # kind 级实现（依赖用例的 covers 标注）
         series_covers = covers.get(series, set())
-        realized_keys = series_covers & all_keys
-        has_covers = bool(series_covers)
+        realized_keys = every_cover & all_keys
+        has_covers = bool(every_cover)
         scorecard[series] = {
             "expectedEndpoints": len(expected),
-            "realizedEndpoints": len(realized),
-            "realizationRate": round(len(realized) / max(len(expected), 1) * 100, 1),
+            "realizedEndpoints": len(realized) if has_coverage_index else None,
+            # 接口级实现率依赖 coverage.json 的 接口→案例 索引；没有索引时是 None，不是 0
+            "realizationRate": round(len(realized) / max(len(expected), 1) * 100, 1) if has_coverage_index else None,
             "totalCandidates": total_cand,
             "existingCasesEndpoints": len(real_eps),
             "candidatesByKind": by_kind,
@@ -172,7 +180,12 @@ def build_scorecard(prefix: str, covered_only: bool) -> dict:
             "kindTotal": len(all_keys),
             "kindRealized": len(realized_keys),
             "kindRate": round(len(realized_keys) / max(len(all_keys), 1) * 100, 1) if has_covers else None,
+            # covers 里对不上任何候选的键：多半是接口改了路径/参数，或键抄错
+            "unknownCovers": sorted(series_covers - every_key),
         }
+    other_unknown = sorted(covers.get(OTHER, set()) - every_key)
+    if other_unknown:
+        scorecard[OTHER] = {"unknownCovers": other_unknown}
     return scorecard
 
 
@@ -203,13 +216,21 @@ def main():
     for series in ("R", "F", "D", "E"):
         s = sc[series]
         kind = f"{s['kindRealized']}/{s['kindTotal']} {s['kindRate']}%" if s["kindRate"] is not None else "n/a"
-        print(
-            f"  {series:<5} {s['expectedEndpoints']:>6} {s['realizedEndpoints']:>6} "
-            f"{s['realizationRate']:>7}% {s['totalCandidates']:>8} {kind:>12}"
-        )
+        rate = f"{s['realizationRate']}%" if s["realizationRate"] is not None else "n/a"
+        realized = s["realizedEndpoints"] if s["realizedEndpoints"] is not None else "n/a"
+        print(f"  {series:<5} {s['expectedEndpoints']:>6} {realized:>6} {rate:>8} {s['totalCandidates']:>8} {kind:>12}")
+    if all(sc[x]["realizationRate"] is None for x in ("R", "F", "D", "E")):
+        print("\n  注：接口实现率为 n/a——它依赖 coverage.json 的 接口→案例 索引；kind 实现率只依赖案例的 covers。")
     if all(sc[x]["kindRate"] is None for x in ("R", "F", "D", "E")):
         print('\n  注：kind 级实现率暂为 n/a——给用例加 `covers: ["<candidate key>"]` 即可开启逐类闭环。')
         print('      candidate key 见各生成器 --json 输出的 key 字段，如 "GET /x/page|enum_each_value|status"。')
+
+    for series in ("R", "F", "D", "E", OTHER):
+        unknown = sc.get(series, {}).get("unknownCovers") or []
+        if unknown:
+            print(f"\n  {series} 系列有 {len(unknown)} 个 covers 键对不上任何候选（接口或参数已变，或键写错）：")
+            for key in unknown[:10]:
+                print(f"      {key}")
 
     if args.series:
         series = args.series

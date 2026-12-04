@@ -233,12 +233,25 @@
         "scripts/candidate_inputs.py",
         "scripts/project_inputs.py",
         "scripts/gen_[defr]_series_candidates.py",
-        "scripts/coverage_scorecard.py"
+        "scripts/coverage_scorecard.py",
+        "scripts/candidate_rules.py",
+        "scripts/candidate_profile.py",
+        "scripts/oas_from_source.py",
+        "scripts/gen_interface_profile.py",
+        "test-platform/common/page_filter_helpers.py",
+        "test-platform/common/security_helpers.py",
+        "test-platform/common/db_sample.py"
       ],
       "python": [
         "test_openapi_candidate_rules",
         "test_candidate_input_validation",
-        "test_r_candidate_response_shapes"
+        "test_r_candidate_response_shapes",
+        "test_candidate_rules",
+        "test_candidate_profile",
+        "test_oas_from_source",
+        "test_page_filter_helpers",
+        "test_interface_profile_operation_selection",
+        "test_case_result_status"
       ],
       "javascript": []
     },

@@ -499,6 +499,23 @@
           "auth_confirmed": {
             "description": "该端的认证行为是否已确认。",
             "type": "boolean"
+          },
+          "self_service": {
+            "description": "该端用户只能访问自己的数据；为 true 时生成水平越权候选。",
+            "type": "boolean"
+          },
+          "auth_scheme": {
+            "description": "该端的认证方式：token（默认）、signature（请求签名，生成缺头/错签/篡改/过期/重放候选）、none（非平台已知方式，只生成待确认候选）。",
+            "type": "string",
+            "enum": [
+              "token",
+              "signature",
+              "none"
+            ]
+          },
+          "tenant_isolation": {
+            "description": "该端是否有租户隔离；为 false 时不生成错误租户候选。缺省为 true。",
+            "type": "boolean"
           }
         }
       }
@@ -508,6 +525,147 @@
       "type": "array",
       "items": {
         "type": "string"
+      }
+    },
+    "e_series_public_operations": {
+      "description": "逐接口声明的公开接口清单，写作 \"GET /path\" 或 \"/path\"（任意方法）；适用于公开与否没有路径规律的项目。",
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^([A-Za-z]+ )?/"
+      }
+    },
+    "candidate_profile": {
+      "description": "候选生成器使用的项目约定；未声明的字段使用平台默认值。可用 scripts/candidate_profile.py --suggest 按 OAS 统计后核对填写。",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "page_params": {
+          "description": "页码参数名；默认 current。",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "uniqueItems": true,
+          "minItems": 1
+        },
+        "size_params": {
+          "description": "每页条数参数名；默认 size。",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "uniqueItems": true,
+          "minItems": 1
+        },
+        "cursor_params": {
+          "description": "游标分页的游标参数名（如上一页最后一条的 id）；声明后生成游标前进与游标滥用候选，不按页码越界处理。",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "uniqueItems": true
+        },
+        "sort_params": {
+          "description": "排序参数名；匹配时不区分大小写。",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "uniqueItems": true
+        },
+        "page_records_fields": {
+          "description": "分页响应中记录数组的字段名；默认 records。",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "uniqueItems": true,
+          "minItems": 1
+        },
+        "page_total_fields": {
+          "description": "分页响应中总数的字段名；默认 total。",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "uniqueItems": true
+        },
+        "envelope_fields": {
+          "description": "统一响应信封的全部顶层字段；响应声明了全部字段才按信封处理。默认 success、code、msg、data。",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "uniqueItems": true,
+          "minItems": 1
+        },
+        "envelope_data_field": {
+          "description": "信封中承载业务数据的字段名，必须出现在 envelope_fields 中；默认 data。",
+          "type": "string",
+          "minLength": 1
+        },
+        "read_post_paths": {
+          "description": "用 POST 提交筛选条件的查询接口路径正则；匹配的 POST 按读接口生成 R/F/D 候选，E 不再按写接口生成。",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "uniqueItems": true
+        },
+        "exclude_paths": {
+          "description": "不生成 R/F/D 候选的路径正则。",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "uniqueItems": true
+        },
+        "owner_id_params": {
+          "description": "表示数据归属的资源 id 参数名，用于水平越权候选；追加在通用归属名词之上。",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "uniqueItems": true
+        },
+        "fuzzy_params": {
+          "description": "按模糊匹配生成筛选候选的参数名。",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "uniqueItems": true
+        },
+        "exact_params": {
+          "description": "按精准匹配生成筛选候选的参数名。",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "uniqueItems": true
+        },
+        "active_write_path_words": {
+          "description": "路径中表示活跃写入数据的词；命中的对账候选附带稳定窗口或重试提醒。",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "uniqueItems": true
+        }
       }
     },
     "capability_adoption": {

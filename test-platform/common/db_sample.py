@@ -21,9 +21,13 @@ from db_conn import db
 
 
 def no_sample(case_id=None, label="库无样本"):
-    """产出 runner 常用的跳过/失败条目结构（由用例决定 ok=False 还是跳过）。"""
+    """无样本时的子断言：未完成（ok=None, status=incomplete），不是失败。
+
+    没有样本说明这条断言没有被执行，按平台四态口径记为未完成；确实应当存在数据的场景
+    由用例自己判失败。
+    """
     detail = label if not case_id else f"{label} ({case_id})"
-    return {"label": case_id or label, "ok": False, "detail": detail}
+    return {"label": case_id or label, "ok": None, "status": "incomplete", "detail": detail}
 
 
 def fetch_one(

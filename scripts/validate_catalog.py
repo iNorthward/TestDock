@@ -11,7 +11,7 @@
     5. suite 存在于模块 SUITES
     6. id 含 -LIVE 者 mode 必须为 live
    11. 每条用例可解析出 api（case.api 或模块 RUNNER_API[expect]），格式 "METHOD /path"
-        （用例↔接口显式映射，见《用例元信息规范》§4；覆盖率据此统计）
+        （用例↔接口显式映射，见 docs/guides/候选案例生成规则.md「案例元信息」；覆盖率据此统计）
   16. fixtureApis 是显式的前置接口列表，与主接口独立校验
    12. D 系列 case.db.where 禁止 1=1
   规范类（warning）
@@ -21,7 +21,7 @@
    14. rules.allow_empty=True 但 desc/expected 未注明理由
    15. suite 未被 catalog.NAV_TREE 导航树收录
   防假绿源码 lint（warning，扫描 *_cases.py 与 common/*.py 文本）
-    9. int(x or -1) 反模式（total=0 会被误判 -1，见 F 规范 §4.3）
+    9. int(x or -1) 反模式（total=0 会被误判 -1，见 docs/guides/候选案例生成规则.md「F 筛选覆盖」）
    10. reconcile / db_count 处出现裸 where "1=1"（应带软删/tenant 口径）
   统一入口 lint（error）：本地 _http / build_opener / is_ok / is_reject 定义
   金额比较 lint（warning）：两值金额差值比较应使用 common/money_cmp.py
@@ -241,7 +241,7 @@ def check_structure():
             associations = case_contract_bindings(c, runner_api)
             if not associations["primary"]["declared"]:
                 errors.append(
-                    f"[{mod_name}] {cid} 无法解析 api（补 case.api 或 RUNNER_API[{exp!r}]，见《用例元信息规范》§4）"
+                    f"[{mod_name}] {cid} 无法解析 api（补 case.api 或 RUNNER_API[{exp!r}]，见 docs/guides/候选案例生成规则.md「案例元信息」）"
                 )
                 mod_errors += 1
             for entry in associations.values():
@@ -340,7 +340,10 @@ def check_source_antipatterns():
             text = fp.read_text(encoding="utf-8")
         except OSError:
             continue
-        rel = fp.relative_to(ROOT).as_posix()
+        try:
+            rel = fp.relative_to(ROOT).as_posix()
+        except ValueError:  # Pack 放在平台仓库之外（PLATFORM_PACKS_ROOT）
+            rel = fp.as_posix()
         lines = text.splitlines()
         skip_numeric_next = False
         for i, line in enumerate(lines, 1):
@@ -352,7 +355,9 @@ def check_source_antipatterns():
                     f"[防假绿] {rel}:{i} 疑似 int(x or -1)（total=0 会被判 -1，改 int(x if x is not None else -1)）"
                 )
             if WHERE_1EQ1_RE.search(line):
-                warnings.append(f"[对账口径] {rel}:{i} 裸 where '1=1'（应带软删/tenant 口径，见 D 规范）")
+                warnings.append(
+                    f"[对账口径] {rel}:{i} 裸 where '1=1'（应带软删/tenant 口径，见 docs/guides/候选案例生成规则.md「D 数据对账」）"
+                )
             if fp in entrypoint_files and local_http_re.search(line) and rel not in allowed_http:
                 errors.append(f"[统一入口] {rel}:{i} 本地定义 _http，请改用 common/api_client.py")
             if fp in entrypoint_files and opener_re.search(line) and rel not in allowed_opener:

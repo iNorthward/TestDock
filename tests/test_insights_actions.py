@@ -109,6 +109,21 @@ class InsightsActionsTest(unittest.TestCase):
         self.assertEqual(len(result["candidates"]["groups"][0]["items"]), 3)
         self.assertEqual(result["history"], {"runsWithIssues": 0, "items": []})
 
+    def test_unknown_realized_endpoints_stay_unknown(self):
+        unknown = {
+            "R": {"expectedEndpoints": 2, "realizedEndpoints": None, "topGaps": []},
+            "F": {"expectedEndpoints": 1, "realizedEndpoints": None, "topGaps": []},
+        }
+        result = build_action_sections({"paths": []}, unknown, [], {})
+        self.assertIsNone(result["candidates"]["realizedEndpoints"])
+        self.assertEqual(result["candidates"]["expectedEndpoints"], 3)
+        self.assertIsNone(result["candidates"]["groups"][0]["realizedEndpoints"])
+        known = {"R": {"expectedEndpoints": 2, "realizedEndpoints": 1, "topGaps": []}}
+        self.assertEqual(build_action_sections({"paths": []}, known, [], {})["candidates"]["realizedEndpoints"], 1)
+        self.assertEqual(build_action_sections({"paths": []}, {}, [], {})["candidates"]["realizedEndpoints"], 0)
+        script = (Path(__file__).resolve().parents[1] / "assets/insights.js").read_text(encoding="utf-8")
+        self.assertIn("candidate.realizedEndpoints===null?'n/a'", script)
+
     def test_server_and_insights_page_are_wired_to_the_action_payload(self):
         server = (ROOT / "test-platform" / "server.py").read_text(encoding="utf-8")
         page = (ROOT / "assets" / "insights.js").read_text(encoding="utf-8")

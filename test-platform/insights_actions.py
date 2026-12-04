@@ -73,10 +73,14 @@ def build_action_sections(
 
     candidate_groups = []
     expected_endpoints = realized_endpoints = 0
+    # 评分卡在没有 接口→案例 索引时把已实现接口数记为 None（未知），不能当成 0 汇总
+    realized_known = False
     for series in SERIES_ORDER:
         summary = scorecard.get(series) or {}
         expected_endpoints += int(summary.get("expectedEndpoints") or 0)
-        realized_endpoints += int(summary.get("realizedEndpoints") or 0)
+        if summary and summary.get("realizedEndpoints") is not None:
+            realized_known = True
+            realized_endpoints += int(summary.get("realizedEndpoints") or 0)
         gaps = []
         for endpoint, count in (summary.get("topGaps") or [])[:candidate_limit]:
             method, path = _endpoint_parts(endpoint)
@@ -95,7 +99,11 @@ def build_action_sections(
                 {
                     "series": series,
                     "expectedEndpoints": int(summary.get("expectedEndpoints") or 0),
-                    "realizedEndpoints": int(summary.get("realizedEndpoints") or 0),
+                    "realizedEndpoints": (
+                        None
+                        if summary and "realizedEndpoints" in summary and summary["realizedEndpoints"] is None
+                        else int(summary.get("realizedEndpoints") or 0)
+                    ),
                     "gapCount": len(summary.get("topGaps") or []),
                     "items": gaps,
                 }
@@ -166,7 +174,7 @@ def build_action_sections(
         "candidates": {
             "available": bool(scorecard),
             "expectedEndpoints": expected_endpoints,
-            "realizedEndpoints": realized_endpoints,
+            "realizedEndpoints": realized_endpoints if realized_known or not scorecard else None,
             "gapCount": sum(group["gapCount"] for group in candidate_groups),
             "groups": candidate_groups,
         },

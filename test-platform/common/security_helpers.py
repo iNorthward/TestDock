@@ -117,6 +117,25 @@ def assert_rejected(d, *, code=None, http_status=None):
 
 
 _AUTH_REJECT_CODES = frozenset({401, 403})
+_PROJECT_AUTH_CODES: frozenset = frozenset()
+
+
+def register_auth_reject_codes(codes):
+    """Pack 声明本项目表示「未认证 / 无权限」的业务码（如 HTTP 401 配 body code 40100）。
+
+    只扩充 body 业务码的认定范围；HTTP 状态仍只认 401/403。返回之前的声明，便于测试恢复。
+    """
+    global _PROJECT_AUTH_CODES
+    previous = _PROJECT_AUTH_CODES
+    _PROJECT_AUTH_CODES = frozenset(codes or ())
+    return previous
+
+
+def _is_auth_code(value) -> bool:
+    numeric = _numeric_code(value)
+    if numeric in _AUTH_REJECT_CODES:
+        return True
+    return any(codes_equal(value, declared) for declared in _PROJECT_AUTH_CODES)
 
 
 def _numeric_code(value):
@@ -159,15 +178,19 @@ def _is_explicit_auth_reject(d, http_status=None):
             # contradict it. Transport/other business codes can accompany a
             # gateway response and must not turn an unrelated failure green.
             body_code = _numeric_code(_business_code(d))
-            if body_code is not None and body_code not in _AUTH_REJECT_CODES:
+            if body_code is not None and not _is_auth_code(_business_code(d)):
                 return False
             return True
 
-    return _numeric_code(_business_code(d)) in _AUTH_REJECT_CODES
+    return _is_auth_code(_business_code(d))
 
 
 def assert_unauthorized(d, *, http_status=None):
-    """断言未授权/坏 token 被拦（仅接受 HTTP/业务码 401 或 403）。"""
+    """断言未授权/坏 token 被拦。
+
+    HTTP 状态只认 401/403；body 业务码认 401/403 以及 Pack 用 register_auth_reject_codes
+    声明的项目码。400/404/5xx 与其他业务失败不算认证生效。
+    """
     ok = _is_explicit_auth_reject(d, http_status=http_status)
     code = _business_code(d)
     status = _numeric_code(http_status)
@@ -187,7 +210,7 @@ def sub_unauthorized(case_id, d, *, http_status=None, label=None):
 
 
 # ---------------------------------------------------------------------------
-# 注入 / 健壮性 payload 全集（E 规范 §2.2）
+# 注入 / 健壮性 payload 全集（docs/guides/候选案例生成规则.md「E 异常与安全」）
 # ---------------------------------------------------------------------------
 # keyword / 模糊字段注入：SQL 注入、通配符、XSS、超长串、emoji
 INJECTION_STRINGS = [
@@ -211,6 +234,22 @@ PAGE_ABUSE_PARAMS = [
 
 # size 超大：不得全量拉表
 PAGE_SIZE_ABUSE = {"current": 1, "size": 10000}
+
+
+def page_abuse_params(page_param="current", size_param="size"):
+    """按项目的分页参数名生成越界组合；参数名与 Pack candidate_profile 的声明保持一致。"""
+    return [
+        {page_param: 0, size_param: 10},
+        {page_param: -1, size_param: 10},
+        {page_param: 999999, size_param: 10},
+        {page_param: 1, size_param: 0},
+        {page_param: 1, size_param: -1},
+    ]
+
+
+def page_size_abuse(page_param="current", size_param="size", size=10000):
+    """超大每页条数探针；服务端应截断到上限或拒绝。"""
+    return {page_param: 1, size_param: size}
 
 
 def assert_injection_safe(d, *, records=None, max_records=None):
@@ -243,15 +282,15 @@ def assert_injection_safe(d, *, records=None, max_records=None):
 _PAGE_META = frozenset({"total", "current", "size", "pages"})
 
 
-def _records_from_data(data, id_field):
+def _records_from_data(data, id_field, records_field="records"):
     """把 data 收成待扫描记录。null 视为没有记录；无法识别时返回 None。"""
     if data is None:
         return []
     if isinstance(data, list):
         return data
     if isinstance(data, dict):
-        if "records" in data:
-            recs = data.get("records")
+        if records_field in data:
+            recs = data.get(records_field)
             return [] if recs is None else recs
         if _PAGE_META.intersection(data) and id_field not in data:
             return []
@@ -260,7 +299,7 @@ def _records_from_data(data, id_field):
 
 
 # ---------------------------------------------------------------------------
-# 水平越权断言（E 规范 §2.3，CLI 最高优先级）
+# 水平越权断言（docs/guides/候选案例生成规则.md「E 异常与安全」，自助端最高优先级）
 # ---------------------------------------------------------------------------
 def assert_no_cross_user_leak(
     d,
@@ -269,8 +308,11 @@ def assert_no_cross_user_leak(
     id_field="userId",
     records=None,
     http_status=None,
+    records_field="records",
 ):
     """用户 A 的 token 传用户 B 的资源 id：要么被拒，要么结果里绝不含 B 的数据。
+
+    records_field：分页响应里记录数组的字段名，与 Pack 的分页约定一致（缺省 records）。
 
     - d：A token 携带 B 资源 id 的响应。
     - victim_id：B 的资源标识（userId / 订单 id 等）。
@@ -285,7 +327,7 @@ def assert_no_cross_user_leak(
         return False, "响应不是对象，无法确认越权已被拒绝"
     if records is None:
         envelope = get_response_envelope()
-        records = _records_from_data(envelope.data(d) if envelope else None, id_field)
+        records = _records_from_data(envelope.data(d) if envelope else None, id_field, records_field)
     shape_ok = isinstance(records, list) and all(isinstance(r, dict) for r in records)
     if not shape_ok:
         if not is_ok(d) and not _is_explicit_auth_reject(d, http_status=http_status):

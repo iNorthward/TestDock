@@ -141,7 +141,7 @@ export_platform.py 生成独立平台与可选业务包，并记录逐文件 SHA
 
 ## 11. 测试系列与案例结构
 
-平台沿用 R/F/D/E/LIVE 的测试组织方式；实际系列、业务断言与写入策略由当前 Pack 提供，不把示例案例数当作业务覆盖。
+平台沿用 R/F/D/E/LIVE 的测试组织方式，各系列的生成与落地规则见[候选案例生成规则](../guides/候选案例生成规则.md)；实际系列、业务断言与写入策略由当前 Pack 提供，不把示例案例数当作业务覆盖。
 
 | 系列 | 目的 | 执行约束 |
 | --- | --- | --- |
@@ -157,6 +157,8 @@ export_platform.py 生成独立平台与可选业务包，并记录逐文件 SHA
 
 | 能力 | 通用工具 | 结果与限制 |
 | --- | --- | --- |
+| 静态契约快照 | oas_from_source.py | 源项目导不出 OAS 时从 Spring MVC 源码只读生成快照；来源标记为低可信，必填与枚举只能当提示 |
+| 候选画像 | candidate_profile.py、candidate_rules.py | 查看或按 OAS 统计推荐 Pack 的 candidate_profile；建议须核对后写入 Pack |
 | R/F/D/E 候选生成 | gen_r_series_candidates.py、gen_f_series_candidates.py、gen_d_series_candidates.py、gen_e_series_candidates.py | 候选是待审阅输入，不等同于已注册或已通过案例 |
 | 接口画像 | gen_interface_profile.py | 依赖当前项目输入，不能仅按字段名猜业务规则 |
 | 覆盖评分与异常缺口 | coverage_scorecard.py、check_e_coverage_gap.py | 根据当前契约与案例索引核对，静态覆盖不证明业务通过 |

@@ -13,6 +13,10 @@
 
 新增或修改接口案例、请求构造、响应/对账校验、OAS 或 wire 清单前，必须阅读并遵守 `docs/architecture/平台序列化与反序列化规范.md`。先校验原始 JSON 类型再转换计算；请求/响应/DB 表示分别核实；项目策略归 Pack / Adapter，不按 OAS、Java 类型或字段名猜 ID/金额线型。只运行受影响的定向测试，遵守用户禁止全量案例执行的要求。
 
+# 候选案例生成规则
+
+从 OAS 规划案例、修改候选生成器（`scripts/gen_*_series_candidates.py`、`candidate_rules.py`）或分页/筛选/安全断言 helper 前，阅读 `docs/guides/候选案例生成规则.md`。分页参数名、响应信封、POST 查询、归属 id、认证方式等项目约定写进所属 Pack 的 `candidate_profile` 与 `e_series_*`，先用 `scripts/candidate_profile.py --suggest` 核对；不往 Core 词表里加业务词。候选不是案例：落地时用 `covers` 关联候选键，无样本记 incomplete，写接口上的候选默认 live。新增候选 kind 须同时登记 `candidate_rules.KIND_META`。
+
 # 平台项目隔离规则
 
 修改 Core、Pack、Adapter、启动配置或项目资源路径前阅读 `docs/architecture/平台与项目隔离规范.md`。每进程只装载一个项目 Pack；配置、案例来源、数据目录与服务进程归属须核实。业务规则与运维配置归 Pack，Core 不固定项目资产或直接导入业务实现。`common/` 只放已登记的通用组件；业务案例与 helper 放入所属 Pack，使用包路径导入，旧导入兼容入口只由所属 Pack 注册。修改隔离机制后运行 `scripts/check_platform_isolation.py` 与受影响的定向测试，不执行全量案例。

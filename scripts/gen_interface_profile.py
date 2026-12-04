@@ -23,6 +23,7 @@ from pathlib import Path
 from atomic_file import atomic_write_text
 from candidate_inputs import HTTP_METHODS, load_openapi_snapshot, iter_openapi_operations
 import _platform_paths
+import candidate_rules as rules
 from project_inputs import (
     business_knowledge_path,
     business_knowledge_subpath,
@@ -166,7 +167,9 @@ def summary_from_coverage(method: str, path: str) -> str:
 def render(method: str, path: str, spec: dict, schema_tables: dict) -> str:
     params = spec.get("parameters") or []
     query = [p for p in params if p.get("in") == "query" and p["name"] not in SKIP_PARAMS]
-    has_page = any(p["name"] in ("current", "size") for p in query)
+    shape = rules.classify(method, path, spec)
+    pagination_names = {shape.page_param, shape.size_param} - {None}
+    has_page = shape.paginated
     side = side_of(path)
     summary = spec.get("summary") or summary_from_coverage(method, path)
 
@@ -195,7 +198,7 @@ def render(method: str, path: str, spec: dict, schema_tables: dict) -> str:
         f"# 接口画像 · {method} {path}",
         "",
         "> 由 `scripts/gen_interface_profile.py` 生成骨架；「数据口径」「权限模型」需人工/Agent 补全后确认。",
-        f"> 关联规范：{_wiki_link(KB_ROOT / '规范' / '接口用例生成工作流.md' if KB_ROOT else None)}。",
+        "> 规则：平台仓库 docs/guides/候选案例生成规则.md；项目专有规范见所选 Pack 的知识目录。",
         "",
         "## 基本信息",
         "",
@@ -214,7 +217,7 @@ def render(method: str, path: str, spec: dict, schema_tables: dict) -> str:
     ]
     if query:
         for p in query:
-            if p["name"] in ("current", "size"):
+            if p["name"] in pagination_names:
                 continue
             ptype = (p.get("schema") or {}).get("type", "string")
             required = "是" if p.get("required") else "否"
@@ -256,10 +259,10 @@ def render(method: str, path: str, spec: dict, schema_tables: dict) -> str:
         "## 用例规划（R/F/D/E/LIVE）",
         "",
         "- **R**：（契约 + 结构要点）",
-        f"- **F**：{'、'.join('`' + p['name'] + '`' for p in query if p['name'] not in ('current', 'size')) or '（无筛选参数）'}",
+        f"- **F**：{'、'.join('`' + p['name'] + '`' for p in query if p['name'] not in pagination_names) or '（无筛选参数）'}",
         "- **D**：（对账口径）",
         f"- **E**：见 `python3 scripts/gen_e_series_candidates.py --prefix {path}`",
-        "- **LIVE**：（写路径候选，待用户描述）" if method != "GET" else "- **LIVE**：读接口无",
+        "- **LIVE**：读接口无" if shape.read else "- **LIVE**：（写路径候选，待用户描述）",
         "",
         "## 变更记录",
         "",
@@ -272,7 +275,7 @@ def render(method: str, path: str, spec: dict, schema_tables: dict) -> str:
         "## 相关链接",
         "",
         f"- {_wiki_link(OUT_DIR / '画像清单.md' if OUT_DIR else None, '画像清单')} · {_wiki_link(KB_ROOT / 'index.md', '知识库 index') if KB_ROOT else ''}",
-        f"- 工作流：{_wiki_link(KB_ROOT / '规范' / '接口用例生成工作流.md' if KB_ROOT else None)}",
+        "- 工作流：docs/guides/候选案例生成规则.md「工作流」",
         "- 覆盖清单：（生成后运行 `gen_kb_report_indexes.py` 刷新索引页关联）",
         "",
     ]

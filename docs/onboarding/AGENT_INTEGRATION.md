@@ -125,6 +125,8 @@ API 1.1 另提供可选的 RequestEncoder、RequestSigner、PreparedHttpTranspor
 
 runner 先验证 HTTP 状态、信封、字段是否存在、原始 JSON 类型、null/required、值域，再转换做对账。bool 不是整数；字符串 ID 不转 Number；金额不先 float。业务 wire 策略由 Pack 注册，未确认就 incomplete。
 
+从 OAS 批量规划案例时先读[候选案例生成规则](../guides/候选案例生成规则.md)：用 `scripts/candidate_profile.py --suggest` 核对本项目的分页、信封与 POST 查询约定并写入 pack.json 的 candidate_profile，再用 `gen_{r,f,e,d}_series_candidates.py --tier mechanical` 分层取候选；候选不是案例，落地后用 `covers` 关联候选键。
+
 缺配置、未执行或跳过使用 ok=None；ok=False 表示真实失败，会优先归类为 failed。不要把 status=incomplete 与 ok=False 混用。
 
 返回例子：

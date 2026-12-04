@@ -23,6 +23,16 @@ _INFRASTRUCTURE_GAPS = (
 )
 
 
+def incomplete_sub(label, detail):
+    """未完成的子断言：缺样本、缺配置、缺身份、依赖未就绪。不算通过，也不算失败。"""
+    return {"label": label, "ok": None, "status": "incomplete", "detail": detail}
+
+
+def skipped_sub(label, detail):
+    """按规则主动跳过的子断言（例如该接口不适用此检查）；须在 detail 写明理由。"""
+    return {"label": label, "ok": None, "status": "skipped", "detail": detail}
+
+
 def _sub_status(sub):
     if not isinstance(sub, dict):
         return "failed"

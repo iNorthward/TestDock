@@ -47,6 +47,8 @@
 | `module_metadata` | 对象 | 案例模块名到展示元数据（如 label）的映射。 |
 | `e_series_role_map` | 对象数组 | 异常候选生成用的路径前缀到端角色映射；未声明时跨端候选保持未确认。 |
 | `e_series_public_path_segments` | 字符串数组 | 视为公开接口的路径片段。 |
+| `e_series_public_operations` | 字符串数组 | 逐接口声明的公开接口清单，写作 "GET /path" 或 "/path"（任意方法）；适用于公开与否没有路径规律的项目。 |
+| `candidate_profile` | 对象 | 候选生成器使用的项目约定；未声明的字段使用平台默认值。可用 scripts/candidate_profile.py --suggest 按 OAS 统计后核对填写。 |
 | `capability_adoption` | 对象 | 平台能力的采用方式声明；声明不等于运行验证。 |
 
 ## `platform_api` 的字段
@@ -100,6 +102,25 @@
 | 字段 | 说明 |
 | --- | --- |
 | `default_categories` | 使用默认密码引用的分类。 |
+
+## `candidate_profile` 的字段
+
+| 字段 | 说明 |
+| --- | --- |
+| `page_params` | 页码参数名；默认 current。 |
+| `size_params` | 每页条数参数名；默认 size。 |
+| `cursor_params` | 游标分页的游标参数名（如上一页最后一条的 id）；声明后生成游标前进与游标滥用候选，不按页码越界处理。 |
+| `sort_params` | 排序参数名；匹配时不区分大小写。 |
+| `page_records_fields` | 分页响应中记录数组的字段名；默认 records。 |
+| `page_total_fields` | 分页响应中总数的字段名；默认 total。 |
+| `envelope_fields` | 统一响应信封的全部顶层字段；响应声明了全部字段才按信封处理。默认 success、code、msg、data。 |
+| `envelope_data_field` | 信封中承载业务数据的字段名，必须出现在 envelope_fields 中；默认 data。 |
+| `read_post_paths` | 用 POST 提交筛选条件的查询接口路径正则；匹配的 POST 按读接口生成 R/F/D 候选，E 不再按写接口生成。 |
+| `exclude_paths` | 不生成 R/F/D 候选的路径正则。 |
+| `owner_id_params` | 表示数据归属的资源 id 参数名，用于水平越权候选；追加在通用归属名词之上。 |
+| `fuzzy_params` | 按模糊匹配生成筛选候选的参数名。 |
+| `exact_params` | 按精准匹配生成筛选候选的参数名。 |
+| `active_write_path_words` | 路径中表示活跃写入数据的词；命中的对账候选附带稳定窗口或重试提醒。 |
 
 ## `capability_adoption` 的字段
 

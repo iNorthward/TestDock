@@ -66,6 +66,7 @@ bash scripts/check.sh --group execution --group execution-ui
 | 资源池与身份池 | [平台资源能力接入](docs/architecture/平台资源能力接入.md)、[平台身份池模型规范](docs/architecture/平台身份池模型规范.md) |
 | 接入一个新项目 | [快速接入](docs/onboarding/QUICKSTART.md)、[完整接入手册](docs/onboarding/AGENT_INTEGRATION.md) |
 | 体检、证据任务清单、升级、执行队列、历史对比 | [Agent 操作手册](docs/onboarding/AGENT_OPERATIONS.md) |
+| 从 OAS 规划 R/F/D/E 案例、声明项目的分页与信封约定 | [候选案例生成规则](docs/guides/候选案例生成规则.md) |
 | `pack.json` 的全部字段 | [Pack 清单字段参考](docs/guides/Pack清单字段参考.md) |
 | 请求签名、能力采用声明、自定义工作台 | [请求准备与签名](docs/guides/请求准备与签名.md)、[能力采用清单](docs/guides/能力采用清单.md)、[工作台交互组件](docs/guides/工作台交互组件.md) |
 | 设计新页面 | [统一 UI 场景规范](docs/guides/统一UI场景规范.md)，或在工作台侧栏打开「UI 场景选型」（`/ui-scenes`） |

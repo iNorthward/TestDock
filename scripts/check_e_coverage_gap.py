@@ -92,7 +92,7 @@ def analyze_gap(candidates: dict, existing_by_endpoint: dict, detail: bool = Fal
         ep = c["endpoint"]
         cand_by_endpoint.setdefault(ep, []).append(c)
 
-    # 通用 E 类型优先级(规范要求的最低覆盖)
+    # 通用 E 类型优先级（docs/guides/候选案例生成规则.md「E 异常与安全」的最低覆盖）
     UNIVERSAL_KINDS = {
         "no_token": 1,
         "bad_token": 2,
@@ -100,7 +100,12 @@ def analyze_gap(candidates: dict, existing_by_endpoint: dict, detail: bool = Fal
         "cross_side": 4,
         "page_abuse": 5,
         "page_size_abuse": 6,
-        "cross_user": 7,  # CLI 最高优先级
+        "cross_user": 7,  # 自助端最高优先级
+        # 签名鉴权端的等价最低覆盖
+        "sign_missing": 1,
+        "sign_invalid": 2,
+        "sign_replay": 3,
+        "cursor_abuse": 5,
     }
 
     # 统计

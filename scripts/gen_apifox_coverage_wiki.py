@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """从 test-platform CATALOG 生成 Apifox 接口 ↔ 测试用例 LLM Wiki 文档。
 
-接口归属完全由模块自描述的 case.api / RUNNER_API 解析（《用例元信息规范》§4），
+接口归属完全由模块自描述的 case.api / RUNNER_API 解析（docs/guides/候选案例生成规则.md「案例元信息」），
 本脚本不再维护任何路径映射硬编码。
 
 输出：所选 pack 配置的覆盖文档目录与 PLATFORM_PACK_DATA_DIR/coverage.json
@@ -319,7 +319,7 @@ def write_module_page(r, today: str):
             "",
             "## 接口 ↔ 测试用例（精确映射）",
             "",
-            "映射来自模块自描述的 `case.api` / `RUNNER_API`（《用例元信息规范》§4）。",
+            "映射来自模块自描述的 `case.api` / `RUNNER_API`（见平台 docs/guides/候选案例生成规则.md「案例元信息」）。",
             "",
             "| 方法 | 路径 | Apifox 摘要 | 用例 ID | 说明 |",
             "| --- | --- | --- | --- | --- |",
