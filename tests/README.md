@@ -23,7 +23,7 @@ python3 scripts/targeted_regression.py --file test-platform/run_history.py --pla
 bash scripts/check.sh --group execution
 ```
 
-沙箱会跳过需要本机回环端口的测试，它们的运行方式见根目录 README 的“日常检查”。
+需要本机回环端口的测试在禁网阶段跳过，登记在 `loopback_tests` 后由定向回归的回环阶段自动重跑，规则见根目录 README 的“日常检查”。
 
 ## 按评审批次命名的四个文件
 

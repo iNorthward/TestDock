@@ -21,6 +21,7 @@ summary = {
     "failures": len(result.failures),
     "errors": len(result.errors),
     "skipped": len(result.skipped),
+    "skippedTests": [{"id": test.id(), "reason": str(reason)} for test, reason in result.skipped],
     "ok": result.wasSuccessful(),
 }
 Path(sys.argv[2]).write_text(json.dumps(summary))

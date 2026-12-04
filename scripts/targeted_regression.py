@@ -21,11 +21,50 @@ POLICY_ROOT = ROOT
 class RegressionGroups(dict):
     """Explicit groups plus resource patterns that must never select zero tests."""
 
-    def __init__(self, groups=(), *, required_sources=(), offline_environment=None):
+    def __init__(self, groups=(), *, required_sources=(), offline_environment=None, loopback_tests=()):
         super().__init__(groups)
         self.required_sources = tuple(required_sources)
         self.offline_environment = dict(offline_environment or {})
+        self.loopback_tests = tuple(loopback_tests)
         self.resolved_inputs = {}
+
+
+TEST_ID = re.compile(r"[a-zA-Z_][a-zA-Z0-9_]*(?:\.[a-zA-Z_][a-zA-Z0-9_]*)*")
+
+
+def _test_module(test_id, root=ROOT, pack_id=None):
+    """The unittest module a loopback test id belongs to (module[.Class[.method]])."""
+    parts = test_id.split(".")
+    for size in range(len(parts), 0, -1):
+        module = ".".join(parts[:size])
+        if re.fullmatch(r"test_[a-zA-Z0-9_]+", module) and (root / "tests" / (module + ".py")).is_file():
+            return module
+        if (
+            pack_id
+            and module.startswith(f"packs.{pack_id}.tests.test_")
+            and platform_paths.resolve("/".join(parts[:size]) + ".py", root).is_file()
+        ):
+            return module
+    return None
+
+
+def _loopback_tests(values, root, pack_id):
+    """Tests that skip in the no-network phase and run again with only loopback allowed."""
+    if not isinstance(values, list):
+        raise ValueError("loopback_tests 须为数组")
+    for item in values:
+        if (
+            not isinstance(item, dict)
+            or set(item) != {"id", "reason"}
+            or not isinstance(item["id"], str)
+            or not TEST_ID.fullmatch(item["id"])
+            or not isinstance(item["reason"], str)
+            or not item["reason"].strip()
+        ):
+            raise ValueError("loopback_tests 每项须为 {id, reason}，id 为 unittest 名称")
+        if _test_module(item["id"], root, pack_id) is None:
+            raise ValueError(f"回环测试不属于当前仓库或 Pack 的测试模块: {item['id']}")
+    return values
 
 
 def _patterns(values, label):
@@ -56,6 +95,7 @@ def read_groups(path, root=ROOT, *, pack_id=None):
         data["groups"],
         required_sources=_patterns(data.get("required_sources", []), "required_sources"),
         offline_environment=fixtures,
+        loopback_tests=_loopback_tests(data.get("loopback_tests", []), root, pack_id),
     )
     for name, group in groups.items():
         if not isinstance(name, str) or not re.fullmatch(r"[a-z][a-z0-9_.-]*", name) or not isinstance(group, dict):
@@ -118,6 +158,7 @@ def load_groups():
             if groups.offline_environment.keys() & extra.offline_environment.keys():
                 raise ValueError("离线环境夹具配置键重复")
             groups.offline_environment.update(extra.offline_environment)
+            groups.loopback_tests += extra.loopback_tests
     # Resolve only the selected Pack's declared input paths. Core has no fixed
     # business OAS/schema names, and configured overrides receive the same gate.
     from platform_config import project_path
@@ -239,10 +280,17 @@ def build_plan(groups, files, selected=(), root=ROOT):
     for name in chosen:
         python.update(groups[name].get("python", []))
         javascript.update(groups[name].get("javascript", []))
+    pack_id = getattr(groups, "pack_id", None)
+    loopback = sorted(
+        item["id"]
+        for item in getattr(groups, "loopback_tests", ())
+        if _test_module(item["id"], root, pack_id) in python
+    )
     return {
         "groups": sorted(chosen),
         "python": sorted(python),
         "javascript": sorted(javascript),
+        "loopback": loopback,
         "unmappedSources": unknown,
         "sourceMapping": mapping,
         "businessCasesExecuted": 0,

@@ -106,7 +106,10 @@ class PlatformLaunchIsolationTest(unittest.TestCase):
                         )
                         self.assertEqual(result.stdout.splitlines(), ["sample_launch", expected, command])
 
-    @unittest.skipIf(os.environ.get("PLATFORM_OFFLINE_CONTEXT"), "单独运行自有回环启动验收")
+    @unittest.skipIf(
+        os.environ.get("PLATFORM_OFFLINE_CONTEXT") and os.environ.get("PLATFORM_OFFLINE_LOOPBACK") != "1",
+        "自有回环启动验收在回归的回环阶段运行",
+    )
     def test_two_generated_launchers_stop_only_their_own_panel(self):
         with tempfile.TemporaryDirectory() as td:
             temp = Path(td)

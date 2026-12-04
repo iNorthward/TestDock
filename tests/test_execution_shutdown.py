@@ -239,7 +239,10 @@ kill() { if [[ "$1" == "-9" ]]; then printf forced >&2; return 99; fi; return 0;
             self.assertTrue(pidfile.is_file())
 
 
-@unittest.skipIf(os.environ.get("PLATFORM_OFFLINE_CONTEXT"), "owned loopback IO checked separately")
+@unittest.skipIf(
+    os.environ.get("PLATFORM_OFFLINE_CONTEXT") and os.environ.get("PLATFORM_OFFLINE_LOOPBACK") != "1",
+    "owned loopback IO runs in the regression's loopback phase",
+)
 class ShutdownLoopbackTests(unittest.TestCase):
     def setUp(self):
         self.replacements = [
@@ -357,9 +360,12 @@ def exec_case(case_id):
             opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
             base = "http://127.0.0.1:" + str(port)
             with (temporary / "panel.log").open("w") as log:
+                # The offline runtime's sitecustomize would put the checkout ahead of the exported copy.
+                flags = ["-S"] if os.environ.get("PLATFORM_OFFLINE_CONTEXT") else []
                 process = subprocess.Popen(
                     [
                         sys.executable,
+                        *flags,
                         str(root / "test-platform/server.py"),
                         "--pack=shutdown_probe",
                         "--port=" + str(port),

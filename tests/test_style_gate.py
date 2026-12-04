@@ -16,7 +16,21 @@ import platform_release
 
 ROOT = Path(__file__).resolve().parents[1]
 
-RUFF_AVAILABLE = importlib.util.find_spec("ruff") is not None
+
+def ruff_interpreter():
+    """The interpreter that runs the pinned ruff, searched like scripts/check_style.sh does."""
+    if importlib.util.find_spec("ruff") is not None:
+        return Path(sys.executable)
+    candidate = ROOT / ".venv/bin/python3"
+    try:
+        found = subprocess.run([str(candidate), "-m", "ruff", "--version"], capture_output=True, timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return candidate if found.returncode == 0 else None
+
+
+RUFF_PYTHON = ruff_interpreter()
+RUFF_AVAILABLE = RUFF_PYTHON is not None
 STYLE_FILES = ("pyproject.toml", "requirements-dev.txt", "scripts/check_style.sh")
 
 
@@ -37,7 +51,8 @@ class StyleGateTests(unittest.TestCase):
         )
 
     def tool_path(self):
-        return os.pathsep.join([str(Path(sys.executable).parent), "/usr/bin", "/bin"])
+        # Not resolved: a venv's bin/python3 is a symlink whose directory must stay on PATH.
+        return os.pathsep.join([str((RUFF_PYTHON or Path(sys.executable)).parent), "/usr/bin", "/bin"])
 
     def test_missing_tool_is_not_executed_instead_of_passed(self):
         with tempfile.TemporaryDirectory() as directory:

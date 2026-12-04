@@ -54,7 +54,20 @@ wait_down() {
 }
 
 process_command() {
-  ps -p "$1" -o command= 2>/dev/null || true
+  local command
+  command="$(ps -p "$1" -o command= 2>/dev/null || true)"
+  # ps is setuid on macOS and cannot run inside sandbox-exec; pgrep reads the
+  # same command line without privileges (-l on macOS, -a on procps).
+  if [[ -z "$command" ]] && command -v pgrep >/dev/null 2>&1; then
+    local flag=-a
+    [[ "$(uname -s)" == Darwin ]] && flag=-l
+    command="$(pgrep "$flag" -f . 2>/dev/null | awk -v pid="$1" '$1 == pid { sub(/^[0-9]+ /, ""); print; exit }')"
+  fi
+  printf '%s\n' "$command"
+}
+
+process_alive() {
+  kill -0 "$1" 2>/dev/null || [[ -n "$(process_command "$1")" ]]
 }
 
 is_our_process() {
@@ -182,7 +195,7 @@ status_one() {
   if [[ -f "$pidfile" ]]; then
     local saved
     saved="$(cat "$pidfile" 2>/dev/null || true)"
-    if [[ -n "$saved" && -z "$(ps -p "$saved" -o pid= 2>/dev/null)" ]]; then
+    if [[ -n "$saved" ]] && ! process_alive "$saved"; then
       stale="（pid 文件已过期）"
       rm -f "$pidfile"
     fi

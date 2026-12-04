@@ -419,5 +419,27 @@
     "resources/*.sql",
     "packs/*/*.json",
     "packs/*/**/*.json"
+  ],
+  "loopback_tests": [
+    {
+      "id": "test_audit_fixes.RealPanelHTTPTests",
+      "reason": "真实回环 HTTP 复核面板请求保护"
+    },
+    {
+      "id": "test_execution_shutdown.ShutdownLoopbackTests",
+      "reason": "自有面板的回环停机与 SIGTERM 清理"
+    },
+    {
+      "id": "test_platform_launch_isolation.PlatformLaunchIsolationTest.test_two_generated_launchers_stop_only_their_own_panel",
+      "reason": "两个生成的启动器各自只停止自己的回环面板"
+    },
+    {
+      "id": "test_offline_regression_isolation.OfflineRegressionIsolationTests.test_registered_loopback_tests_run_in_second_phase_with_only_loopback_network",
+      "reason": "回环阶段自身的放行与拦截验收"
+    },
+    {
+      "id": "test_offline_regression_isolation.OfflineRegressionIsolationTests.test_loopback_phase_passes_only_with_loopback_traffic_and_reports_failures",
+      "reason": "回环阶段自身的放行与拦截验收"
+    }
   ]
 }

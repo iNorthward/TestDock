@@ -292,7 +292,8 @@ class PolicyTests(unittest.TestCase):
 
 
 @unittest.skipIf(
-    os.environ.get("PLATFORM_OFFLINE_CONTEXT"), "real loopback HTTP verified separately outside offline sandbox"
+    os.environ.get("PLATFORM_OFFLINE_CONTEXT") and os.environ.get("PLATFORM_OFFLINE_LOOPBACK") != "1",
+    "real loopback HTTP runs in the regression's loopback phase",
 )
 class RealPanelHTTPTests(unittest.TestCase):
     def setUp(self):

@@ -59,6 +59,38 @@ class TargetedRegressionTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     gate.read_groups(path, root)
 
+    def test_loopback_tests_are_validated_and_selected_only_with_their_module(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "tests").mkdir()
+            for name in ("test_one", "test_two"):
+                (root / "tests" / (name + ".py")).write_text("pass")
+            path = root / "regression.json"
+            groups = {"one": {"python": ["test_one"]}, "two": {"python": ["test_two"]}}
+            entry = {"id": "test_one.Loopback.test_service", "reason": "owned loopback service"}
+            path.write_text(json.dumps({"version": 1, "groups": groups, "loopback_tests": [entry]}))
+            loaded = gate.read_groups(path, root)
+            self.assertEqual(gate.build_plan(loaded, [], ["one"], root=root)["loopback"], [entry["id"]])
+            self.assertEqual(gate.build_plan(loaded, [], ["two"], root=root)["loopback"], [])
+            for bad in (
+                [{"id": "test_missing.Loopback", "reason": "x"}],
+                [{"id": "test_one.Loopback"}],
+                [{"id": "test_one.Loopback", "reason": " "}],
+                [{"id": "../test_one", "reason": "x"}],
+                {"id": "test_one"},
+            ):
+                path.write_text(json.dumps({"version": 1, "groups": groups, "loopback_tests": bad}))
+                with self.assertRaises(ValueError, msg=bad):
+                    gate.read_groups(path, root)
+
+    def test_repository_loopback_registry_names_existing_skipped_tests(self):
+        groups = gate.read_groups(ROOT / "resources/targeted-regression.json", ROOT)
+        self.assertTrue(groups.loopback_tests)
+        for item in groups.loopback_tests:
+            module = gate._test_module(item["id"], ROOT)
+            source = (ROOT / "tests" / (module + ".py")).read_text()
+            self.assertIn("PLATFORM_OFFLINE_LOOPBACK", source, item["id"])
+
     def test_demo_gate_does_not_borrow_sample_project_contract_or_adapter_groups(self):
         environment = {
             key: value

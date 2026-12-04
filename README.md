@@ -43,7 +43,7 @@ bash scripts/check.sh --group execution --group execution-ui
 - 代码风格用 ruff，首次使用在隔离虚拟环境执行 `pip install -r requirements-dev.txt`；格式问题用 `python3 -m ruff format .` 修复。`packs/` 下的业务代码和文档示例不在检查范围内。
 - 改了源码后发行摘要清单会过期，审阅改动后运行 `python3 scripts/export_platform.py --seal-source`。
 - 可选的提交前检查：`ln -s ../../scripts/pre-commit.sh .git/hooks/pre-commit`，只跑静态门禁。
-- 离线回归在禁网沙箱里运行，需要本机回环端口的测试会被跳过，须单独执行：`PLATFORM_ENV_FILE=/dev/null PLATFORM_PACKS=demo_pack PYTHONPATH=$PWD:$PWD/tests python3 -m unittest test_execution_shutdown test_audit_fixes test_platform_launch_isolation`，以及端到端验收 `accept_project_integration.py` 与 `accept_foundation_extensions.py`（都只用本机合成服务）。它们会导出平台副本，发行摘要清单过期时会以“摘要不匹配”报错，先刷新摘要再运行。
+- 离线回归在禁网沙箱里运行。需要本机回环端口的测试登记在 `resources/targeted-regression.json` 的 `loopback_tests`：第一阶段跳过它们，随后在只放行 localhost 的第二阶段沙箱里自动重跑，结果写在报告的 `loopbackPhase`。仍未执行的跳过逐项列在 `unresolvedSkips`，跳过不计为通过。新增此类测试时，用 `PLATFORM_OFFLINE_CONTEXT` 且 `PLATFORM_OFFLINE_LOOPBACK` 不为 1 作为跳过条件，并登记 id 和原因。端到端验收 `accept_project_integration.py` 与 `accept_foundation_extensions.py` 仍需单独运行（都只用本机合成服务）。回环测试和端到端验收会导出平台副本，发行摘要清单过期时会以“摘要不匹配”报错，先刷新摘要再运行。
 - 需要数据库能力时在隔离虚拟环境安装 `requirements.txt`，见[数据库连接池指南](docs/guides/数据库连接池.md)；业务 Pack 的依赖由 Pack 自己声明。
 
 门禁的完整规则见[平台执行隔离与任务规范](docs/architecture/平台执行隔离与任务规范.md)的“定向回归门禁”。

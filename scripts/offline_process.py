@@ -31,6 +31,8 @@ def clean_environment(directory, pack_id, fixtures):
             "PLATFORM_API_BASE": "https://offline.invalid",
             "PLATFORM_AUTH_BASE": "https://offline.invalid",
             "PLATFORM_NODE_API_BASE": "https://offline.invalid",
+            # Strict by default, also when a loopback-phase test starts a nested runner.
+            offline_runtime.LOOPBACK_KEY: "0",
         }
     )
     if platform_paths.packs_relocated(CODE_ROOT):
@@ -39,7 +41,17 @@ def clean_environment(directory, pack_id, fixtures):
     return environment
 
 
-def system_command(command, profile):
+def loopback_env_reads(roots):
+    """Real env files the loopback phase must not read, since it keeps the child's env selector."""
+    found = set()
+    for root in roots:
+        for path in Path(root).glob(".env*"):
+            if path.is_file() and path.name != ".env.example":
+                found.add(str(path.resolve()))
+    return sorted(found)
+
+
+def system_command(command, profile, *, extra_reads=()):
     if offline_runtime.installed():
         return command, "inherited-native-sandbox"
     if sys.platform == "darwin" and Path("/usr/bin/sandbox-exec").is_file():
@@ -52,11 +64,48 @@ def system_command(command, profile):
         for value in sorted(context["protected_roots"], key=lambda item: len(Path(item).parts)):
             arguments.extend(["--ro-bind", value, value])
         arguments.extend(["--bind", str(profile.parent), str(profile.parent), "--proc", "/proc", "--dev", "/dev"])
-        for value in context["protected_reads"]:
+        for value in [*context["protected_reads"], *extra_reads]:
             if Path(value).is_file():
                 arguments.extend(["--ro-bind", "/dev/null", value])
         return [*arguments, "--", *command], "Linux-bubblewrap"
     raise ValueError("[incomplete] 当前系统缺少可用的离线网络隔离后端，停止执行测试")
+
+
+def sandbox_rules(roots, protected_reads, *, loopback=False):
+    rules = ["(version 1)", "(allow default)", "(deny network*)"]
+    if loopback:
+        # Second phase only: the registered tests start and reach their own services on this host.
+        rules += ['(allow network* (local ip "localhost:*"))', '(allow network* (remote ip "localhost:*"))']
+    rules += ["(deny file-write* (subpath " + json.dumps(value) + "))" for value in roots]
+    rules += ["(deny file-read* (literal " + json.dumps(value) + "))" for value in protected_reads]
+    return "\n".join(rules)
+
+
+def run_python_worker(root, directory, tests, environment, profile, name, *, extra_reads=()):
+    """One fresh sandboxed unittest process; a missing or inconsistent result is never a pass."""
+    payload = directory / f"{name}-plan.json"
+    payload.write_text(json.dumps({"python": tests}))
+    destination = directory / f"{name}-result.json"
+    command, backend = system_command(
+        [sys.executable, str(CODE_ROOT / "scripts/offline_test_worker.py"), str(payload), str(destination)],
+        profile,
+        extra_reads=extra_reads,
+    )
+    completed = subprocess.run(command, cwd=root, env=environment, capture_output=True, text=True, timeout=300)
+    if completed.stdout:
+        print(completed.stdout, end="")
+    if completed.stderr:
+        print(completed.stderr, end="", file=sys.stderr)
+    if not destination.is_file():
+        raise ValueError("[incomplete] 离线 worker 未生成结果；系统隔离或启动失败，不能报告通过")
+    result = json.loads(destination.read_text())
+    if (completed.returncode == 0) != bool(result["ok"]):
+        raise ValueError("离线 worker 退出码与结果不一致")
+    return result, backend
+
+
+def covered_by(test_id, selected):
+    return any(test_id == item or test_id.startswith(item + ".") for item in selected)
 
 
 def execute(root, plan, *, fixtures=None, inputs=None):
@@ -74,7 +123,8 @@ def execute(root, plan, *, fixtures=None, inputs=None):
     protected_reads = sorted(
         {str(pool), str((CODE_ROOT / ".env.local").resolve()), str(configured_env_file().resolve())} - {"/dev/null"}
     )
-    python_result = {"testsRun": 0, "failures": 0, "errors": 0, "skipped": 0, "ok": True}
+    python_result = {"testsRun": 0, "failures": 0, "errors": 0, "skipped": 0, "skippedTests": [], "ok": True}
+    loopback_result = None
     node = None
     with tempfile.TemporaryDirectory(prefix="platform-offline-") as temporary:
         directory = Path(temporary).resolve()
@@ -105,29 +155,25 @@ def execute(root, plan, *, fixtures=None, inputs=None):
             }
         )
         profile = directory / "sandbox.sb"
-        rules = ["(version 1)", "(allow default)", "(deny network*)"]
-        rules += ["(deny file-write* (subpath " + json.dumps(value) + "))" for value in roots]
-        rules += ["(deny file-read* (literal " + json.dumps(value) + "))" for value in protected_reads]
-        profile.write_text("\n".join(rules))
-        payload = directory / "plan.json"
-        payload.write_text(json.dumps(plan))
+        profile.write_text(sandbox_rules(roots, protected_reads))
         backend = None
         if plan["python"]:
-            destination = directory / "python-result.json"
-            command, backend = system_command(
-                [sys.executable, str(CODE_ROOT / "scripts/offline_test_worker.py"), str(payload), str(destination)],
-                profile,
+            python_result, backend = run_python_worker(root, directory, plan["python"], environment, profile, "python")
+        loopback_tests = [item for item in plan.get("loopback", []) if plan["python"]]
+        if loopback_tests:
+            loopback_profile = directory / "sandbox-loopback.sb"
+            env_reads = loopback_env_reads(roots)
+            loopback_profile.write_text(sandbox_rules(roots, sorted({*protected_reads, *env_reads}), loopback=True))
+            loopback_result, backend = run_python_worker(
+                root,
+                directory,
+                loopback_tests,
+                {**environment, offline_runtime.LOOPBACK_KEY: "1"},
+                loopback_profile,
+                "loopback",
+                extra_reads=env_reads,
             )
-            completed = subprocess.run(command, cwd=root, env=environment, capture_output=True, text=True, timeout=120)
-            if completed.stdout:
-                print(completed.stdout, end="")
-            if completed.stderr:
-                print(completed.stderr, end="", file=sys.stderr)
-            if not destination.is_file():
-                raise ValueError("[incomplete] 离线 worker 未生成结果；系统隔离或启动失败，不能报告通过")
-            python_result = json.loads(destination.read_text())
-            if (completed.returncode == 0) != bool(python_result["ok"]):
-                raise ValueError("离线 worker 退出码与结果不一致")
+            loopback_result["tests"] = loopback_tests
         if plan["javascript"]:
             command, backend = system_command(["node", "--test", "--test-reporter=tap", *plan["javascript"]], profile)
             node = subprocess.run(command, cwd=root, env=environment, capture_output=True, text=True, timeout=120)
@@ -140,9 +186,18 @@ def execute(root, plan, *, fixtures=None, inputs=None):
             [json.loads(line) for line in attempts_path.read_text().splitlines()] if attempts_path.exists() else []
         )
         node_tests = re.search(r"^# tests (\d+)$", node.stdout, re.M) if node else None
+        # A skip is settled only when the loopback phase ran that test; everything else stays visible.
+        unresolved = [
+            item
+            for item in python_result.get("skippedTests", [])
+            if not (loopback_result and covered_by(item["id"], loopback_result["tests"]))
+        ]
+        unresolved += (loopback_result or {}).get("skippedTests", [])
         output = {
             **plan,
             **python_result,
+            "loopbackPhase": loopback_result,
+            "unresolvedSkips": unresolved,
             "blockedConnectionAttempts": sum(item["kind"] == "network" for item in attempts),
             "blockedFilesystemAttempts": sum(item["kind"] == "filesystem" for item in attempts),
             "nodeExitCode": node.returncode if node else None,
@@ -154,7 +209,10 @@ def execute(root, plan, *, fixtures=None, inputs=None):
                 "temporaryData": True,
                 "descendantGuards": True,
             },
-            "ok": python_result["ok"] and not attempts and (node is None or node.returncode == 0),
+            "ok": python_result["ok"]
+            and (loopback_result is None or loopback_result["ok"])
+            and not attempts
+            and (node is None or node.returncode == 0),
         }
     output["offlineIsolation"]["temporaryDataRemoved"] = not directory.exists()
     return output
