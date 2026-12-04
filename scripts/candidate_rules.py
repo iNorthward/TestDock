@@ -893,6 +893,19 @@ KIND_META = {
     "aggregate_reconcile": ("confirm", "db", _NEED_DB),
 }
 
+# ---- 线型画像（Pack 的 wire_profile）：R 系列逐字段线型候选 ----
+# 已声明字段机械断言；需要确认却未声明的字段只列缺口。规则见 scripts/wire_type_profile.py。
+KIND_META.update(
+    {
+        "wire_field_contract": (
+            "mechanical",
+            "baseline",
+            "画像缺失、规则未注册或冲突、数组为空导致字段未出现时返回 incomplete",
+        ),
+        "wire_profile_gap": ("confirm", "none", None),
+    }
+)
+
 # 请求不会到达写处理逻辑的候选；写接口上的其余候选都可能真的写入
 _NEVER_WRITES = frozenset({"method_not_allowed"})
 WRITE_RISK = "拒绝类写请求默认按 live 逐例放行；只有拿到「未落库」证据（库表或查询接口复核）才可改标 safe"
@@ -991,7 +1004,7 @@ def finalize(series: str, candidates: list[dict], *, write: bool = False, gaps=N
                 tier = "confirm"
         if gap_note:
             candidate["uncertain"] = True
-            candidate["inputGaps"] = list(gaps)
+            candidate["inputGaps"] = list(dict.fromkeys([*(candidate.get("inputGaps") or []), *gaps]))
             candidate["confirmation"] = "；".join(filter(None, [candidate.get("confirmation"), gap_note]))
             if tier == "mechanical":
                 tier = "confirm"

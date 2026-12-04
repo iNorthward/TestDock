@@ -127,6 +127,14 @@ runner 先验证 HTTP 状态、信封、字段是否存在、原始 JSON 类型�
 
 从 OAS 批量规划案例时先读[候选案例生成规则](../guides/候选案例生成规则.md)：用 `scripts/candidate_profile.py --suggest` 核对本项目的分页、信封与 POST 查询约定并写入 pack.json 的 candidate_profile，再用 `gen_{r,f,e,d}_series_candidates.py --tier mechanical` 分层取候选；候选不是案例，落地后用 `covers` 关联候选键。
 
+逐字段线型画像（pack.json 的 `wire_profile`）按下面的顺序接入，规则见[候选案例生成规则](../guides/候选案例生成规则.md)第 5 节「线型画像」：
+
+1. `python3 scripts/wire_type_profile.py --suggest` 列出 OAS 里线型需要确认的字段（int64、小数、时间、未声明 format 的整数、联合类型）。有授权取得的响应样本时用 `--sample "GET /path=文件"` 或 `--sample-dir` 一并统计，工具只读文件、不发请求。
+2. 逐条核实线型与空值表示：序列化注解、全局配置、框架版本与样本互相印证；冲突（同名字段线型不一致、OAS 与样本不符、样本混型）先定位有误的一侧。建议规则的 evidence 写着「待核实」，核实后改写成真实依据再写入。
+3. 项目特有的线型（如 `yyyy-MM-dd HH:mm:ss` 时间文本）在 Pack 的 `install()` 里用 `json_wire_types.register_wire_rule` 注册，画像引用规则名；不要放进 Core。
+4. `--show` 核对覆盖数，再跑 `gen_r_series_candidates.py`：已声明字段出 `wire_field_contract`（可直接落地），其余出 `wire_profile_gap` 并列入 inputGaps。
+5. runner 用 `wire_profile.check_wire(body, "GET /path")` 判原始线型，结果的 `as_sub()` 直接作子断言；DB 行用 `check_db_row(row, "表名")`。画像缺失、字段未声明、数组为空都是 incomplete，不算通过。交付前做一次故障注入：改坏一个已声明字段的线型，确认结果从 passed 变为 failed。
+
 缺配置、未执行或跳过使用 ok=None；ok=False 表示真实失败，会优先归类为 failed。不要把 status=incomplete 与 ok=False 混用。
 
 返回例子：
