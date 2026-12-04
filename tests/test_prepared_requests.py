@@ -456,6 +456,14 @@ class PreparedRequestTests(unittest.TestCase):
         status, body = session.get("/read", with_token=False)
         self.assertEqual(status, 400)
         self.assertTrue(body["_parse_error"])
+        # 导出的 CSV 不带 Content-Disposition 也按文件处理；失败状态的 CSV 仍是解析错误，不算文件
+        self.open.side_effect = lambda *a, **kw: Response(b"id,amount\n1,2.50\n", content_type="text/csv")
+        status, body = session.get("/export", with_token=False)
+        self.assertEqual(status, 200)
+        self.assertTrue(body["_binary"])
+        self.open.side_effect = lambda *a, **kw: Response(b"id\n", status=500, content_type="text/csv; charset=utf-8")
+        status, body = session.get("/export", with_token=False)
+        self.assertTrue(body["_parse_error"])
 
     def test_bounded_attachment_preserves_bytes_and_reads_at_most_limit_plus_one(self):
         payload = b"\x00test"

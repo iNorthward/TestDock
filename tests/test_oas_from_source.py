@@ -407,7 +407,7 @@ class RoutingTests(SourceCase):
 class SourceReadingTests(SourceCase):
     GBK_API = controller(
         """
-        @Operation(summary = "按代理查詢")
+        @Operation(summary = "按代理查詢", description = "淺色回调")
         @GetMapping("/agent")
         public List<String> agent(@Parameter(description = "代理淺") @RequestParam(value = "agentNo") String agentNo) { return null; }
         """
@@ -431,6 +431,7 @@ class SourceReadingTests(SourceCase):
         self.assertTrue(param["required"])
         self.assertEqual(param["description"], "代理淺")
         self.assertEqual(operation["summary"], "按代理查詢")
+        self.assertEqual(operation["description"], "淺色回调")
         self.assertNotIn("\ufffd", json.dumps(document, ensure_ascii=False))
         report = document[tool.SOURCE_REPORT]
         self.assertEqual(report["nonUtf8Files"], [{"file": "src/main/java/demo/ItemApi.java", "encoding": "gb18030"}])
@@ -611,6 +612,63 @@ class ParameterTests(SourceCase):
         notes = " | ".join(operation[tool.UNRESOLVED_INPUTS])
         for expected in ("@LoginUser", "Map", "Outside 不在源码根内", "路径变量 id"):
             self.assertIn(expected, notes)
+
+    def test_operation_summary_and_description_come_from_the_documentation_annotations(self):
+        document = self.build(
+            {
+                "Docs.java": java(
+                    'public interface Docs { String PREFIX = "物品"; String LONG = PREFIX + "：按条件" + "分页查询"; }'
+                ),
+                "ItemApi.java": controller(
+                    """
+                    @Operation(summary = "列表", description = "返回全部物品")
+                    @GetMapping("/a") public List<String> a() { return null; }
+                    @ApiOperation(value = "旧式标题", notes = "旧式说明")
+                    @GetMapping("/b") public List<String> b() { return null; }
+                    @Operation(description = "只有说明")
+                    @GetMapping("/c") public List<String> c() { return null; }
+                    @GetMapping("/d") public List<String> d() { return null; }
+                    @Operation(summary = Docs.PREFIX + "列表", description = Docs.LONG)
+                    @GetMapping("/e") public List<String> e() { return null; }
+                    @Operation(summary = "保留", description = Outside.TEXT)
+                    @GetMapping("/f") public List<String> f() { return null; }
+                    @Operation(summary = "", description = "  ")
+                    @GetMapping("/g") public List<String> g() { return null; }
+                    @Operation(summary = "新注解优先")
+                    @ApiOperation(value = "旧标题", notes = "新注解没写说明时取旧注解")
+                    @GetMapping("/h") public List<String> h() { return null; }
+                    @ApiOperation(value = Docs.MISSING, notes = build())
+                    @GetMapping("/i") public List<String> i() { return null; }
+                    """
+                ),
+            }
+        )
+
+        def texts(path):
+            operation = self.operation(document, "get", "/items/" + path)
+            return {key: operation[key] for key in ("summary", "description") if key in operation}
+
+        self.assertEqual(texts("a"), {"summary": "列表", "description": "返回全部物品"})
+        self.assertEqual(texts("b"), {"summary": "旧式标题", "description": "旧式说明"})
+        self.assertEqual(texts("c"), {"description": "只有说明"})
+        self.assertEqual(texts("d"), {})
+        self.assertEqual(texts("e"), {"summary": "物品列表", "description": "物品：按条件分页查询"})
+        self.assertEqual(texts("f"), {"summary": "保留"})  # 求不出值的说明不写，也不编
+        self.assertEqual(texts("g"), {})
+        self.assertEqual(texts("h"), {"summary": "新注解优先", "description": "新注解没写说明时取旧注解"})
+        self.assertEqual(texts("i"), {})
+        report = document[tool.SOURCE_REPORT]
+        self.assertEqual(
+            report["notes"],
+            [
+                "ItemApi#f 的 @Operation.description 不是可求值的字符串常量，未写入：常量类 Outside 不在源码根内",
+                "ItemApi#i 的 @ApiOperation.value 不是可求值的字符串常量，未写入：常量 Docs.MISSING 没有找到定义",
+                "ItemApi#i 的 @ApiOperation.notes 不是可求值的字符串常量，未写入",
+            ],
+        )
+        self.assertEqual(report["unresolvedTypes"], [{"name": "Outside", "count": 1}])
+        # 说明写在 operation 上，不影响参数与响应
+        self.assertEqual(self.operation(document, "get", "/items/a")["parameters"], [])
 
     def test_string_request_body_is_plain_text_unless_consumes_says_otherwise(self):
         document = self.build(
@@ -1077,7 +1135,7 @@ class UnresolvedTests(SourceCase):
         report = document[tool.SOURCE_REPORT]
         self.assertEqual({entry["name"] for entry in report["unresolvedTypes"]}, {"Money", "Base"})
         # 生成器按既有约定把含 unresolved 的响应整体当作未解析，不拍平成空对象
-        _, _, spec = next(iter_openapi_operations(document))
+        _, _, spec = next(iter(iter_openapi_operations(document)))
         self.assertEqual(rules.walk_response(spec, rules.build_profile())["kind"], "unresolved")
 
     def test_stub_root_supplies_type_definitions_without_adding_operations(self):

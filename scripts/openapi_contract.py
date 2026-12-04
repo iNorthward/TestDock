@@ -93,7 +93,7 @@ class OpenAPIContract:
 
     def operations(self, prefix=""):
         for path, raw_item in self.document.get("paths", {}).items():
-            if not isinstance(path, str) or not path.startswith("/") or not path.startswith(prefix):
+            if not isinstance(path, str) or not path.startswith("/") or not path_matches_prefix(path, prefix):
                 continue
             if not isinstance(raw_item, dict):
                 continue
@@ -127,6 +127,14 @@ class OpenAPIContract:
                 if "security" not in spec and "security" in self.document:
                     spec["security"] = deepcopy(self.document["security"])
                 yield method.upper(), path, spec
+
+
+def path_matches_prefix(path, prefix):
+    """按路径段匹配前缀：/v1/items 匹配 /v1/items 与 /v1/items/page，不匹配 /v1/itemsx。"""
+    base = str(prefix or "").rstrip("/")
+    if not base:
+        return True
+    return path == base or path.startswith(base + "/")
 
 
 def resolve_schema(schema, document=None):

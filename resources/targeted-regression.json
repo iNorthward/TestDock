@@ -20,6 +20,7 @@
         "test_execution_jobs",
         "test_execution_entrypoints",
         "test_execution_provenance",
+        "test_stale_case_execution",
         "test_catalog_run",
         "test_server_duration_clock",
         "test_run_history",

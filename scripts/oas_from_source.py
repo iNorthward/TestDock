@@ -1185,7 +1185,7 @@ class Builder:
         return None, problems
 
     def _path_reason(self, reason: str, problems: list) -> str:
-        """跳过原因里写明缺的常量类，并把它计入「不在源码根内的类型」。"""
+        """原因里写明缺的常量类，并把它计入「不在源码根内的类型」（路径与文档文本共用）。"""
         details = []
         for kind, value in problems:
             if kind == "missing":
@@ -1472,10 +1472,16 @@ class Builder:
             if ("path", name) not in {(p["in"], p["name"]) for p in parameters}
         )
         operation = {"operationId": self._operation_id(method.name), "tags": [self._tag(decl)]}
-        documented = method.annotation("Operation", "ApiOperation")
-        summary = self._text(documented, owner, "summary", "value")
-        if summary:
-            operation["summary"] = summary
+        handler = f"{decl.name}#{method.name}"
+        for field_name, sources in (
+            ("summary", (("Operation", "summary"), ("ApiOperation", "value"))),
+            ("description", (("Operation", "description"), ("ApiOperation", "notes"))),
+        ):
+            for name, key in sources:
+                text = self._documented(method.annotation(name), key, owner, handler)
+                if text:
+                    operation[field_name] = text
+                    break
         if method.annotation("Deprecated"):
             operation["deprecated"] = True
         operation["parameters"] = parameters
@@ -1497,6 +1503,22 @@ class Builder:
             operation[UNRESOLVED_INPUTS] = list(dict.fromkeys(notes))
         operation["x-platform-handler"] = f"{decl.name}#{method.name}"
         return operation
+
+    def _documented(self, annotation: Annotation | None, key: str, decl: TypeDecl, handler: str) -> str | None:
+        """文档注解的一个字符串属性；没写或为空返回 None，写了但求不出值时不写入并记进报告。"""
+        expr = annotation.args.get(key) if annotation else None
+        if expr is None:
+            return None
+        self._trace = []
+        try:
+            value = self.evaluate(expr, decl)
+        finally:
+            problems, self._trace = list(dict.fromkeys(self._trace)), None
+        if isinstance(value, str):
+            return value if value.strip() else None
+        reason = f"{handler} 的 @{annotation.name}.{key} 不是可求值的字符串常量，未写入"
+        self.notes.append(self._path_reason(reason, problems))
+        return None
 
     def _resolved_has_constraints(self, resolved: Resolved) -> bool:
         if resolved.kind == "decl":

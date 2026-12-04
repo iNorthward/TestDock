@@ -22,6 +22,7 @@ OTHER_ROOT_EDITS = {
     "scripts/export_platform.py": "loads the registry of another release source, then restores sys.path",
     "scripts/offline_runtime.py": "installs the code root named by the offline sandbox context",
     "scripts/offline_test_worker.py": "adds the tests directory of the root under test",
+    "tests/test_agent_gate.py": "adds agent-gate's own tests directory, which is copied together with agent-gate",
 }
 
 

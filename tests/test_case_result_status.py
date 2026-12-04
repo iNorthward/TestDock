@@ -129,5 +129,29 @@ class CaseResultStatusTests(unittest.TestCase):
         self.assertEqual(run_exit_code(run), 2)
 
 
+class UnfinishedWithoutStatusTests(unittest.TestCase):
+    def test_ok_none_without_status_is_unfinished_never_passed_or_failed(self):
+        incomplete = {"label": "样本", "ok": None, "status": "incomplete", "detail": "基线无数据"}
+        skipped = {"label": "越权", "ok": None, "status": "skipped", "detail": "该端不适用"}
+        passed = {"label": "契约", "ok": True, "detail": "字段正确"}
+        failed = {"label": "契约", "ok": False, "detail": "字段缺失"}
+        cases = [
+            ([incomplete], "incomplete"),
+            ([skipped], "skipped"),
+            ([passed, incomplete], "incomplete"),
+            ([passed], "incomplete"),  # 顶层说没执行完，子断言全过也不能算通过
+            ([passed, failed], "failed"),
+        ]
+        for subs, expected in cases:
+            with self.subTest(expected=expected, subs=len(subs)):
+                result = normalize_case_result({"id": "C-1", "ok": None, "subs": subs})
+                self.assertEqual(result["status"], expected)
+                self.assertEqual(result["ok"], False if expected == "failed" else None)
+        # 没有 ok 字段、也没有 status 的旧结果保持原判定：不是明确通过就算失败
+        self.assertEqual(normalize_case_result({"id": "C-1", "subs": [incomplete]})["status"], "failed")
+        # 没有子断言时仍要求明确声明 status
+        self.assertEqual(normalize_case_result({"id": "C-1", "ok": None, "subs": []})["status"], "failed")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -76,6 +76,8 @@ _FILE_MEDIA_TYPES = frozenset(
         "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         "application/zip",
         "application/pdf",
+        # 导出接口常见的 CSV 往往不带 Content-Disposition；与候选生成器的文件媒体类型保持一致
+        "text/csv",
     }
 )
 

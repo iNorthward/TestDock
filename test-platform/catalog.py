@@ -227,8 +227,26 @@ def _assign_modules(modules):
     _CAT, _EXEC = {c["id"]: c for c in cases}, executors
 
 
+def _discard_cached_bytecode(source):
+    """Force the next import of a case module to compile its current source.
+
+    Timestamp pycs are validated by whole-second mtime and size, so an
+    equal-length edit within the same second would otherwise reload old code
+    while the source fingerprint claims the new version.
+    """
+    try:
+        os.unlink(importlib.util.cache_from_source(str(source)))
+    except FileNotFoundError:
+        pass
+    except (NotImplementedError, ValueError):
+        pass  # No bytecode cache location for this interpreter/path.
+    except OSError as exc:
+        raise RuntimeError(f"无法清除案例字节码缓存，拒绝装载可能过期的代码: {source}") from exc
+
+
 def _load_case_modules(reload_modules=False):
     loaded = []
+    importlib.invalidate_caches()  # Directory listings may predate newly added case files.
     sources = {case_module_name(path): path.resolve() for path in case_source_files(PACKS)}
     for name in discover_case_module_names():
         existing = sys.modules.get(name)
@@ -238,6 +256,8 @@ def _load_case_modules(reload_modules=False):
             origin = spec.origin if spec else None
         if not origin or Path(origin).resolve() != sources[name]:
             raise RuntimeError(f"case module {name} 的加载来源不属于当前 Pack")
+        if reload_modules or name not in sys.modules:
+            _discard_cached_bytecode(sources[name])
         if reload_modules and name in sys.modules:
             loaded.append(importlib.reload(sys.modules[name]))
         else:

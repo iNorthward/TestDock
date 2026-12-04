@@ -9,6 +9,7 @@ from pathlib import Path
 from unittest.mock import patch
 import _platform_paths
 import candidate_inputs
+from candidate_inputs import iter_openapi_operations
 import check_e_coverage_gap
 import coverage_scorecard
 import gen_d_series_candidates
@@ -233,6 +234,17 @@ class CandidateInputValidationTests(unittest.TestCase):
                 check_e_coverage_gap.main()
             self.assertEqual(raised.exception.code, 2)
             self.assertIn("--covered-only 需要 coverage 文件", stderr.getvalue())
+
+
+class PrefixMatchingTests(unittest.TestCase):
+    def test_prefix_matches_whole_path_segments_and_unknown_prefix_is_an_error(self):
+        doc = {"paths": {"/admin/orders": {"get": {}}, "/admin": {"get": {}}, "/administrators": {"get": {}}}}
+        self.assertEqual([path for _, path, _ in iter_openapi_operations(doc, "/admin")], ["/admin/orders", "/admin"])
+        self.assertEqual([path for _, path, _ in iter_openapi_operations(doc, "/admin/")], ["/admin/orders", "/admin"])
+        self.assertEqual(len(list(iter_openapi_operations(doc, ""))), 3)
+        self.assertEqual(len(list(iter_openapi_operations(doc, "/"))), 3)
+        with self.assertRaisesRegex(ValueError, "没有接口路径匹配前缀 /adm"):
+            iter_openapi_operations(doc, "/adm")
 
 
 if __name__ == "__main__":

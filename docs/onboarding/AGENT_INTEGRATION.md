@@ -210,9 +210,17 @@ curl -fsS -H "X-TestDock-Token: $TOKEN" -H 'Content-Type: application/json' -d '
 
 示例对应新生成的 sample_app 离线骨架，使用内置 demo 时改为 DEMO-R01 和其端口。TOKEN 只保存在当前 shell，不写入报告或配置；服务重启后重新获取。所有其他 `/api/` 调用也须带该请求头。
 
+改完案例文件可以直接再次执行：面板执行前会同步重载有改动的案例；改了 helper、Adapter 或 Core 须重启面板，否则这次的通过会降为 incomplete 并写明需重启。
+
 同一个 requestId 用于同一次操作重试；换 payload 不复用该 ID。案例重试任务按实际返回的 executionId 查询 /api/execution/job?id=<executionId>，取消通过 POST /api/execution/cancel，body 为 {"id":"<id>"}。不把 unknown/incomplete 当成功。上述 API 只演示离线 mock。
 
-需要真实写入时，逐例设置 PLATFORM_ENABLE_WRITE_CASE=<精确 case ID>；无资源标识操作还受 PLATFORM_ENABLE_UNSCOPED_WRITE_CASE=<精确 case ID> 控制。开关不代表业务授权，也不替代 Pack 钩子、恢复和范围限制。默认不设置；必须由负责人明确授权后才使用。
+会写入的案例要同时过三道关，缺任何一道都不会写入：
+
+1. 案例声明：写入案例用 `mode: "live"`；放在 SAFE 里但可能写入的，加 `requires_write_opt_in: true` 并写 `write_risk_reason`；没有资源标识的写入用 `requires_unscoped_write_opt_in: true`。
+2. 面板确认：启动面板的环境里有 `PLATFORM_ALLOW_LIVE=1`，执行请求体带 `confirmLive`，单条为精确 case ID，批次为 suite ID，全量为 `all`。SAFE 批次只要选中了带写入标记的案例，也要这一步；否则面板直接拒绝。
+3. 逐例开关：逐例设置 PLATFORM_ENABLE_WRITE_CASE=<精确 case ID>；无资源标识操作还受 PLATFORM_ENABLE_UNSCOPED_WRITE_CASE=<精确 case ID> 控制。没有设置时案例返回 incomplete，不发写请求。
+
+以上开关不代表业务授权，也不替代 Pack 钩子、恢复和范围限制。默认不设置；必须由负责人明确授权后才使用。
 
 Pack 回归清单示例（测试模块须能按完整包名导入）：
 

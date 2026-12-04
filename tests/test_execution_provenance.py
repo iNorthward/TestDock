@@ -236,6 +236,42 @@ class ExecutionProvenanceTests(unittest.TestCase):
                 provenance.refresh_case_runtime_snapshot(provenance.capture_code_snapshot(), [case])
                 self.assertIsNotNone(provenance.execution_metadata()["codeFingerprint"])
 
+    def test_case_reload_pending_covers_only_case_sources(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            stack, helper, case = self.fixture(root)
+            with stack:
+                self.assertEqual(provenance.case_reload_pending(), [])
+                self.initialize()
+                self.assertEqual(provenance.case_reload_pending(), [])
+                helper.write_text("def run(): return 2")
+                self.assertEqual(provenance.case_reload_pending(), [])
+                case.write_text("version=2")
+                added = case.with_name("extra_cases.py")
+                added.write_text("version=1")
+                self.assertEqual(
+                    provenance.case_reload_pending(), ["packs/sample/extra_cases.py", "packs/sample/sample_cases.py"]
+                )
+                provenance.refresh_case_runtime_snapshot(provenance.capture_code_snapshot(), [case, added])
+                self.assertEqual(provenance.case_reload_pending(), [])
+
+    def test_stale_code_reason_requires_restart_evidence(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            stack, helper, case = self.fixture(root)
+            with stack:
+                self.assertIn("版本未知", provenance.stale_code_reason(provenance.execution_metadata()))
+                self.initialize()
+                self.assertIsNone(provenance.stale_code_reason(provenance.execution_metadata()))
+                case.write_text("version=2")
+                # Case drift is resolved by a reload, not by a restart.
+                self.assertIsNone(provenance.stale_code_reason(provenance.execution_metadata()))
+                helper.write_text("def run(): return 2")
+                reason = provenance.stale_code_reason(provenance.execution_metadata())
+                self.assertIn("packs/sample/helper.py", reason)
+                self.assertIn("需重启", reason)
+                self.assertIsNone(provenance.stale_code_reason({"packId": "legacy"}))
+
     def test_missing_initialization_and_fork_do_not_claim_runtime_version(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory).resolve()

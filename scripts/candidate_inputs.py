@@ -12,7 +12,11 @@ from openapi_contract import HTTP_METHODS, OpenAPIContract
 
 
 def iter_openapi_operations(document, prefix=""):
-    return OpenAPIContract(document).operations(prefix)
+    """按路径段匹配前缀取 operation。给了前缀却一个都没匹配到时报错，不静默输出空结果。"""
+    operations = list(OpenAPIContract(document).operations(prefix))
+    if str(prefix or "").strip("/") and not operations:
+        raise ValueError(f"没有接口路径匹配前缀 {prefix}（按路径段匹配，如 /adm 不匹配 /admin）")
+    return iter(operations)  # 保持迭代器接口；前缀检查在调用时就已完成
 
 
 def load_openapi_snapshot(path: Path | None) -> dict:

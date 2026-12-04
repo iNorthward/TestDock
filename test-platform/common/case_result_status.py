@@ -106,9 +106,12 @@ def normalize_case_result(case_result):
 
     result["subs"] = subs
     explicit_case_status = result.get("status")
+    # 平台口径：ok=None 表示没有执行完（缺样本、缺配置、未授权）。没写 status 时按未完成处理，
+    # 由子断言决定是 incomplete 还是 skipped；有失败子断言仍是 failed，任何情况下都不会算通过。
+    not_finished = "ok" in result and result["ok"] is None and explicit_case_status is None
     if result.get("error") or explicit_case_status == "failed" or result.get("ok") is False or "failed" in statuses:
         status = "failed"
-    elif result.get("ok") is not True and explicit_case_status not in ("skipped", "incomplete"):
+    elif result.get("ok") is not True and not not_finished and explicit_case_status not in ("skipped", "incomplete"):
         status = "failed"
     elif explicit_case_status == "incomplete":
         status = "incomplete"
@@ -117,7 +120,7 @@ def normalize_case_result(case_result):
     elif "skipped" in statuses:
         status = "skipped" if all(s == "skipped" for s in statuses) else "incomplete"
     else:
-        status = "incomplete" if explicit_case_status == "skipped" else "passed"
+        status = "incomplete" if explicit_case_status == "skipped" or not_finished else "passed"
     result["status"] = status
     result["ok"] = True if status == "passed" else False if status == "failed" else None
     return result

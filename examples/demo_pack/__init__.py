@@ -64,14 +64,21 @@ class DemoResponseEnvelope:
 
 def install() -> None:
     """Register deterministic, offline-only adapters before case discovery."""
-    from pathlib import Path
-    import sys
+    try:
+        import api_client  # noqa: F401  # 平台装载 Pack 时已配置好导入路径
+    except ImportError:
+        # 独立导入（如在平台仓库内单独跑本 Pack 的测试）：Pack 位于 <平台根>/packs/<id>/ 时可推算平台根。
+        # 放在仓外（PLATFORM_PACKS_ROOT）的 Pack 由平台装载，不走这条路径。
+        from pathlib import Path
+        import sys
 
-    root = Path(__file__).resolve().parents[2]
-    common = root / "test-platform" / "common"
-    for path in (root, common):
-        if str(path) not in sys.path:
-            sys.path.insert(0, str(path))
+        root = Path(__file__).resolve().parents[2]
+        common = root / "test-platform" / "common"
+        if not (common / "api_client.py").is_file():
+            raise
+        for path in (root, common):
+            if str(path) not in sys.path:
+                sys.path.insert(0, str(path))
 
     from api_client import register_request_auth, register_token_provider
     from response_envelope import register_response_envelope

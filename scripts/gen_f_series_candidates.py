@@ -315,6 +315,7 @@ def main():
     try:
         rules.active_profile()  # 画像声明有误时在这里报清楚，不留到逐接口派生时才抛
         oas = load_openapi_snapshot(LOCAL_OAS)
+        operations = iter_openapi_operations(oas, args.prefix)
         rules.use_contract_source(oas)
         cover = load_coverage(required=args.covered_only)
     except ValueError as exc:
@@ -322,7 +323,7 @@ def main():
 
     results = []
     unrecognized = []  # 带查询参数却没被认成查询接口的 GET：多半是项目约定还没声明
-    for method, path, spec in iter_openapi_operations(oas, args.prefix):
+    for method, path, spec in operations:
         key = f"{method.upper()} {path}"
         cov = cover.get(key, {})
         if args.covered_only and not cov.get("covered"):

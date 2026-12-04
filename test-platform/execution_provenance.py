@@ -172,6 +172,47 @@ def runtime_source_status():
     }
 
 
+def case_reload_pending():
+    """Case sources that a successful case reload would bring up to date.
+
+    Covers disk drift and load-boundary uncertainty on case files, including
+    case files added or deleted since the loaded snapshot. Core, helpers and
+    Adapter are excluded: a case reload never refreshes them.
+    """
+    disk = capture_code_snapshot()
+    with _RUNTIME_LOCK:
+        state = _RUNTIME_SNAPSHOTS.get(disk["key"])
+        if state is None:
+            return []
+        runtime = dict(state["sources"])
+        uncertain = set(state["uncertainSources"])
+        case_names = set(state["caseSources"]) | set(disk["caseSources"])
+    return sorted((_changed_sources(runtime, disk["sources"]) | uncertain) & case_names)
+
+
+def stale_code_reason(metadata, *, limit=5):
+    """Why this execution's loaded code cannot back a pass, or None.
+
+    Only a process restart refreshes Core/helpers/Adapter, so drift there (or an
+    unknown runtime snapshot) makes the run evidence stale. Metadata without
+    code evidence (legacy callers) is not judged here.
+    """
+    evidence = (metadata or {}).get("codeEvidence")
+    if not isinstance(evidence, dict):
+        return None
+    if not evidence.get("restartRequired") and evidence.get("status") != "unknown":
+        return None
+    names = list(evidence.get("uncertainSources") or []) + [
+        name for name in evidence.get("diskDriftSources") or [] if name not in (evidence.get("uncertainSources") or [])
+    ]
+    shown = "、".join(names[:limit]) + (" 等 %d 个文件" % len(names) if len(names) > limit else "")
+    if names:
+        return (
+            "运行中的 Core / helper / Adapter 源码与磁盘不一致（%s），需重启面板后重新执行；本次结果不计为通过" % shown
+        )
+    return "运行源码版本未知（目录未完成初始化或跨进程），需重启面板后重新执行；本次结果不计为通过"
+
+
 def execution_metadata(options=None):
     pack = load_packs()[0]
     disk = capture_code_snapshot()
@@ -202,7 +243,7 @@ def execution_metadata(options=None):
             "sourceSnapshotFingerprint": runtime_fingerprint,
             "uncertainSources": uncertain,
             "diskDriftSources": drift,
-            "restartRequired": bool(uncertain or (set(drift) - case_names)),
+            "restartRequired": runtime is None or bool(uncertain or (set(drift) - case_names)),
             "note": (
                 "Source snapshots are bound to catalog initialization and successful case reloads. "
                 "They do not attest loaded bytecode; Core/helpers/Adapter need a process restart to refresh. "

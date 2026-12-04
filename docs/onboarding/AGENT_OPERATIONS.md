@@ -45,6 +45,8 @@ python3 scripts/project_tasks.py --pack my_app record --task adapter --evidence 
 
 首个提交响应丢失时，可凭原请求号查询 `GET /api/execution/receipt?requestId=…&kind=catalog-case`。用例批次的 kind 为 `catalog-batch`。该接口使用当前 Pack 的面板会话，仅返回任务身份、状态和过期信息。查到执行 ID 后按原任务继续查询。没有查到时保留请求号和待核验状态。需要约束新平台能力的 Pack 可声明 `request_receipt_lookup`。
 
+面板执行前会同步重载有改动的案例文件；重载失败时本次记 incomplete、不执行旧代码。helper、Adapter 或 Core 有改动而未重启时，通过降为 incomplete 并写明需重启，看执行元数据的 `codeGate`。故障注入或改完断言立即复验时，只采信 `codeGate.outcome=current` 的结果。
+
 取消或超时后的批次仍保存已完成案例与未完成范围，历史不会把部分通过当作整次通过。SAFE 批次含写入标记时也需面板写入确认，不能仅按 SAFE 标签判断没有副作用。结果正文归档后返回 `resultExpired=true` 与核验提示，同 requestId 仍不会重放；不要删除任务数据库来清理历史，否则去重摘要也会丢失。
 
 停止/重启先协作取消并等待已有任务和恢复结束。脚本等待窗口耗尽时返回非零并保留原服务，不自动强杀；待清理完成后重试。临时清理故障修复后可再次请求停止。没有控制检查或恢复契约的业务写操作仍不能保证在有限时间内结束。

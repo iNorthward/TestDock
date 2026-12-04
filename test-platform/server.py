@@ -50,7 +50,8 @@ PANEL_HTML = panel_html_path(cat.PACKS)
 
 import run_history as rh  # noqa: E402
 import execution_jobs as jobs  # noqa: E402
-from execution_provenance import execution_metadata  # noqa: E402
+from execution_provenance import case_reload_pending, execution_metadata, stale_code_reason  # noqa: E402
+from case_result_status import incomplete_sub, normalize_case_result, summarize_cases  # noqa: E402
 from identity_pool import redact_secrets  # noqa: E402
 
 from http_security import authorize, RequestRejected  # noqa: E402
@@ -207,10 +208,22 @@ class CatalogReloadBusy(RuntimeError):
     pass
 
 
-def reload_catalog_registry(reason="manual"):
-    """热重载用例模块并 bump revision（供 HTTP / 文件监听共用）。"""
+@contextmanager
+def _catalog_writer(wait):
+    if wait:
+        # Blocks until running executions release their leases; the wait loop
+        # honours job cancellation and timeout via checkpoint().
+        with _CATALOG_LOCK:
+            yield True
+    else:
+        with _CATALOG_LOCK.try_write() as acquired:
+            yield acquired
+
+
+def reload_catalog_registry(reason="manual", *, wait=False):
+    """热重载用例模块并 bump revision（供 HTTP / 文件监听 / 执行前同步共用）。"""
     global CATALOG_REVISION, _CATALOG_LOADED_FINGERPRINTS
-    with _CATALOG_LOCK.try_write() as acquired:
+    with _catalog_writer(wait) as acquired:
         if not acquired:
             raise CatalogReloadBusy("执行中或目录正在重载，请稍后重试")
         fingerprints = _catalog_fingerprints()
@@ -1316,6 +1329,70 @@ def _validate_panel_execution(data, *, batch):
         raise ValueError("LIVE 须设置 PLATFORM_ALLOW_LIVE=1 并以 confirmLive 确认 case ID / suite（全量为 all）")
 
 
+_CASE_SYNC_ATTEMPTS = 3
+_CODE_GATE_LABEL = "运行源码"
+
+
+def _sync_case_sources_before_run():
+    """Reload drifted case sources before execution; return a block reason on failure.
+
+    Only case modules can be refreshed in-process. Core/helper/Adapter drift is
+    left to the post-run gate, which never lets such a run count as passed.
+    """
+    pending = case_reload_pending()
+    if not pending and not cat._RELOAD_FAILED:
+        return [], None
+    try:
+        reload_catalog_registry(reason="pre-run", wait=True)
+    except (jobs.JobCancelled, jobs.JobTimedOut):
+        raise
+    except Exception as exc:
+        detail = redact_secrets(f"{type(exc).__name__}: {exc}")
+        return pending, f"执行前重载案例源码失败（{detail}），未执行旧代码；修复案例源码后重试"
+    return pending, None
+
+
+def _gate_case_result(case_result, reason):
+    normalized = normalize_case_result(case_result)
+    if normalized.get("status") != "passed":
+        return case_result
+    gated = dict(normalized)
+    gated["subs"] = list(normalized.get("subs") or []) + [incomplete_sub(_CODE_GATE_LABEL, reason)]
+    return normalize_case_result(gated)
+
+
+def _apply_code_gate(result, reason, *, batch):
+    """Downgrade passes produced by stale Core/helper/Adapter code to incomplete."""
+    if not batch:
+        return {**_gate_case_result(result, reason), "codeGate": reason}
+    cases = [_gate_case_result(case, reason) for case in result.get("cases") or []]
+    gated = {**result, "cases": cases, **summarize_cases(cases), "codeGate": reason}
+    if result.get("executionStatus") and gated["status"] != "failed":
+        gated["status"] = "incomplete"
+    return gated
+
+
+def _blocked_panel_result(data, reason, *, batch):
+    """Record an unexecuted request whose case sources could not be brought current."""
+
+    def blocked(case_id):
+        return normalize_case_result(
+            {"id": case_id, "ok": None, "status": "incomplete", "subs": [incomplete_sub("案例重载", reason)]}
+        )
+
+    if batch:
+        cases = [blocked(case["id"]) for case in cat.selected_cases(data.get("mode", "safe"), data.get("suite"))]
+        return {
+            "mode": data.get("mode", "safe"),
+            "suite": data.get("suite"),
+            "cases": cases,
+            **summarize_cases(cases),
+            "ok": None,
+            "status": "incomplete",
+        }
+    return blocked(data.get("id"))
+
+
 def _run_panel_request(data, *, batch):
     _validate_panel_execution(data, batch=batch)
     options = _panel_execution_options(data)
@@ -1323,24 +1400,50 @@ def _run_panel_request(data, *, batch):
         metadata = execution_metadata(options)
 
     def execute():
+        reloaded = set()
+        reason = None
+        for _attempt in range(_CASE_SYNC_ATTEMPTS):
+            pending, reason = _sync_case_sources_before_run()
+            reloaded.update(pending)
+            if reason:
+                break
+            with cat.REGISTRY_LOCK.read():
+                if not cat._RELOAD_FAILED and not case_reload_pending():
+                    return execute_locked(sorted(reloaded))
+            reason = "案例源码在执行前持续变化，重载 %d 次后仍与磁盘不一致；未执行旧代码，请保存完成后重试" % (
+                _CASE_SYNC_ATTEMPTS
+            )
         with cat.REGISTRY_LOCK.read():
-            return execute_locked()
+            return execute_locked(sorted(reloaded), blocked_reason=reason)
 
-    def execute_locked():
+    def execute_locked(reloaded, blocked_reason=None):
         _validate_panel_execution(data, batch=batch)
-        captured_metadata = execution_metadata(options)
+        captured_metadata = dict(execution_metadata(options))
+        stale_reason = None if blocked_reason else stale_code_reason(captured_metadata)
+        captured_metadata["codeGate"] = {
+            "outcome": "blocked" if blocked_reason else "downgraded" if stale_reason else "current",
+            "reason": blocked_reason or stale_reason,
+            "reloadedCaseSources": reloaded,
+        }
         t0 = time.monotonic()
-        result = (
-            cat.run_all(data.get("mode", "safe"), data.get("suite"), execution_options=options)
-            if batch
-            else cat.exec_case(data.get("id"), execution_options=options)
-        )
+        if blocked_reason:
+            result = _blocked_panel_result(data, blocked_reason, batch=batch)
+        else:
+            result = (
+                cat.run_all(data.get("mode", "safe"), data.get("suite"), execution_options=options)
+                if batch
+                else cat.exec_case(data.get("id"), execution_options=options)
+            )
         result = dict(result)
         if not (result.get("ok") is False or result.get("status") == "failed" or result.get("error")):
             try:
                 jobs.checkpoint()
             except (jobs.JobCancelled, jobs.JobTimedOut) as exc:
                 result = jobs.stopped_result(result, exc)
+        if stale_reason and not result.get("error"):
+            result = _apply_code_gate(result, stale_reason, batch=batch)
+        elif blocked_reason:
+            result["codeGate"] = blocked_reason
         result["executionMetadata"] = captured_metadata
         try:
             if batch:
