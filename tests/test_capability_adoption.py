@@ -189,7 +189,7 @@ class CapabilityAdoptionTests(unittest.TestCase):
         self.assertEqual(self.row(report)["verification"]["scope"], "synthetic")
         self.assertFalse(report["realBusinessVerified"])
         self.assertFalse(task_report["realBusinessVerified"])
-        self.assertEqual(len(task_report["tasks"]), 6)
+        self.assertEqual(len(task_report["tasks"]), len(project_tasks.TASKS))
 
     def test_manual_review_keeps_its_explicit_scope(self):
         self.declare(http=self.http())
@@ -493,7 +493,7 @@ class CapabilityAdoptionTests(unittest.TestCase):
         self.assertFalse(doctor["realBusinessVerified"])
         saved = json.loads((self.root / "data/sample/onboarding-tasks.json").read_text())
         self.assertNotIn("capabilityAdoption", saved)
-        self.assertEqual(len(saved["tasks"]), 6)
+        self.assertEqual(len(saved["tasks"]), len(project_tasks.TASKS))
 
     def test_doctor_marks_conflicting_declaration_failed_and_missing_required_evidence_incomplete(self):
         self.declare(http=self.http())

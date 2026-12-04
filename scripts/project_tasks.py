@@ -21,6 +21,8 @@ TASKS = {
     "mock": "Run project_doctor.py --mock-case <owned offline case>",
     "regression": "Run targeted_regression.py --group <pack>.adapter",
     "real_readonly": "Execute only authorized real read-only cases and preserve a sanitized report",
+    "source_gate": "Register the business source with agent-gate source add, run install, "
+    "then record agent-gate/agent_gate.py doctor --report",
 }
 
 
@@ -47,6 +49,13 @@ def load(pack_id, *, root=ROOT, require_real=False):
         if not isinstance(data, dict) or data.get("pack") != pack_id or data.get("schemaVersion") != 1:
             raise ValueError("foreign task state")
         rows = data.get("tasks")
+        if isinstance(rows, list) and {r.get("id") for r in rows if isinstance(r, dict)} == set(TASKS) - {
+            "source_gate"
+        }:
+            # Task lists saved before source_gate existed gain it as a pending required task.
+            rows.append(
+                {"id": "source_gate", "required": True, "status": "pending", "nextAction": TASKS["source_gate"]}
+            )
         if (
             type(data.get("requireReal")) is not bool
             or not isinstance(rows, list)
@@ -98,6 +107,18 @@ def init(pack_id, *, root=ROOT, require_real=False):
 def validate_evidence(pack_id, task, report):
     if not isinstance(report, dict):
         raise ValueError("evidence must be a JSON object")
+    if task == "source_gate":
+        hooks = report.get("hooks")
+        return (
+            report.get("tool") == "agent-gate"
+            and report.get("ok") is True
+            and report.get("status") == "ready"
+            and isinstance(report.get("sources"), list)
+            and bool(report["sources"])
+            and isinstance(hooks, dict)
+            and {"claude", "codex", "cursor"} <= set(hooks)
+            and all(v is True for v in hooks.values())
+        )
     if task != "regression" and report.get("pack") != pack_id:
         raise ValueError("evidence belongs to another Pack")
     if task == "scope":
@@ -197,7 +218,7 @@ def record_capability(pack_id, capability, evidence, *, root=ROOT):
     if not isinstance(receipts, dict):
         raise ValueError("invalid capability evidence receipts")
     receipts[capability] = receipt
-    # Validate every receipt before persisting; preserve the original six task rows.
+    # Validate every receipt before persisting; preserve the declared task rows.
     adoption_report(manifest, root=root, pack_id=pack_id, capability_evidence=receipts)
     save(data, root)
     return status(pack_id, root=root)

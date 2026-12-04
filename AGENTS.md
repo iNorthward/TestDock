@@ -24,3 +24,15 @@
 接入入口为 docs/onboarding/QUICKSTART.md。已确认 HTTP GET 契约时使用 create_project_pack.py --http-contract；不猜真实字段。案例注册须包含 CAT 字典。未完成/未执行结果统一 ok=None 与 status=incomplete；真实失败用 ok=False。交付前在允许本机回环服务的环境执行 accept_project_integration.py，并保留报告。
 
 接入、升级与任务接续同时阅读 docs/onboarding/AGENT_OPERATIONS.md。真实验收和 mock 分开，证据变化后重验；平台版本门禁不得绕过。只读进程隔离须由 Pack 明确列出 case ID，写操作不得强杀冒充恢复。
+
+# 长任务门禁（agent-gate）
+
+用户说「验收源项目」「按门禁跑完……」或交代需要跑很久的测试任务时，用 `agent-gate/` 管理，用法见 `agent-gate/README.md`；源项目登记在 `agent-gate/project.json` 的 `sources`。接入新项目时登记源项目并通过 `doctor` 是必备项，步骤见 `docs/onboarding/AGENT_INTEGRATION.md` 第 15 节；中性底座本身没有源项目，只用于本仓的长任务。用户只要求读代码、问答或单条操作时不用。
+
+1. 先 `python3 agent-gate/agent_gate.py start`：验收源项目用 `--since-last`（首次没有记录时问用户起点，或用 `--range`）；用户授权写源码时同时带 `--allow-source-write` 和 `--auth-quote`。
+2. 读完提交范围再 `add` 清单：每个源项目提交都要被某一项 `--covers`，不测的用 `skip-commit` 写理由。清单要覆盖用户交代的全部范围，不得自行缩小。
+3. 逐项执行，每完成一项立即 `done` 登记证据：优先用平台运行编号 `run:<id>`，其次是本次生成的报告文件 `file:<路径>`。失败也登记为 `--result fail` 并附证据；源项目缺陷在未授权时只报告不修。
+4. 只有四种情况可以 `block` 交给用户：需要业务口径、同一项连续三轮修不好、环境不可用且无法自行恢复、需要用户批准的操作。其余情况自己处理，不问用户「要不要继续」。
+5. 全部处理完运行 `finish`，把输出的总结原样交给用户。会话结束时停止钩子会核对这些条件，未满足会把剩余事项发回本会话，按消息继续即可。不得手改 `.run/agent-gate/` 下的文件，不得自行 `abort`。
+
+源项目默认只读。用户在发起门禁任务的同一条消息里明确说「可改源码」（可附路径范围）时，才算本次任务的写授权：把原话写进 `--auth-quote`，范围写进 `--allow-source-write`，只改该范围内的文件，不 checkout、不暂存、不提交；任务 finish 或 abort 后授权失效。

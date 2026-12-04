@@ -183,6 +183,42 @@ def run_acceptance():
             check("owned Adapter targeted regression passes", regression.returncode == 0)
             record("service_alpha", "regression", regression_file, root=root)
             check(
+                "Agent checklist refuses completion without the source project gate",
+                status("service_alpha", root=root)["status"] == "incomplete",
+            )
+            source_repo = Path(temporary) / "business-source"
+            source_repo.mkdir()
+            (source_repo / "README.md").write_text("synthetic business source\n")
+            git_env = {k: os.environ[k] for k in ("PATH", "LANG", "TMPDIR") if k in os.environ}
+            git_env.update(GIT_CONFIG_GLOBAL="/dev/null", GIT_CONFIG_NOSYSTEM="1")
+            for args in (
+                ["init", "-q"],
+                ["add", "-A"],
+                ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "init"],
+            ):
+                subprocess.run(["git", *args], cwd=source_repo, env=git_env, check=True, capture_output=True)
+            gate_file = Path(temporary) / "source-gate.json"
+            gate_runs = [
+                subprocess.run(
+                    [sys.executable, "agent-gate/agent_gate.py", *args],
+                    cwd=root,
+                    env=regression_env,
+                    capture_output=True,
+                    text=True,
+                    timeout=60,
+                )
+                for args in (
+                    ["source", "add", "business", str(source_repo)],
+                    ["install"],
+                    ["doctor", "--report", str(gate_file)],
+                )
+            ]
+            check(
+                "source project gate registers source and installs stop hooks",
+                all(r.returncode == 0 for r in gate_runs),
+            )
+            record("service_alpha", "source_gate", gate_file, root=root)
+            check(
                 "Agent handoff completes only with all required evidence",
                 status("service_alpha", root=root)["status"] == "ready",
             )

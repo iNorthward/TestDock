@@ -103,6 +103,7 @@ def _source_inputs(source):
                 *tests,
                 "test-platform/ui-scenes.html",
                 "test-platform/ui-scenes-demo.html",
+                *_tree_files(source, "agent-gate"),
                 *_tree_files(source, "assets"),
                 *_tree_files(source, "docs/architecture"),
                 *_tree_files(source, "docs/onboarding"),

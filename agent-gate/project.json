@@ -1,0 +1,10 @@
+{
+  "state_dir": ".run/agent-gate",
+  "ledger": "agent-gate/ledger.jsonl",
+  "sources": {},
+  "evidence": {
+    "file_roots": ["artifacts", "data", "docs/reports", "docs/testing"],
+    "run_history_globs": ["data/*/run_history.db"]
+  },
+  "max_continuations": 10
+}

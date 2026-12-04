@@ -383,6 +383,17 @@
         "test_db_config"
       ],
       "javascript": []
+    },
+    "agent_gate": {
+      "sources": [
+        "agent-gate/*.py",
+        "agent-gate/*.json",
+        "agent-gate/tests/*.py"
+      ],
+      "python": [
+        "test_agent_gate"
+      ],
+      "javascript": []
     }
   },
   "required_sources": [

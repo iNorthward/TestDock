@@ -117,6 +117,36 @@ class ProjectHandoffTests(unittest.TestCase):
         report["offlineIsolation"] = []
         self.assertFalse(self.tasks.validate_evidence("sample", "regression", report))
 
+    def test_source_gate_needs_ready_agent_gate_doctor_with_source_and_hooks(self):
+        ready = {
+            "tool": "agent-gate",
+            "ok": True,
+            "status": "ready",
+            "sources": [{"name": "app", "head": "a" * 40}],
+            "hooks": {"claude": True, "codex": True, "cursor": True},
+        }
+        self.assertTrue(self.tasks.validate_evidence("sample", "source_gate", ready))
+        for broken in (
+            {**ready, "sources": []},
+            {**ready, "ok": None, "status": "incomplete"},
+            {**ready, "hooks": {"claude": True, "codex": False, "cursor": True}},
+            {**ready, "hooks": {"claude": True}},
+            {**ready, "tool": "other"},
+        ):
+            with self.subTest(broken=broken):
+                self.assertFalse(self.tasks.validate_evidence("sample", "source_gate", broken))
+        data = self.tasks.record("sample", "source_gate", self.evidence(ready), root=self.root)
+        self.assertEqual(next(t for t in data["tasks"] if t["id"] == "source_gate")["status"], "passed")
+
+    def test_task_list_saved_before_source_gate_gains_it_as_pending(self):
+        self.tasks.init("sample", root=self.root)
+        path = self.tasks.state_path("sample", self.root)
+        saved = json.loads(path.read_text())
+        saved["tasks"] = [row for row in saved["tasks"] if row["id"] != "source_gate"]
+        path.write_text(json.dumps(saved))
+        row = next(t for t in self.tasks.status("sample", root=self.root)["tasks"] if t["id"] == "source_gate")
+        self.assertEqual((row["required"], row["status"]), (True, "pending"))
+
     def test_state_cannot_escape_through_a_symlink(self):
         (self.root / "data").mkdir()
         (self.root / "data/sample").symlink_to(self.root.parent)

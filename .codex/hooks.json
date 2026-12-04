@@ -1,0 +1,15 @@
+{
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$(git rev-parse --show-toplevel 2>/dev/null || pwd)/agent-gate/agent_gate.py\" hook --format stderr",
+            "timeout": 120
+          }
+        ]
+      }
+    ]
+  }
+}

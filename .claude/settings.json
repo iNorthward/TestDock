@@ -1,0 +1,15 @@
+{
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$CLAUDE_PROJECT_DIR/agent-gate/agent_gate.py\" hook --format stderr",
+            "timeout": 120
+          }
+        ]
+      }
+    ]
+  }
+}

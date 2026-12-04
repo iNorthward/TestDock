@@ -44,7 +44,10 @@ PLATFORM_ENV_FILE=.env.my_service ./start.sh stop
 python3 scripts/check_neutral_distribution.py
 python3 scripts/check_platform_isolation.py
 python3 scripts/accept_project_integration.py --report /tmp/integration.json
+python3 agent-gate/agent_gate.py doctor
 ```
+
+源项目门禁是接入必备项：先 `agent-gate/agent_gate.py source add` 登记主业务仓库，再 `install` 装停止钩子，步骤见[完整接入手册](AGENT_INTEGRATION.md)第 15 节。
 
 不要启用不需要的资源池、数据库或日志；这些能力按项目声明。不要改 Core 适配字段，不运行全量业务案例，不借用其他项目配置，不把 mock 验收说成真实业务接口通过。
 

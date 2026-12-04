@@ -30,7 +30,7 @@ ROOT_FILES = {
     "start.sh",
     "stop.sh",
 }
-PLATFORM_DIRS = {"assets", "docs", "examples", "resources", "scripts", "test-platform", "tests"}
+PLATFORM_DIRS = {"agent-gate", "assets", "docs", "examples", "resources", "scripts", "test-platform", "tests"}
 PRIVATE_PARTS = {
     ".git",
     ".idea",

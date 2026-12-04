@@ -4,7 +4,7 @@
 
 你是接入者，职责是把一个新的主业务项目接入此独立测试平台。先识别真实契约，再写 Pack；不得修改 Core 来适应单个项目，不得读取其他项目账号，不得把 mock 通过说成业务已验证。平台目录名与主业务目录名无须相同。本文命令均在平台根目录运行。
 
-接入完成必须有：唯一 Pack、独立环境/端口/数据、可加载案例目录、注册的项目 Adapter、明确的契约来源、逐项运行状态、定向回归证据和真实业务未验证清单。只做离线接入时可以完成机制验收，但真实认证、DB、写接口必须标注未执行。
+接入完成必须有：唯一 Pack、独立环境/端口/数据、可加载案例目录、注册的项目 Adapter、明确的契约来源、源项目门禁（见第 15 节）、逐项运行状态、定向回归证据和真实业务未验证清单。只做离线接入时可以完成机制验收，但真实认证、DB、写接口必须标注未执行。
 
 ## 2. 接入前收集证据
 
@@ -155,6 +155,7 @@ catalog_extension 可提供 before_suite、before_case、after_reload、enrich_c
 python3 scripts/check_neutral_distribution.py
 python3 scripts/check_platform_isolation.py --json
 python3 scripts/verify_project_pack.py --pack sample_app --mock-smoke
+python3 agent-gate/agent_gate.py doctor
 PLATFORM_ENV_FILE=/dev/null python3 scripts/targeted_regression.py --group onboarding --group isolation --group transport --group identity --group execution-ui --group distribution
 ```
 
@@ -222,6 +223,17 @@ Pack 回归清单示例（测试模块须能按完整包名导入）：
 ## 15. 主业务仓库保持独立
 
 业务应用仍在原仓库开发、构建和部署，不需搬入测试平台。接入 Pack 只保存测试案例、Adapter 与已确认的接口/序列化证据。源码路径只作为只读证据输入；构建、格式化、数据迁移与提交主业务仓库须另行授权。不要对主业务仓库创建共享 Git worktree 来运行接入验收。
+
+源项目门禁是接入必备项：把主业务仓库登记到 `agent-gate/`，并装好各 Agent 工具的停止钩子。之后「验收源项目」按上次验收到的提交接着测，清单必须覆盖每个新提交，结束前钩子核对证据和源项目有无越权改动。登记只读校验仓库，不写主业务仓库。
+
+```sh
+python3 agent-gate/agent_gate.py source add <源项目名> <主业务仓库路径> --note "只读"
+python3 agent-gate/agent_gate.py install
+python3 agent-gate/agent_gate.py doctor --report /tmp/my-app-gate.json
+python3 scripts/project_tasks.py --pack my_app record --task source_gate --evidence /tmp/my-app-gate.json
+```
+
+doctor 核对源项目可读、Claude Code / grok、Codex、Cursor 的停止钩子已写入、状态目录被 Git 忽略；ready 才能登记 source_gate。它只证明配置到位，各工具是否真的执行钩子，须在用到的工具里各跑一次 `python3 agent-gate/agent_gate.py selftest` 实测（Codex 首次要信任项目钩子）。用法与限制见 `agent-gate/README.md`。
 
 推荐把已经审阅的测试契约放 packs/<id>/contracts，使发行可复现；仓外契约路径可显式配置，但报告必须注明外部输入可能漂移。PLATFORM_BIZ_KNOWLEDGE_ROOT 指知识目录根，PLATFORM_PACK_DATA_DIR 指本项目池/历史，PLATFORM_ARTIFACT_ROOT 指证据根。所有子路径不得逃出配置根。业务 API、认证、数据库与私密键只由本 Pack 读取当前配置。
 
