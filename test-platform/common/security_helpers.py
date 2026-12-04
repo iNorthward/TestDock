@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import os
 
+from error_contract import classify_response, expectation_args, get_error_contract, judge_error  # noqa: F401  classify_response 供案例复用
 from response_envelope import get_response_envelope
 
 
@@ -188,14 +189,60 @@ def _is_explicit_auth_reject(d, http_status=None):
 def assert_unauthorized(d, *, http_status=None):
     """断言未授权/坏 token 被拦。
 
-    HTTP 状态只认 401/403；body 业务码认 401/403 以及 Pack 用 register_auth_reject_codes
+    Pack 声明了 error_contract 且调用方给出 HTTP 状态时，按契约判定类别为 unauthenticated / forbidden；
+    契约覆盖不到该响应（未分类）时退回下面的旧规则，已用 register_auth_reject_codes 的 Pack 不受影响。
+
+    旧规则：HTTP 状态只认 401/403；body 业务码认 401/403 以及 Pack 用 register_auth_reject_codes
     声明的项目码。400/404/5xx 与其他业务失败不算认证生效。
     """
+    if http_status is not None and get_error_contract() is not None:
+        ok, detail, result = judge_error(http_status, d, AUTH_REJECT_CATEGORIES)
+        if ok is not None:
+            return ok, detail
+        if result.outcome == "transport":
+            return False, detail
     ok = _is_explicit_auth_reject(d, http_status=http_status)
     code = _business_code(d)
     status = _numeric_code(http_status)
     status_detail = f" http={status}" if status is not None else ""
     return ok, f"code={code}{status_detail} msg={_msg(d)}"
+
+
+# ---------------------------------------------------------------------------
+# 分层错误契约（error_contract）：按期望类别判定拒绝
+# ---------------------------------------------------------------------------
+AUTH_REJECT_CATEGORIES = ("unauthenticated", "forbidden")
+
+
+def assert_error_category(d, *, http_status, categories, layers=None, allow_success=None, contract_required=True):
+    """按 Pack 的 error_contract 判定拒绝类别。返回 (ok, detail)，ok 可能为 None（无法判定）。
+
+    命中期望类别 → True；意外成功、类别或层不符、5xx、泄露堆栈 → False；
+    传输未完成、契约未声明、失败响应不在契约内 → None（案例按 incomplete 处理）。
+    """
+    ok, detail, _ = judge_error(
+        http_status,
+        d,
+        categories,
+        layers=layers,
+        allow_success=allow_success,
+        contract_required=contract_required,
+    )
+    return ok, detail
+
+
+def sub_error_category(case_id, d, *, http_status, categories, label=None, **options):
+    """产出一个 subs 条目；无法判定时为 incomplete（ok=None）。"""
+    ok, detail = assert_error_category(d, http_status=http_status, categories=categories, **options)
+    sub = {"label": label or case_id, "ok": ok, "detail": detail}
+    if ok is None:
+        sub["status"] = "incomplete"
+    return sub
+
+
+def sub_error_expect(case_id, d, *, http_status, expect, label=None):
+    """按候选的 errorExpect 字段判定（gen_e_series_candidates.py 输出的 categories / layers / allowSuccess）。"""
+    return sub_error_category(case_id, d, http_status=http_status, label=label, **expectation_args(expect))
 
 
 def sub_reject(case_id, d, *, code=None, http_status=None, label=None):

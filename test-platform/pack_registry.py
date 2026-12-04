@@ -493,6 +493,14 @@ def _validate_manifest(manifest, manifest_path):
         if alias in shared and module not in SHARED_SERVICE_MODULES:
             raise RuntimeError(f"pack {pack_id} 共享 service 不是已声明的 Core 能力")
         _module_sources(pack, module, shared=alias in shared, optional=alias in pack.get("optional_panel_services", []))
+    if "error_contract" in pack:
+        # 分层错误契约：装载前校验，声明有误时整个 Pack 不装载
+        from error_contract import ErrorContractError, parse_error_contract
+
+        try:
+            parse_error_contract(pack["error_contract"])
+        except ErrorContractError as exc:
+            raise ValueError(f"pack {pack_id} {exc}") from exc
     return pack
 
 
@@ -594,6 +602,10 @@ def _prepare_pack(pack):
 
     # Core APIs must be importable before a Pack registers its adapters.
     platform_paths.install(REPO_ROOT)
+    # 清单里的错误契约先登记；bootstrap 仍可调用 register_error_contract 覆盖
+    from error_contract import register_error_contract
+
+    register_error_contract(pack.get("error_contract"))
 
     bootstrap = str(pack.get("bootstrap") or "").strip()
     if bootstrap:

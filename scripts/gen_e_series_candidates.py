@@ -31,6 +31,9 @@
   【POST 查询接口】Pack 在 candidate_profile.read_post_paths 声明后按读接口处理：
   - body 顶层字段与 query 参数一样做必填 / 枚举 / 类型 / 注入 / 区间倒置，不生成写类候选
 
+每条拒绝类候选带 errorExpect（期望的拒绝类别，按 Pack 的 error_contract 分层判定，断言用
+security_helpers.sub_error_expect）；没有 error_contract 时认证与参数校验类候选降到 confirm。
+
 并对照 coverage.json 标记该路径现有用例数，供 Agent 补全「具体业务码断言」后落地为 *_cases.py。本脚本只产出候选，不写死断言码。
 注入/越权/拒绝断言统一复用 test-platform/common/security_helpers.py，本脚本不复制 payload。
 
@@ -114,6 +117,16 @@ for selected_pack in SELECTED_PACKS:
             SELF_SERVICE_ROLES.add(role)
 ROLE_MAP.sort(key=lambda item: len(item[0]), reverse=True)
 
+# 分层错误契约（Pack 的 error_contract）：候选按它写出期望的拒绝类别，没有声明时拒绝类候选保持待确认
+try:
+    # Pack 的 install() 可以用 register_error_contract 覆盖清单声明；以运行期登记为准，与断言 helper 一致
+    from error_contract import get_error_contract
+
+    ERROR_CONTRACT = get_error_contract() or rules.load_error_contract(SELECTED_PACKS)
+    ERROR_CONTRACT_ERROR = None
+except ValueError as exc:
+    ERROR_CONTRACT, ERROR_CONTRACT_ERROR = None, str(exc)
+
 
 def load_coverage(*, required: bool = False) -> dict[str, dict]:
     return _load_coverage(COVERAGE_JSON, required=required)
@@ -187,8 +200,8 @@ def _number_checks(add, name, schema, desc, *, kind_type, kind_boundary, expect_
 
 
 def derive_for_op(method: str, path: str, spec: dict, cov: dict) -> dict:
-    if ROLE_MAP_ERROR:
-        raise ValueError(ROLE_MAP_ERROR)  # 评分卡等调用方会把它转成命令行错误
+    if ROLE_MAP_ERROR or ERROR_CONTRACT_ERROR:
+        raise ValueError(ROLE_MAP_ERROR or ERROR_CONTRACT_ERROR)  # 评分卡等调用方会把它转成命令行错误
     ep = f"{method} {path}"
     profile = rules.active_profile()
     shape = rules.classify(method, path, spec, profile)
@@ -443,7 +456,10 @@ def derive_for_op(method: str, path: str, spec: dict, cov: dict) -> dict:
     if is_write:
         # 5.1 错误 method / content-type
         if "GET" not in spec.get("x-platform-path-methods", []):
-            add("method_not_allowed", "用 GET 调该写接口", "确认路由后断言 405 / 拒绝", uncertain=True)
+            if "method_not_allowed" in (ERROR_CONTRACT.declared_categories() if ERROR_CONTRACT else {}):
+                add("method_not_allowed", "用 GET 调该写接口", "按 error_contract 的 method_not_allowed 断言拒绝")
+            else:
+                add("method_not_allowed", "用 GET 调该写接口", "确认路由后断言 405 / 拒绝", uncertain=True)
         if has_body:
             add("wrong_content_type", "Content-Type: text/plain 提交 body", "拒绝，禁止按 JSON 解析落库")
 
@@ -543,6 +559,7 @@ def derive_for_op(method: str, path: str, spec: dict, cov: dict) -> dict:
         )
 
     rules.finalize("E", candidates, write=is_write, gaps=rules.spec_gaps(spec))
+    rules.apply_error_contract(candidates, ERROR_CONTRACT)
 
     return {
         "endpoint": ep,
@@ -551,6 +568,7 @@ def derive_for_op(method: str, path: str, spec: dict, cov: dict) -> dict:
         "single_resource": single,
         "readPost": shape.read_post,
         "authScheme": None if public else auth_of(path)["scheme"],
+        "errorContract": "declared" if ERROR_CONTRACT is not None else "missing",
         "shapeSource": shape.shape_source,
         "shapeConflict": shape.conflict,
         "summary": spec.get("summary", ""),
@@ -569,8 +587,8 @@ def main():
     rules.add_output_arguments(parser)
     args = parser.parse_args()
 
-    if ROLE_MAP_ERROR:
-        parser.error(ROLE_MAP_ERROR)
+    if ROLE_MAP_ERROR or ERROR_CONTRACT_ERROR:
+        parser.error(ROLE_MAP_ERROR or ERROR_CONTRACT_ERROR)
     try:
         rules.active_profile()  # 画像声明有误时在这里报清楚，不留到逐接口派生时才抛
         oas = load_openapi_snapshot(LOCAL_OAS)
@@ -604,9 +622,20 @@ def main():
         tags = "".join(t for t in [" [公开]" if r["public"] else "", " [单资源]" if r["single_resource"] else ""])
         print(f"● {r['endpoint']}  [{r['summary']}]  ({flag}){tags}")
         for c in r["candidates"]:
-            print(f"    - [{c['kind']}] {c['desc']} → {c['expect']}")
+            expect = c.get("errorExpect")
+            category = (
+                f" ⟨{'/'.join(expect['categories'])}{'' if expect['contract'] == 'declared' else '，契约未声明'}⟩"
+                if expect
+                else ""
+            )
+            print(f"    - [{c['kind']}] {c['desc']} → {c['expect']}{category}")
         print()
     print(rules.tier_summary(results))
+    if ERROR_CONTRACT is None and results:
+        print(
+            "\n未声明 error_contract：认证、参数校验等拒绝类候选只能待确认。"
+            "先运行 python3 scripts/error_contract_profile.py --suggest 核对各层错误形态。"
+        )
 
 
 if __name__ == "__main__":

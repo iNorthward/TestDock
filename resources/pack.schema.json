@@ -535,6 +535,130 @@
         "pattern": "^([A-Za-z]+ )?/"
       }
     },
+    "error_contract": {
+      "description": "分层错误契约：网关、框架、业务三层失败响应各自的识别方式与语义类别；E 候选与 security_helpers 据此判定「被正确拒绝」。判定时按 business → framework → gateway 找第一个 body 形状吻合的层，再按该层规则定类别。可用 scripts/error_contract_profile.py --suggest 按 OAS 与样本统计后核对填写。",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "description": {
+          "description": "说明。",
+          "type": "string"
+        },
+        "gateway": {
+          "description": "网关层（如 HTTP 401/403/429/502 与网关自有 body）；常只靠 HTTP 状态识别，可不写 body_fields。",
+          "$ref": "#/$defs/errorLayer"
+        },
+        "framework": {
+          "description": "框架层（参数绑定与反序列化失败、方法不支持、路由 404 等框架默认错误 body）。",
+          "$ref": "#/$defs/errorLayer"
+        },
+        "business": {
+          "description": "业务层（统一信封里的业务码与消息，含 HTTP 200 + 业务失败码的风格）。",
+          "$ref": "#/$defs/errorLayer"
+        },
+        "success": {
+          "description": "成功的判定：{http_status?, field?, equals?}；未声明时用 Adapter 信封的 is_ok，再不行按 2xx。",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "description": {
+              "description": "说明。",
+              "type": "string"
+            },
+            "http_status": {
+              "description": "成功的 HTTP 状态；缺省 2xx。",
+              "type": "array",
+              "items": {
+                "oneOf": [
+                  {
+                    "type": "number",
+                    "exclusiveMinimum": 99,
+                    "maximum": 599
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^[1-5]xx$"
+                  }
+                ]
+              }
+            },
+            "field": {
+              "description": "成功标记字段路径。",
+              "type": "string",
+              "minLength": 1
+            },
+            "equals": {
+              "description": "成功标记的取值（布尔、整数或字符串，按 JSON 原始类型比较）；缺省 true。",
+              "oneOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        "expectations": {
+          "description": "按候选 kind 改写期望：{\"no_token\": {\"categories\": [...], \"layers\": [\"gateway\"]}}。",
+          "type": "object",
+          "propertyNames": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]*$"
+          },
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "categories": {
+                "description": "期望类别，任一命中即可。",
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "unauthenticated",
+                    "forbidden",
+                    "not_found",
+                    "validation",
+                    "method_not_allowed",
+                    "unsupported_media_type",
+                    "conflict",
+                    "rate_limited",
+                    "server_error"
+                  ]
+                },
+                "uniqueItems": true
+              },
+              "layers": {
+                "description": "限定抛出层。",
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "gateway",
+                    "framework",
+                    "business"
+                  ]
+                },
+                "uniqueItems": true
+              }
+            }
+          }
+        },
+        "leak_patterns": {
+          "description": "在平台默认之外追加的泄露识别正则（堆栈、内部异常）。",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
     "candidate_profile": {
       "description": "候选生成器使用的项目约定；未声明的字段使用平台默认值。可用 scripts/candidate_profile.py --suggest 按 OAS 统计后核对填写。",
       "type": "object",
@@ -786,6 +910,134 @@
           "items": {
             "$ref": "#/$defs/navigationNode"
           }
+        }
+      }
+    },
+    "errorLayer": {
+      "description": "一层失败响应的识别方式与规则。",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "rules"
+      ],
+      "properties": {
+        "description": {
+          "description": "说明，如该层由谁抛出。",
+          "type": "string"
+        },
+        "body": {
+          "description": "body 形态：any（默认）、json、non_json（非 JSON，如网关 HTML 页）、empty。",
+          "type": "string",
+          "enum": [
+            "any",
+            "json",
+            "non_json",
+            "empty"
+          ]
+        },
+        "body_fields": {
+          "description": "该层 body 必有的顶层字段（a.b 表示嵌套），全部出现才归该层；framework 与 business 必须声明。",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "uniqueItems": true
+        },
+        "code_field": {
+          "description": "码字段路径；按 codes / code_ranges 识别时必须声明。",
+          "type": "string",
+          "minLength": 1
+        },
+        "message_field": {
+          "description": "消息字段路径；按 message_pattern 识别时必须声明。",
+          "type": "string",
+          "minLength": 1
+        },
+        "rules": {
+          "description": "按顺序匹配，第一条命中的规则决定类别。",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/errorRule"
+          }
+        }
+      }
+    },
+    "errorRule": {
+      "description": "一条识别规则：所列条件全部满足时归为 category。至少写 http_status、codes、code_ranges、message_pattern 之一；只写 2xx 状态时必须同时写码或消息条件。",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "category"
+      ],
+      "properties": {
+        "category": {
+          "description": "语义类别。",
+          "type": "string",
+          "enum": [
+            "unauthenticated",
+            "forbidden",
+            "not_found",
+            "validation",
+            "method_not_allowed",
+            "unsupported_media_type",
+            "conflict",
+            "rate_limited",
+            "server_error"
+          ]
+        },
+        "http_status": {
+          "description": "HTTP 状态码或状态段（如 4xx）。",
+          "type": "array",
+          "items": {
+            "oneOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 99,
+                "maximum": 599
+              },
+              {
+                "type": "string",
+                "pattern": "^[1-5]xx$"
+              }
+            ]
+          },
+          "uniqueItems": true
+        },
+        "codes": {
+          "description": "码值，按 JSON 原始类型匹配：整数只匹配 JSON 整数，字符串只匹配 JSON 字符串。",
+          "type": "array",
+          "items": {
+            "oneOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string",
+                "minLength": 1
+              }
+            ]
+          },
+          "uniqueItems": true
+        },
+        "code_ranges": {
+          "description": "整数码段，每项写 [下限, 上限]（含两端）。",
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          }
+        },
+        "message_pattern": {
+          "description": "消息字段的正则（search 语义）。",
+          "type": "string",
+          "minLength": 1
+        },
+        "description": {
+          "description": "说明。",
+          "type": "string"
         }
       }
     }

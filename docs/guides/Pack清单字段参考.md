@@ -48,6 +48,7 @@
 | `e_series_role_map` | 对象数组 | 异常候选生成用的路径前缀到端角色映射；未声明时跨端候选保持未确认。 |
 | `e_series_public_path_segments` | 字符串数组 | 视为公开接口的路径片段。 |
 | `e_series_public_operations` | 字符串数组 | 逐接口声明的公开接口清单，写作 "GET /path" 或 "/path"（任意方法）；适用于公开与否没有路径规律的项目。 |
+| `error_contract` | 对象 | 分层错误契约：网关、框架、业务三层失败响应各自的识别方式与语义类别；E 候选与 security_helpers 据此判定「被正确拒绝」。判定时按 business → framework → gateway 找第一个 body 形状吻合的层，再按该层规则定类别。可用 scripts/error_contract_profile.py --suggest 按 OAS 与样本统计后核对填写。 |
 | `candidate_profile` | 对象 | 候选生成器使用的项目约定；未声明的字段使用平台默认值。可用 scripts/candidate_profile.py --suggest 按 OAS 统计后核对填写。 |
 | `capability_adoption` | 对象 | 平台能力的采用方式声明；声明不等于运行验证。 |
 
@@ -102,6 +103,18 @@
 | 字段 | 说明 |
 | --- | --- |
 | `default_categories` | 使用默认密码引用的分类。 |
+
+## `error_contract` 的字段
+
+| 字段 | 说明 |
+| --- | --- |
+| `description` | 说明。 |
+| `gateway` | 网关层（如 HTTP 401/403/429/502 与网关自有 body）；常只靠 HTTP 状态识别，可不写 body_fields。 |
+| `framework` | 框架层（参数绑定与反序列化失败、方法不支持、路由 404 等框架默认错误 body）。 |
+| `business` | 业务层（统一信封里的业务码与消息，含 HTTP 200 + 业务失败码的风格）。 |
+| `success` | 成功的判定：{http_status?, field?, equals?}；未声明时用 Adapter 信封的 is_ok，再不行按 2xx。 |
+| `expectations` | 按候选 kind 改写期望：{"no_token": {"categories": [...], "layers": ["gateway"]}}。 |
+| `leak_patterns` | 在平台默认之外追加的泄露识别正则（堆栈、内部异常）。 |
 
 ## `candidate_profile` 的字段
 

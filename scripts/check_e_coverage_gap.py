@@ -10,6 +10,8 @@
   python3 scripts/check_e_coverage_gap.py --detail           # 详细缺口（每接口每类）
   python3 scripts/check_e_coverage_gap.py --json             # JSON 输出
   python3 scripts/check_e_coverage_gap.py --prefix /v1 # 只看某路径前缀
+
+汇总里的 errorContract 统计拒绝类候选的期望类别是否已在 Pack 的 error_contract 声明。
 """
 
 from __future__ import annotations
@@ -41,6 +43,7 @@ def load_candidates(prefix: str = "", covered_only: bool = False) -> dict:
                 "kind": c["kind"],
                 "desc": c["desc"],
                 "param": c.get("param"),
+                "errorExpect": c.get("errorExpect"),
             }
     return candidates
 
@@ -76,6 +79,23 @@ def load_existing_e_cases() -> dict:
         for endpoint in dict.fromkeys(apis):
             by_endpoint.setdefault(endpoint, []).append(case_row)
     return by_endpoint
+
+
+def error_contract_summary(candidates) -> dict:
+    """拒绝类候选按 Pack error_contract 的覆盖情况：期望类别未声明的候选不能按层判定。"""
+    expecting = [c for c in candidates if isinstance(c.get("errorExpect"), dict)]
+    missing = [c for c in expecting if c["errorExpect"].get("contract") != "declared"]
+    blocked = [c for c in missing if c["errorExpect"].get("contractRequired")]
+    by_category: dict[str, int] = {}
+    for c in missing:
+        for category in c["errorExpect"].get("categories") or []:
+            by_category[category] = by_category.get(category, 0) + 1
+    return {
+        "candidatesWithExpectation": len(expecting),
+        "candidatesMissingContract": len(missing),
+        "candidatesBlockedByContract": len(blocked),
+        "missingByCategory": dict(sorted(by_category.items(), key=lambda item: -item[1])),
+    }
 
 
 def analyze_gap(candidates: dict, existing_by_endpoint: dict, detail: bool = False):
@@ -129,6 +149,7 @@ def analyze_gap(candidates: dict, existing_by_endpoint: dict, detail: bool = Fal
         kind = c["kind"]
         summary["candidatesByKind"][kind] = summary["candidatesByKind"].get(kind, 0) + 1
 
+    summary["errorContract"] = error_contract_summary(candidates.values())
     result = {"summary": summary}
 
     if detail:
@@ -202,6 +223,15 @@ def main():
         f"  已有 E 用例的接口: {s['endpointsWithECases']} ({round(s['endpointsWithECases'] / max(s['totalEndpoints'], 1) * 100, 1)}%)"
     )
     print(f"  完全无 E 用例的接口: {s['endpointsNoECases']}")
+    contract = s.get("errorContract") or {}
+    if contract.get("candidatesWithExpectation"):
+        print(
+            f"  拒绝类候选: {contract['candidatesWithExpectation']} 条，其中期望类别未在 error_contract 声明 "
+            f"{contract['candidatesMissingContract']} 条（须先补契约才能直接落地 {contract['candidatesBlockedByContract']} 条）"
+        )
+        if contract["missingByCategory"]:
+            missing = "、".join(f"{name}×{count}" for name, count in contract["missingByCategory"].items())
+            print(f"  未声明的拒绝类别: {missing}（python3 scripts/error_contract_profile.py --suggest）")
     print("\n候选按 kind 分布（需与已有断言逐项核验，不代表当前缺失）:")
     for kind, cnt in sorted(s["candidatesByKind"].items(), key=lambda x: -x[1])[:10]:
         print(f"  {kind:25} {cnt:3} 条")

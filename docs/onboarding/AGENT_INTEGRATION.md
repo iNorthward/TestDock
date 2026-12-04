@@ -127,6 +127,8 @@ runner 先验证 HTTP 状态、信封、字段是否存在、原始 JSON 类型�
 
 从 OAS 批量规划案例时先读[候选案例生成规则](../guides/候选案例生成规则.md)：用 `scripts/candidate_profile.py --suggest` 核对本项目的分页、信封与 POST 查询约定并写入 pack.json 的 candidate_profile，再用 `gen_{r,f,e,d}_series_candidates.py --tier mechanical` 分层取候选；候选不是案例，落地后用 `covers` 关联候选键。
 
+写 E（异常与安全）案例前声明分层错误契约：运行 `scripts/error_contract_profile.py --suggest`（有真实错误响应样本时加 `--samples <文件或目录>`），核对网关、框架、业务三层各自的 body 形状、码字段与类别后写入 pack.json 的 `error_contract`，再用 `--show` 确认已声明的类别。业务码的类别以源码或接口文档为准，工具只给证据；HTTP 200 + 业务失败码的项目同时声明 `success`。没有契约时认证与参数校验类 E 候选停在 confirm，断言返回 incomplete。E 断言用 `security_helpers.sub_error_expect(case_id, body, http_status=status, expect=候选的 errorExpect)`，不要在案例里自列拒绝码。已用 `register_auth_reject_codes` 的 Pack 可继续使用，契约覆盖不到的响应仍按旧码判定。
+
 缺配置、未执行或跳过使用 ok=None；ok=False 表示真实失败，会优先归类为 failed。不要把 status=incomplete 与 ok=False 混用。
 
 返回例子：

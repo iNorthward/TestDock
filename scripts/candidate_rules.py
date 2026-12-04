@@ -1054,3 +1054,114 @@ def tier_summary(results: list[dict]) -> str:
     if conflicts:
         lines.append(f"  形态证据冲突 {len(conflicts)} 个接口（详见 --json 的 shapeConflict）")
     return "\n".join(lines)
+
+
+# ---- 分层错误契约（Pack 的 error_contract）：E 候选期望的拒绝类别 ----
+# 「被正确拒绝」按类别判定，不看单一码表。类别与层的识别方式由 Pack 声明，见
+# test-platform/common/error_contract.py；这里只说明每类 E 候选期望哪种拒绝。
+#
+# kind -> (期望类别, 不拒绝时可接受的条件或 None, 是否必须有契约才可直接落地)
+#   契约必需（True）：只有类别对上才算通过，没有契约就不能机械断言，候选降到 confirm 并列入 inputGaps。
+#   契约可选（False）：「拒绝或安全兜底、禁止 5xx」一类；没有契约时仍可按「非 5xx、未泄露」落地，
+#   有契约时再按类别收紧。
+E_ERROR_EXPECTATIONS = {
+    "no_token": (("unauthenticated",), None, True),
+    "bad_token": (("unauthenticated",), None, True),
+    "sign_missing": (("unauthenticated", "forbidden"), None, True),
+    "sign_invalid": (("unauthenticated", "forbidden"), None, True),
+    "sign_body_tamper": (("unauthenticated", "forbidden"), None, True),
+    "sign_expired": (("unauthenticated", "forbidden"), None, True),
+    "sign_replay": (("unauthenticated", "forbidden", "conflict"), None, True),
+    "bad_tenant": (("forbidden", "unauthenticated"), "隔离生效：结果为空或只含本租户数据", True),
+    "cross_side": (("forbidden", "unauthenticated"), None, True),
+    "cross_user": (("forbidden", "not_found"), "结果只归属当前身份（assert_no_cross_user_leak）", True),
+    "page_abuse": (("validation",), "安全兜底：空页或纠正后的合法页", False),
+    "page_size_abuse": (("validation",), "条数被截断到上限", False),
+    "cursor_abuse": (("validation", "not_found"), "空页且不含他人数据", False),
+    "resource_not_found": (("not_found",), "data 为空", False),
+    "missing_required": (("validation",), None, True),
+    "invalid_enum": (("validation",), "结果为空", False),
+    "invalid_type": (("validation",), "结果为空", False),
+    "number_boundary": (("validation",), "安全兜底且结果受控", False),
+    "injection": (("validation",), "转义后无结果或结果受控（assert_injection_safe）", False),
+    "invalid_time_range": (("validation",), "结果为空", False),
+    "invalid_number_range": (("validation",), "结果为空", False),
+    "method_not_allowed": (("method_not_allowed",), None, True),
+    "wrong_content_type": (("unsupported_media_type", "validation"), None, True),
+    "body_missing_required": (("validation",), None, True),
+    "body_enum_violation": (("validation",), None, True),
+    "body_type_violation": (("validation",), None, True),
+    "body_number_boundary": (("validation",), None, True),
+    "body_maxlength": (("validation",), "安全截断且未落库超长值", True),
+    "body_minlength": (("validation",), None, True),
+    "body_pattern_violation": (("validation",), None, True),
+    "duplicate_submit": (("conflict", "validation"), "幂等：返回首次结果且未重复生效", True),
+}
+# 只因「拒绝形态未知」才放在 confirm 层的 kind：契约声明了对应类别后可直接落地
+_CONTRACT_UPGRADES = frozenset({"method_not_allowed"})
+ERROR_CONTRACT_GAP = "error_contract 未声明 {categories} 类拒绝"
+
+
+def error_expectation(kind: str, contract=None) -> dict | None:
+    """该 kind 的期望拒绝：{categories, layers?, allowSuccess?, contractRequired}；不是拒绝类候选返回 None。
+
+    Pack 可在 error_contract.expectations 里按 kind 改写期望类别或限定抛出层。
+    """
+    base = E_ERROR_EXPECTATIONS.get(kind)
+    if base is None:
+        return None
+    categories, allow_success, required = base
+    expect = {"categories": list(categories), "contractRequired": required}
+    override = (getattr(contract, "expectations", None) or {}).get(kind) or {}
+    if override.get("categories"):
+        expect["categories"] = list(override["categories"])
+    if override.get("layers"):
+        expect["layers"] = list(override["layers"])
+    if allow_success:
+        expect["allowSuccess"] = allow_success
+    return expect
+
+
+def apply_error_contract(candidates: list[dict], contract=None) -> list[dict]:
+    """在 finalize 之后给 E 候选写出期望类别（errorExpect），并按契约调整落地层。
+
+    - 契约声明了任一期望类别：errorExpect.contract=declared；只因拒绝形态未知而待确认的 kind
+      （如 method_not_allowed）在没有其他待确认事项时升为 mechanical。
+    - 没有声明：errorExpect.contract=missing；契约必需的 kind 降到 confirm，缺口写进 inputGaps。
+    """
+    declared = contract.declared_categories() if contract is not None else {}
+    for candidate in candidates:
+        expect = error_expectation(candidate["kind"], contract)
+        if expect is None:
+            continue
+        covered = [category for category in expect["categories"] if category in declared]
+        expect["contract"] = "declared" if covered else "missing"
+        candidate["errorExpect"] = expect
+        if covered:
+            if (
+                candidate["kind"] in _CONTRACT_UPGRADES
+                and candidate.get("tier") == "confirm"
+                and not candidate.get("uncertain")
+                and not candidate.get("inputGaps")
+            ):
+                candidate["tier"] = "mechanical"
+            continue
+        if not expect["contractRequired"]:
+            continue
+        gap = ERROR_CONTRACT_GAP.format(categories="/".join(expect["categories"]))
+        candidate["inputGaps"] = list(dict.fromkeys([*(candidate.get("inputGaps") or []), gap]))
+        candidate["confirmation"] = "；".join(filter(None, [candidate.get("confirmation"), gap]))
+        if candidate.get("tier") == "mechanical":
+            candidate["tier"] = "confirm"
+    return candidates
+
+
+def load_error_contract(selected_packs):
+    """所选 Pack 清单里的 error_contract（已解析）；未声明返回 None，声明有误抛 ValueError。"""
+    from error_contract import parse_error_contract
+
+    contract = None
+    for pack in selected_packs or []:
+        if isinstance(pack, dict) and pack.get("error_contract") is not None:
+            contract = parse_error_contract(pack["error_contract"])
+    return contract

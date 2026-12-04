@@ -89,9 +89,11 @@
         "test-platform/common/security_helpers.py",
         "test-platform/common/env_config.py",
         "test-platform/common/db_conn.py",
-        "test-platform/common/case_result_status.py"
+        "test-platform/common/case_result_status.py",
+        "test-platform/common/error_contract.py"
       ],
       "python": [
+        "test_error_contract",
         "test_env_config_lazy",
         "test_db_config",
         "test_case_result_status",
@@ -241,9 +243,14 @@
         "scripts/gen_interface_profile.py",
         "test-platform/common/page_filter_helpers.py",
         "test-platform/common/security_helpers.py",
-        "test-platform/common/db_sample.py"
+        "test-platform/common/db_sample.py",
+        "test-platform/common/error_contract.py",
+        "scripts/error_contract_profile.py",
+        "scripts/check_e_coverage_gap.py"
       ],
       "python": [
+        "test_error_contract",
+        "test_check_e_coverage_gap",
         "test_openapi_candidate_rules",
         "test_candidate_input_validation",
         "test_r_candidate_response_shapes",
