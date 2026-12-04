@@ -122,12 +122,15 @@
         "test-platform/common/db_reconcile_helpers.py",
         "resources/json-wire-*.json",
         "scripts/sync_json_wire_types.py",
-        "scripts/output_transaction.py"
+        "scripts/output_transaction.py",
+        "test-platform/common/wire_profile.py"
       ],
       "python": [
         "test_money_cmp",
         "test_db_reconcile_helpers",
-        "test_wire_rule_registry"
+        "test_wire_rule_registry",
+        "test_wire_profile",
+        "test_wire_type_profile"
       ],
       "javascript": []
     },
@@ -241,7 +244,8 @@
         "scripts/gen_interface_profile.py",
         "test-platform/common/page_filter_helpers.py",
         "test-platform/common/security_helpers.py",
-        "test-platform/common/db_sample.py"
+        "test-platform/common/db_sample.py",
+        "scripts/wire_type_profile.py"
       ],
       "python": [
         "test_openapi_candidate_rules",
@@ -252,7 +256,8 @@
         "test_oas_from_source",
         "test_page_filter_helpers",
         "test_interface_profile_operation_selection",
-        "test_case_result_status"
+        "test_case_result_status",
+        "test_wire_type_profile"
       ],
       "javascript": []
     },

@@ -31,6 +31,8 @@ import candidate_rules as rules
 from candidate_rules import FILE_MEDIA_TYPES, candidate_key, walk_response  # noqa: F401  (re-exported for callers)
 from candidate_rules import fields_of as _fields_of  # noqa: F401
 from project_inputs import pack_data_path, project_input_path
+import wire_type_profile
+from wire_profile import active_wire_profile
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -42,7 +44,32 @@ def load_coverage(*, required: bool = False) -> dict[str, dict]:
     return _load_coverage(COVERAGE_JSON, required=required)
 
 
-def derive_for_op(method: str, path: str, spec: dict, cov: dict) -> dict | None:
+_NO_WIRE_PROFILE = object()
+
+
+def _field_prefix(candidate_kind: str, resp: dict) -> str | None:
+    """候选 fields 的字段名相对响应根的路径前缀；与 wire_profile 的字段路径写法一致。"""
+    data = rules.active_profile().envelope_data_field
+    kind = resp["kind"]
+    row = {
+        "page": f"{data}.{resp.get('recordsField')}[].",
+        "object": f"{data}.",
+        "array": f"{data}[].",
+        "raw_object": "",
+        "raw_array": "[].",
+    }.get(kind)
+    return {
+        "contract_base": "",
+        "page_envelope": f"{data}.",
+        "field_contract": row,
+        "array_contract": row,
+        "enum_field_contract": row,
+        "raw_response_object": row,
+        "raw_response_array": row,
+    }.get(candidate_kind)
+
+
+def derive_for_op(method: str, path: str, spec: dict, cov: dict, wire_profile=_NO_WIRE_PROFILE) -> dict | None:
     shape = rules.classify(method, path, spec)
     if not shape.read or shape.excluded:
         return None  # R 只读契约针对读接口（含 Pack 声明的 POST 查询接口）
@@ -195,14 +222,26 @@ def derive_for_op(method: str, path: str, spec: dict, cov: dict) -> dict | None:
             fields=_fields_payload(enum_fields),
         )
 
+    if wire_profile is _NO_WIRE_PROFILE:
+        wire_profile = active_wire_profile()
+    wire_extra, wire_map = (
+        wire_type_profile.wire_candidates(ep, spec, wire_profile) if kind not in ("file", "no_content", "unresolved") else ([], {})
+    )
     for candidate in candidates:
-        pending = [f["name"] for f in candidate.get("fields") or [] if f.get("wirePolicy")]
+        # Pack 画像已声明线型的字段不再待确认；字段条目带上命中的规则
+        prefix = _field_prefix(candidate["kind"], resp)
+        for item in candidate.get("fields") or []:
+            declared = wire_map.get(f"{prefix}{item['name']}") if prefix is not None else None
+            if declared:
+                item["wireProfile"] = {k: declared[k] for k in ("ruleId", "wire", "empty", "matchedBy")}
+        pending = [f["name"] for f in candidate.get("fields") or [] if f.get("wirePolicy") and not f.get("wireProfile")]
         if pending:
             candidate["wirePolicyFields"] = pending
             candidate["uncertain"] = True  # 这些字段的类型断言要等线型策略确认，不能按 OAS 类型直接写
             candidate["confirmation"] = (
                 candidate.get("confirmation") + "；" if candidate.get("confirmation") else ""
             ) + f"{len(pending)} 个字段的 JSON 线型需 Pack 线型策略确认（见各字段 wirePolicy）"
+    candidates.extend(wire_extra)
     rules.finalize("R", candidates, gaps=rules.spec_gaps(spec))
 
     return {
@@ -231,6 +270,7 @@ def main():
 
     try:
         rules.active_profile()  # 画像声明有误时在这里报清楚，不留到逐接口派生时才抛
+        wire_profile = active_wire_profile()
         oas = load_openapi_snapshot(LOCAL_OAS)
         operations = iter_openapi_operations(oas, args.prefix)
         rules.use_contract_source(oas)
@@ -244,7 +284,7 @@ def main():
         cov = cover.get(key, {})
         if args.covered_only and not cov.get("covered"):
             continue
-        r = derive_for_op(method.upper(), path, spec, cov)
+        r = derive_for_op(method.upper(), path, spec, cov, wire_profile)
         if r:
             results.append(r)
 

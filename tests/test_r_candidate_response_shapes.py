@@ -52,7 +52,14 @@ class RCandidateResponseShapeTests(unittest.TestCase):
         self.assertEqual(response["kind"], "page")
         self.assertEqual(
             [item["kind"] for item in result["candidates"]],
-            ["contract_base", "page_envelope"],
+            ["contract_base", "page_envelope", "wire_profile_gap"],
+        )
+        # 未声明 format 的整数线型待 Pack 画像确认（本测试的 Pack 没有 wire_profile）
+        gap = result["candidates"][-1]
+        self.assertEqual(gap["tier"], "confirm")
+        self.assertEqual(
+            [item["path"] for item in gap["wireGaps"]],
+            ["code", "data.total", "data.current", "data.size", "data.pages"],
         )
 
     def test_unwrapped_scalar_does_not_receive_standard_envelope_candidate(self):

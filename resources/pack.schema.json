@@ -668,6 +668,23 @@
         }
       }
     },
+    "wire_profile": {
+      "description": "逐字段线型画像：字段在请求、响应、DB 三种表示下的类型与空值表示，供 R 候选与 wire_profile.check_wire / check_db_row 断言使用；越具体的规则越优先（逐接口 > 路径正则或表 > 全局，精确字段 > 字段名正则），同级结论不同即冲突。可用 scripts/wire_type_profile.py --suggest 按 OAS 与样本统计后核对填写。",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "rules"
+      ],
+      "properties": {
+        "rules": {
+          "description": "线型规则；每条含 direction、field 或 name、wire（db 为 db_type）、empty、evidence，可选 id、operations 或 path（db 为 table）、enum。",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/wireRule"
+          }
+        }
+      }
+    },
     "capability_adoption": {
       "description": "平台能力的采用方式声明；声明不等于运行验证。",
       "type": "object",
@@ -786,6 +803,232 @@
           "items": {
             "$ref": "#/$defs/navigationNode"
           }
+        }
+      }
+    },
+    "wireRule": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/wireJsonRule"
+        },
+        {
+          "$ref": "#/$defs/wireDbRule"
+        }
+      ]
+    },
+    "wireJsonRule": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "direction",
+        "wire",
+        "empty",
+        "evidence"
+      ],
+      "oneOf": [
+        {
+          "required": [
+            "field"
+          ],
+          "not": {
+            "required": [
+              "name"
+            ]
+          }
+        },
+        {
+          "required": [
+            "name"
+          ],
+          "not": {
+            "required": [
+              "field"
+            ]
+          }
+        }
+      ],
+      "properties": {
+        "id": {
+          "description": "规则标识，用于报告与冲突定位；默认 rules[序号]，不得重复。",
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "direction": {
+          "description": "request：请求 JSON body；response：成功响应 JSON。",
+          "type": "string",
+          "enum": [
+            "request",
+            "response"
+          ]
+        },
+        "operations": {
+          "description": "作用接口，写作 \"GET /path\"（与 OAS 路径模板一致）；缺省对全部接口生效。不能与 path 同用。",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS) /\\S*$"
+          },
+          "uniqueItems": true
+        },
+        "path": {
+          "description": "作用接口的路径正则；不能与 operations 同用。",
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "field": {
+          "description": "精确字段：request/response 写从 JSON 根开始的路径（键名用 . 连接，数组项写 []，如 data.records[].id），db 写列名。精确路径规则同时断言字段在作用范围内出现。",
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "name": {
+          "description": "字段名正则（完整匹配键名或列名）；只检查出现的字段。与 field 二选一。",
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "wire": {
+          "description": "线型规则名：平台内置 int64_string、decimal_string、decimal_text、json_integer、json_number、json_string、json_boolean、epoch_millis、epoch_seconds，或 Pack 在 install() 里用 register_wire_rule 注册的规则。",
+          "type": "string",
+          "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+        },
+        "empty": {
+          "description": "空值的线上表示：null（JSON null）、absent（键省略）、empty_string（空串）、zero（该线型的零值代表无值）；字段不允许为空时写 []。db 规则不能用 absent。",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "null",
+              "absent",
+              "empty_string",
+              "zero"
+            ]
+          },
+          "uniqueItems": true
+        },
+        "enum": {
+          "description": "可选：闭合取值集合（字符串或整数，按原始类型比较）。",
+          "type": "array",
+          "items": {
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "number"
+              }
+            ]
+          },
+          "uniqueItems": true
+        },
+        "evidence": {
+          "description": "依据：实现与配置、已授权响应或修复记录；统计建议须核实后改写。",
+          "type": "string",
+          "pattern": "\\S"
+        }
+      }
+    },
+    "wireDbRule": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "direction",
+        "db_type",
+        "empty",
+        "evidence"
+      ],
+      "oneOf": [
+        {
+          "required": [
+            "field"
+          ],
+          "not": {
+            "required": [
+              "name"
+            ]
+          }
+        },
+        {
+          "required": [
+            "name"
+          ],
+          "not": {
+            "required": [
+              "field"
+            ]
+          }
+        }
+      ],
+      "properties": {
+        "id": {
+          "description": "规则标识，用于报告与冲突定位；默认 rules[序号]，不得重复。",
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "direction": {
+          "description": "db：只读库查询返回的行。",
+          "type": "string",
+          "const": "db"
+        },
+        "table": {
+          "description": "作用的表名；缺省对全部表生效。",
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "field": {
+          "description": "精确字段：request/response 写从 JSON 根开始的路径（键名用 . 连接，数组项写 []，如 data.records[].id），db 写列名。精确路径规则同时断言字段在作用范围内出现。",
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "name": {
+          "description": "字段名正则（完整匹配键名或列名）；只检查出现的字段。与 field 二选一。",
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "db_type": {
+          "description": "驱动返回的 Python 表示：int、decimal（Decimal）、str、datetime、date、bool、bytes。",
+          "type": "string",
+          "enum": [
+            "int",
+            "decimal",
+            "str",
+            "datetime",
+            "date",
+            "bool",
+            "bytes"
+          ]
+        },
+        "empty": {
+          "description": "空值的线上表示：null（JSON null）、absent（键省略）、empty_string（空串）、zero（该线型的零值代表无值）；字段不允许为空时写 []。db 规则不能用 absent。",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "null",
+              "absent",
+              "empty_string",
+              "zero"
+            ]
+          },
+          "uniqueItems": true
+        },
+        "enum": {
+          "description": "可选：闭合取值集合（字符串或整数，按原始类型比较）。",
+          "type": "array",
+          "items": {
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "number"
+              }
+            ]
+          },
+          "uniqueItems": true
+        },
+        "evidence": {
+          "description": "依据：实现与配置、已授权响应或修复记录；统计建议须核实后改写。",
+          "type": "string",
+          "pattern": "\\S"
         }
       }
     }

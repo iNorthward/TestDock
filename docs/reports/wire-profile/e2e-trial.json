@@ -1,0 +1,161 @@
+{
+ "date": "2026-12-05",
+ "kind": "synthetic-mock",
+ "note": "合成隔离项目 + 本机回环 mock 服务；不代表任何真实业务接口。试跑后项目、数据与 mock 已删除。",
+ "pack": "wire_trial（scratchpad 外部 packs 根，PLATFORM_PACKS_ROOT）",
+ "panel": "./start.sh 启动，/api/run-case 执行，codeGate.outcome=current，codeDrift=false",
+ "wireProfile": {
+  "rules": [
+   {
+    "id": "ids",
+    "direction": "response",
+    "name": "id",
+    "wire": "int64_string",
+    "empty": [],
+    "evidence": "合成项目：mock 服务按字符串输出 Long（试跑用）"
+   },
+   {
+    "id": "envelope-code",
+    "direction": "response",
+    "field": "code",
+    "wire": "json_integer",
+    "empty": [],
+    "enum": [
+     0
+    ],
+    "evidence": "合成项目信封"
+   },
+   {
+    "id": "total",
+    "direction": "response",
+    "operations": [
+     "GET /v1/items"
+    ],
+    "field": "data.total",
+    "wire": "int64_string",
+    "empty": [],
+    "evidence": "合成项目"
+   },
+   {
+    "id": "amount",
+    "direction": "response",
+    "operations": [
+     "GET /v1/items"
+    ],
+    "field": "data.records[].amount",
+    "wire": "decimal_string",
+    "empty": [
+     "null"
+    ],
+    "evidence": "合成项目"
+   },
+   {
+    "id": "fee",
+    "direction": "response",
+    "operations": [
+     "GET /v1/items"
+    ],
+    "field": "data.records[].fee",
+    "wire": "decimal_string",
+    "empty": [
+     "absent",
+     "zero"
+    ],
+    "evidence": "合成项目"
+   },
+   {
+    "id": "create-time",
+    "direction": "response",
+    "operations": [
+     "GET /v1/items"
+    ],
+    "field": "data.records[].createTime",
+    "wire": "epoch_millis",
+    "empty": [],
+    "evidence": "合成项目"
+   }
+  ]
+ },
+ "suggest": {
+  "command": "scripts/wire_type_profile.py --suggest --sample \"GET /v1/items=<mock 响应>\"",
+  "conflicts": [
+   "oas_sample_mismatch data.records[].amount（number vs string-decimal；未声明 nullable 出现 null）",
+   "oas_sample_mismatch data.records[].fee",
+   "oas_sample_mismatch data.records[].id",
+   "oas_sample_mismatch data.total"
+  ],
+  "suggestedRules": [
+   "msg → json_string",
+   "data.records[].status → json_integer"
+  ],
+  "profileSampleMismatch": 0
+ },
+ "rCandidates": {
+  "wire_field_contract": "mechanical，6 个字段（code、id、amount、fee、createTime、total）",
+  "wire_profile_gap": "confirm，data.records[].status（整数未声明 format）",
+  "field_contract": "mechanical（线型待确认字段均被画像覆盖）"
+ },
+ "runs": [
+  {
+   "run": "run:1",
+   "step": "基线：mock 响应符合画像",
+   "case": "WIRE-TRIAL-R01",
+   "status": "passed",
+   "wireSub": {
+    "label": "原始线型（Pack 画像）",
+    "ok": true,
+    "status": "passed",
+    "detail": "10 处字段的原始线型与空值表示符合画像"
+   }
+  },
+  {
+   "run": "run:2",
+   "step": "故障注入：records[0].id 由字符串改为 JSON 整数",
+   "case": "WIRE-TRIAL-R01",
+   "status": "failed",
+   "wireSub": {
+    "label": "原始线型（Pack 画像）",
+    "ok": false,
+    "status": "failed",
+    "detail": "data.records[0].id: 原始值 9007199254740993（int）不符合 int64_string"
+   }
+  },
+  {
+   "run": "run:3",
+   "step": "数组为空：字段无法验证",
+   "case": "WIRE-TRIAL-R01",
+   "status": "incomplete",
+   "wireSub": {
+    "label": "原始线型（Pack 画像）",
+    "ok": null,
+    "status": "incomplete",
+    "detail": "data.records[].amount: 数组 data.records 为空，字段未被验证；data.records[].fee: 数组 data.records 为空，字段未被验证；data.records[].createTime: 数组 data.records 为空，字段未被验证；data.records[].id: 本次数据里没有出现，线型未被验证；data.records[].amount: 本次数据里没有出现，线型未被验证"
+   }
+  },
+  {
+   "run": "run:4",
+   "step": "恢复原响应",
+   "case": "WIRE-TRIAL-R01",
+   "status": "passed",
+   "wireSub": {
+    "label": "原始线型（Pack 画像）",
+    "ok": true,
+    "status": "passed",
+    "detail": "10 处字段的原始线型与空值表示符合画像"
+   }
+  },
+  {
+   "run": "run:5",
+   "step": "移除 Pack 的 wire_profile 并重启面板",
+   "case": "WIRE-TRIAL-R01",
+   "status": "incomplete",
+   "wireSub": {
+    "label": "原始线型（Pack 画像）",
+    "ok": null,
+    "status": "incomplete",
+    "detail": "所选 Pack 未声明 wire_profile，原始线型未被验证"
+   }
+  }
+ ],
+ "conclusion": "画像检查在符合时通过，字段线型被改坏时由 passed 变 failed，数组为空与画像缺失记 incomplete，恢复后重新通过。"
+}

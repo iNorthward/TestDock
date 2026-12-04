@@ -7,17 +7,31 @@ import json
 import math
 from functools import lru_cache
 from pathlib import Path
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from decimal import Decimal, InvalidOperation
 
 
 _PROJECT_WIRE_RULES = {}
 
+# 平台内置规则名；Pack 不能覆盖。线型画像（wire_profile）与 wire 清单引用的是同一张表。
+BUILTIN_WIRE_RULES = frozenset(
+    {
+        "int64_string",
+        "decimal_string",
+        "json_integer",
+        "json_number",
+        "decimal_text",
+        "json_string",
+        "json_boolean",
+        "epoch_millis",
+        "epoch_seconds",
+    }
+)
+
 
 def register_wire_rule(name, validator):
     """Register a Pack rule; return its previous validator for scoped tests."""
-    builtin = {"int64_string", "decimal_string", "json_integer", "json_number", "decimal_text"}
-    if not isinstance(name, str) or not name.isidentifier() or name in builtin:
+    if not isinstance(name, str) or not name.isidentifier() or name in BUILTIN_WIRE_RULES:
         raise ValueError("项目 wire 规则名称无效或覆盖平台内置规则")
     if validator is not None and not callable(validator):
         raise TypeError("wire validator 须为 callable 或 None")
@@ -137,14 +151,7 @@ def schema_wire_errors(value, schema_name, *, _path="", _depth=0) -> list[str]:
     if not isinstance(value, dict):
         return [f"{_path or schema_name}: 不是 JSON object"]
     model = models[schema_name]
-    parsers = {
-        "int64_string": int64_string,
-        "decimal_string": finite_decimal_string,
-        "json_integer": json_integer,
-        "json_number": json_number_amount,
-        "decimal_text": finite_decimal_text,
-        **_PROJECT_WIRE_RULES,
-    }
+    parsers = wire_parsers()
     errors = []
     for field, facts in model["fields"].items():
         rule = facts["wire"]
@@ -226,3 +233,48 @@ def finite_decimal_text(value) -> Decimal | None:
     except (InvalidOperation, ValueError):
         return None
     return parsed if parsed.is_finite() else None
+
+
+def json_string(value) -> str | None:
+    """Any JSON string; whether "" means "no value" is the field's declared empty form."""
+    return value if type(value) is str else None
+
+
+def json_boolean(value) -> bool | None:
+    """JSON true/false only; 0/1 and "true" are other wire types."""
+    return value if type(value) is bool else None
+
+
+def _epoch(value, divisor):
+    if json_integer(value) is None or value < 0:
+        return None
+    try:
+        return datetime.fromtimestamp(value / divisor, tz=timezone.utc)
+    except (OverflowError, OSError, ValueError):
+        return None
+
+
+def epoch_millis(value) -> datetime | None:
+    """Non-negative JSON integer milliseconds since the epoch, returned as an aware UTC datetime."""
+    return _epoch(value, 1000)
+
+
+def epoch_seconds(value) -> datetime | None:
+    """Non-negative JSON integer seconds since the epoch, returned as an aware UTC datetime."""
+    return _epoch(value, 1)
+
+
+def wire_parsers() -> dict:
+    """Built-in rules plus the rules the selected Pack registered; one table for every caller."""
+    return {
+        "int64_string": int64_string,
+        "decimal_string": finite_decimal_string,
+        "json_integer": json_integer,
+        "json_number": json_number_amount,
+        "decimal_text": finite_decimal_text,
+        "json_string": json_string,
+        "json_boolean": json_boolean,
+        "epoch_millis": epoch_millis,
+        "epoch_seconds": epoch_seconds,
+        **_PROJECT_WIRE_RULES,
+    }
