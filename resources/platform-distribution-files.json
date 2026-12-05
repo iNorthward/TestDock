@@ -42,7 +42,7 @@
     "assets/workbench-components.js": "8ac5a8c9adb62408994e5db0eac20b6ef6c3acf5b64e992c04df9e4362582abf",
     "assets/workspace-shell.css": "f6aac6240b1d7ba689d3dc5f54f15678df0190ad20b80c8853e37b0ff5186713",
     "assets/workspace-shell.js": "c407be3f1e92c1f4151204cc1b4c465b99bcb61889893af3ce3808409d9fe8d6",
-    "docs/architecture/TEST_PLATFORM_ARCHITECTURE.md": "ae78c2c8acbca7892f4acc19290d3eea9a97fb87d68371e5362b1a82f0420a8a",
+    "docs/architecture/TEST_PLATFORM_ARCHITECTURE.md": "824f046451f0309497a7191461c0b536146337c33f0988292db0d34441a59b7c",
     "docs/architecture/平台与项目隔离规范.md": "9f439c702029cfedbf48e77ac909e7456a09634fe396735e934d4da112db38ca",
     "docs/architecture/平台序列化与反序列化规范.md": "9e5fb926048887c53ffd2129358536b7e7fec3a29758feb75d06743261587d11",
     "docs/architecture/平台执行隔离与任务规范.md": "d2ee6347405d6eb4e71e0d636841332657af356e99f5ddbd21c2a9b3ed0a9eac",
