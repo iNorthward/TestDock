@@ -23,14 +23,25 @@ def sh(cwd, *args):
     subprocess.run(list(args), cwd=str(cwd), check=True, capture_output=True)
 
 
-def commit(repo, name, text, message):
+def commit(repo, name, text, message, at=None):
     (repo / name).write_text(text)
     sh(repo, "git", "add", "-A")
-    sh(repo, "git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", message)
+    env = dict(os.environ)
+    if at:
+        env["GIT_COMMITTER_DATE"] = env["GIT_AUTHOR_DATE"] = "@%d +0800" % at
+    subprocess.run(
+        ["git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", message],
+        cwd=str(repo),
+        check=True,
+        capture_output=True,
+        env=env,
+    )
     return subprocess.run(["git", "rev-parse", "HEAD"], cwd=str(repo), capture_output=True, text=True).stdout.strip()
 
 
-class GateTest(unittest.TestCase):
+class GateCase(unittest.TestCase):
+    """搭好假项目、假源项目、假运行库和命令行调用的基类；具体用例在子类里。"""
+
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         base = Path(self.tmp.name)
@@ -110,6 +121,9 @@ class GateTest(unittest.TestCase):
         path.write_text("{}")
         return "file:artifacts/" + name
 
+
+
+class GateTest(GateCase):
     # ------------------------------------------------------------ 钩子
 
     def test_hook_passes_without_run(self):
@@ -278,7 +292,8 @@ class GateTest(unittest.TestCase):
         self.ok("start", "--goal", "一")
         code, _, err = self.run_cli("start", "--goal", "二")
         self.assertIn("已有进行中的门禁任务", err)
-        self.ok("abort", "--reason", "用户要求")
+        self.assertIn("--user-quote", self.run_cli("abort", "--reason", "用户要求")[2])
+        self.ok("abort", "--reason", "用户要求", "--user-quote", "把这个门禁任务作废")
         self.ok("start", "--goal", "二")
 
     def test_selftest_flow(self):
@@ -312,6 +327,11 @@ class GateTest(unittest.TestCase):
         self.assertIn("echo mine", commands)
         codex = json.loads((self.root / ".codex" / "hooks.json").read_text())
         self.assertEqual(len(codex["hooks"]["Stop"]), 1)
+        for settings in (data, codex):
+            starts = settings["hooks"]["SessionStart"]
+            self.assertEqual(len(starts), 1)
+            self.assertEqual(starts[0]["matcher"], "startup|resume|clear")
+            self.assertTrue(starts[0]["hooks"][0]["command"].endswith('agent_gate.py" remind'))
         cursor = json.loads((self.root / ".cursor" / "hooks.json").read_text())
         self.assertEqual(cursor["version"], 1)
         self.assertEqual(len(cursor["hooks"]["stop"]), 1)
@@ -336,11 +356,152 @@ class GateTest(unittest.TestCase):
         (self.root / ".gitignore").write_text("")
         self.assertEqual(json.loads(self.run_cli("doctor")[2])["status"], "failed")
 
-    def test_hook_errors_fail_open(self):
+    # ------------------------------------------------------------ 影响分析
+
+    def use_affected(self, report=None, exit_code=0):
+        """把一个假的影响分析命令登记到源项目上：打印给定 JSON，或以非零码退出。"""
+        script = self.root / "fake_affected.py"
+        payload = json.dumps(
+            report
+            or {
+                "must_run": [{"id": "C1", "desc": "一", "mode": "safe"}, {"id": "C2", "desc": "二", "mode": "live"}],
+                "uncovered": [{"path": "src/Gap.java", "reason": "没有案例在管"}],
+                "broad": [{"path": "pom.xml", "reason": "构建文件"}],
+                "summary": {"mustRun": 2},
+            },
+            ensure_ascii=False,
+        )
+        script.write_text(
+            "import sys\nsys.stderr.write(' '.join(sys.argv[1:]))\nprint(%r)\nsys.exit(%d)\n" % (payload, exit_code)
+        )
+        config = json.loads(self.config_path.read_text())
+        config["sources"]["src"]["affected"] = [sys.executable, str(script), "--source", "{source}", "{from}..{to}"]
+        self.config_path.write_text(json.dumps(config))
+
+    def test_affected_cases_must_be_run_or_skipped(self):
+        c1 = commit(self.src, "a.txt", "1", "改动")
+        self.use_affected()
+        self.ok("start", "--goal", "验收", "--range", "%s..%s" % (self.c0, c1))
+        self.assertIn("必测案例（影响分析）：共 2 个，已跑 0，说明不跑 0，还差 2", self.ok("status"))
+        self.ok("add", "A", "跑受影响案例", "--covers", c1)
+        run_id = self.record_run("passed", cases=("C1",))
+        self.ok("done", "A", "--result", "pass", "--evidence", "run:%d" % run_id)
+        code, _, err = self.run_cli("finish")
+        self.assertEqual(code, 1)
+        self.assertIn("还有 1 个没有通过记录：C2", err)
+        self.assertIn("不在本次必测案例里", self.run_cli("skip-case", "C9", "--reason", "x")[2])
+        self.ok("skip-case", "C2", "--reason", "LIVE 案例需要用户批准写数据")
+        summary = self.ok("finish")
+        self.assertIn("✅ 完成", summary)
+        self.assertIn("必测案例未跑（1 个）：C2。理由：LIVE 案例需要用户批准写数据", summary)
+        self.assertIn("必测案例 2 个：已跑 1，说明不跑 1，缺 0", summary)
+        self.assertIn("src/Gap.java：没有案例在管", summary)
+        self.assertIn("pom.xml：构建文件", summary)
+        ledger = json.loads((self.root / "agent-gate/ledger.jsonl").read_text().splitlines()[-1])
+        self.assertEqual(ledger["required_cases"], {"ran": 1, "skipped": 1})
+
+    def test_affected_failure_blocks_start_unless_skipped(self):
+        c1 = commit(self.src, "a.txt", "1", "改动")
+        self.use_affected(exit_code=3)
+        code, _, err = self.run_cli("start", "--goal", "验收", "--range", "%s..%s" % (self.c0, c1))
+        self.assertEqual(code, 1)
+        self.assertIn("影响分析命令退出码 3", err)
+        self.assertFalse((self.root / ".run/agent-gate/current.json").exists())
+        self.ok("start", "--goal", "验收", "--range", "%s..%s" % (self.c0, c1), "--skip-affected", "路由解析故障")
+        self.assertIn("影响分析已跳过：路由解析故障", self.ok("status"))
+        self.ok("skip-commit", c1, "--reason", "只改文档")
+        self.ok("add", "A", "项")
+        self.ok("done", "A", "--result", "pass", "--evidence", self.evidence_file())
+        self.assertIn("影响分析被跳过：路由解析故障", self.ok("finish"))
+
+    def test_affected_bad_output_and_no_range(self):
+        self.use_affected(report={"nothing": 1})
+        c1 = commit(self.src, "a.txt", "1", "改动")
+        code, _, err = self.run_cli("start", "--goal", "验收", "--range", "%s..%s" % (self.c0, c1))
+        self.assertEqual(code, 1)
+        self.assertIn("需要 must_run 字段", err)
+        self.ok("start", "--goal", "不涉及源项目的长任务")
+        self.assertNotIn("必测案例", self.ok("status"))
+
+    # ------------------------------------------------------------ 平台运行记录自动计入、待验收
+
+    def record_case_run(self, status, case, ts):
+        return self.record_run(status, cases=(case,), ts=ts)
+
+    def test_platform_passes_after_commit_count_without_evidence(self):
+        past = int(time.time()) - 1000
+        c1 = commit(self.src, "a.txt", "1", "改动", at=past)
+        self.use_affected()
+        self.record_case_run("passed", "C1", past - 50)  # 提交之前跑的，不算
+        self.record_case_run("passed", "C2", past + 10)  # 提交之后、门禁开始之前跑的，算，但要提醒
+        self.ok("start", "--goal", "验收", "--range", "%s..%s" % (self.c0, c1))
+        self.assertIn("已跑 1，说明不跑 0，还差 1", self.ok("status"))
+        self.record_case_run("failed", "C1", int(time.time()))  # 失败不算
+        self.assertIn("还有 1 个没有通过记录：C1", self.run_cli("check")[2])
+        manual = self.record_case_run("passed", "C1", int(time.time()))  # 门禁外在面板上跑的，不用登记也算
+        self.ok("skip-commit", c1, "--reason", "案例已覆盖")
+        self.ok("add", "A", "说明", "--covers", c1)
+        self.ok("done", "A", "--result", "pass", "--evidence", self.evidence_file())
+        summary = self.ok("finish")
+        self.assertIn("必测案例 2 个：已跑 2，说明不跑 0，缺 0", summary)
+        self.assertIn("其中 2 个按平台运行记录自动计入", summary)
+        self.assertIn("C1：run %d" % manual, summary)
+        self.assertIn("1 个必测案例按门禁开始前的平台运行计入（C2）", summary)
+        ledger = json.loads((self.root / "agent-gate/ledger.jsonl").read_text().splitlines()[-1])
+        self.assertEqual((ledger["kind"], ledger["required_cases"]), ("gate", {"ran": 2}))
+
+    def test_pending_accept_and_session_reminder(self):
+        self.use_affected()
+        self.assertIn("还没有验收记录", self.ok("pending"))
+        self.assertIn("还没有验收记录", self.ok("remind"))
+        self.assertIn("已设定 src 的验收起点", self.ok("accept", "--to", self.c0, "--note", "起点"))
+        self.assertEqual(self.ok("pending"), "没有待验收的提交。\n")
+        self.assertEqual(self.run_cli("remind"), (0, "", ""))
+        past = int(time.time()) - 1000
+        c1 = commit(self.src, "a.txt", "1", "改动", at=past)
+        out = self.ok("pending")
+        self.assertIn("之后 1 个提交", out)
+        self.assertIn("必测案例 2 个：已有通过记录 0 个，待跑 2 个；没有案例在管的改动 1 处，大范围改动 1 处", out)
+        run_id = self.record_case_run("passed", "C1", past + 5)  # 自己在面板上测的
+        out = self.ok("pending")
+        self.assertIn("已有通过记录 1 个，待跑 1 个", out)
+        self.assertIn("C1 run %d" % run_id, out)
+        remind = self.ok("remind")
+        self.assertIn("请在第一条回复里简要转告用户", remind)
+        self.assertIn("- C2 [live] 二", remind)
+        self.assertNotIn("已有通过记录：", remind)
+        data = json.loads(self.ok("pending", "src", "--json"))
+        self.assertEqual(data[0]["cases"]["C1"]["run"]["id"], run_id)
+        self.assertIn("还有 1 个没有通过记录，已照实写进验收记录：C2", self.ok("accept", "--note", "面板手测"))
+        entry = json.loads((self.root / "agent-gate/ledger.jsonl").read_text().splitlines()[-1])
+        self.assertEqual((entry["kind"], entry["range"]["to"], entry["missing_cases"]), ("manual", c1, ["C2"]))
+        self.assertEqual(self.ok("pending"), "没有待验收的提交。\n")
+        self.assertIn("已经验收到", self.run_cli("accept", "--note", "x")[2])
+        self.assertIn("不能往回记", self.run_cli("accept", "--to", self.c0, "--note", "x")[2])
+        c2 = commit(self.src, "b.txt", "2", "再改")
+        self.ok("start", "--goal", "验收", "--since-last")
+        run = json.loads((self.root / ".run/agent-gate/current.json").read_text())
+        self.assertEqual([c["sha"] for c in run["commits"]], [c2])
+        self.assertIn("有进行中的门禁任务", self.run_cli("accept", "--note", "x")[2])
+        self.assertIn("【门禁任务进行中】", self.ok("remind"))
+
+    def test_remind_fails_silently(self):
+        self.ok("accept", "--to", self.c0, "--note", "起点")
+        commit(self.src, "a.txt", "1", "改动")
+        self.use_affected(exit_code=3)
+        self.assertEqual(self.run_cli("remind"), (0, "", ""))
+        self.assertIn("remind", (self.root / ".run/agent-gate/hook-errors.log").read_text())
+
+    def test_hook_unexpected_errors_fail_open(self):
         self.ok("start", "--goal", "测试")
-        (self.root / ".run/agent-gate/current.json").write_text("{坏掉的 json")
-        self.assertEqual(self.hook()[0], 0)
-        self.assertTrue((self.root / ".run/agent-gate/hook-errors.log").exists())
+        saved = gate.hook_decision
+        gate.hook_decision = lambda *a: 1 / 0
+        try:
+            self.assertEqual(self.hook()[0], 0)
+            self.assertEqual(self.hook(fmt="cursor")[1].strip(), "{}")
+        finally:
+            gate.hook_decision = saved
+        self.assertIn("ZeroDivisionError", (self.root / ".run/agent-gate/hook-errors.log").read_text())
 
 
 if __name__ == "__main__":
