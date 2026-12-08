@@ -1,0 +1,67 @@
+{
+  "openapi": "3.0.3",
+  "info": {"title": "Synthetic contract inventory", "version": "1"},
+  "components": {
+    "schemas": {
+      "Item": {
+        "type": "object",
+        "required": ["enabled", "lines"],
+        "properties": {
+          "enabled": {"type": "boolean", "nullable": false, "example": false},
+          "contact": {"type": "object", "required": ["email"], "properties": {
+            "email": {"type": "string", "format": "email", "maxLength": 60, "example": "a@example.test"}
+          }},
+          "lines": {"type": "array", "minItems": 1, "maxItems": 3, "items": {
+            "type": "object", "required": ["sku"], "properties": {
+              "sku": {"type": "string", "pattern": "^[A-Z]+$", "example": "A"}
+            }
+          }}
+        }
+      }
+    }
+  },
+  "paths": {
+    "/v1/items": {
+      "get": {
+        "security": [],
+        "parameters": [
+          {"in": "query", "name": "ids", "schema": {"type": "array", "items": {"type": "integer"}}},
+          {"in": "query", "name": "email", "schema": {"type": "string", "format": "email"}},
+          {"in": "header", "name": "X-Batch", "required": true, "schema": {"type": "integer"}},
+          {"in": "cookie", "name": "view", "required": true, "schema": {"type": "string", "enum": ["a", "b"]}}
+        ],
+        "responses": {
+          "200": {"description": "Rows", "content": {"application/json": {"schema": {"type": "array", "items": {
+            "type": "object", "properties": {
+              "owner": {"type": "object", "properties": {"level": {"type": "string", "enum": ["A", "B"]}}},
+              "tags": {"type": "array", "items": {"type": "object", "properties": {"code": {"type": "string", "enum": ["X"]}}}}
+            }
+          }}}}},
+          "422": {"description": "Invalid selection"}
+        }
+      },
+      "post": {
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Item"}}}},
+        "responses": {"201": {"description": "Created", "content": {"application/json": {"schema": {
+          "type": "object", "required": ["id"], "properties": {"id": {"type": "string"}}
+        }}}}}
+      }
+    },
+    "/v1/items/{id}": {
+      "parameters": [{"in": "path", "name": "id", "required": true, "schema": {"type": "integer", "minimum": 1, "example": 1}}],
+      "get": {"responses": {"200": {"description": "Item", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Item"}}}}}},
+      "put": {"requestBody": {"content": {"application/json": {"schema": {"$ref": "#/components/schemas/Item"}}}}, "responses": {"204": {"description": "Updated"}}},
+      "patch": {"requestBody": {"content": {"application/json": {"schema": {"$ref": "#/components/schemas/Item"}}}}, "responses": {"204": {"description": "Updated"}}},
+      "delete": {"responses": {"204": {"description": "Deleted"}}}
+    },
+    "/v1/uploads": {
+      "post": {
+        "requestBody": {"content": {"multipart/form-data": {"schema": {"type": "object", "required": ["file", "caption"], "properties": {
+          "file": {"type": "string", "format": "binary"},
+          "caption": {"type": "string", "minLength": 1, "example": "sample"}
+        }}}}},
+        "responses": {"204": {"description": "Uploaded"}}
+      }
+    }
+  }
+}

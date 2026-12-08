@@ -87,3 +87,12 @@ def load_coverage(path: Path | None, *, required: bool = False) -> dict[str, dic
             raise ValueError(f"coverage paths[{index}].cases 必须只包含字符串: {path}")
         coverage[f"{method} {endpoint_path}"] = item
     return coverage
+
+
+def case_covers():
+    """Declared links only. Loading the selected catalog never invokes a runner."""
+    import catalog
+
+    for case in catalog._ALL:
+        if case.get("covers"):
+            yield case, case["covers"]

@@ -479,7 +479,7 @@
       "type": "object"
     },
     "e_series_role_map": {
-      "description": "异常候选生成用的路径前缀到端角色映射；未声明时跨端候选保持未确认。",
+      "description": "异常候选的路径前缀到端角色映射。每项可用 auth_headers 声明 token 或签名头、tenant_headers 声明租户头，两者分别为不区分大小写的头名数组，按该前缀的 auth_scheme 和 tenant_isolation 生效。",
       "type": "array",
       "items": {
         "type": "object",
@@ -512,6 +512,16 @@
               "signature",
               "none"
             ]
+          },
+          "auth_headers": {
+            "description": "该路径前缀的 token 或签名请求头名称。",
+            "type": "array", "uniqueItems": true,
+            "items": {"type": "string", "pattern": "^[!#$%&'*+.^_`|~A-Za-z0-9-]+$"}
+          },
+          "tenant_headers": {
+            "description": "该路径前缀启用租户隔离时使用的租户请求头名称。",
+            "type": "array", "uniqueItems": true,
+            "items": {"type": "string", "pattern": "^[!#$%&'*+.^_`|~A-Za-z0-9-]+$"}
           },
           "tenant_isolation": {
             "description": "该端是否有租户隔离；为 false 时不生成错误租户候选。缺省为 true。",
@@ -656,6 +666,19 @@
             "minLength": 1
           },
           "uniqueItems": true
+        },
+        "element_waivers": {
+          "description": "契约要素豁免。每项含 element（精确要素 ID 或完整匹配正则）和非空 reason；盘点时核对整份快照，未命中报错。",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["element", "reason"],
+            "properties": {
+              "element": {"type": "string", "pattern": "\\S"},
+              "reason": {"type": "string", "pattern": "\\S"}
+            }
+          }
         },
         "active_write_path_words": {
           "description": "路径中表示活跃写入数据的词；命中的对账候选附带稳定窗口或重试提醒。",

@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""R/F/D/E 候选↔用例统一覆盖率评分卡。
+"""R/F/D/E/LIVE 候选↔用例统一覆盖率评分卡。
 
 把「覆盖率」变成可度量的本地指标：对每个系列，统计
   应覆盖接口数（有候选的接口）  vs  已实现接口数（有该系列 ≥1 条用例的接口）
 并给出实现率、候选总数、以及「候选最多但仍 0 用例」的高优先补全接口。
 
-候选来源：gen_{e,f,d,r}_series_candidates.py（机械派生）。
+候选来源：gen_{e,f,d,r,live}_series_candidates.py（机械派生）。
 实际用例：catalog._ALL 与 coverage.json 的 endpoint→cases 映射聚合；系列优先使用
          显式 coverageSeries，再回退到 id 系列字母（validate_catalog._series_of）。
 
@@ -20,16 +20,13 @@
 from __future__ import annotations
 import argparse
 import json
-from pathlib import Path
 import _platform_paths
 import gen_e_series_candidates as gen_e
-import gen_f_series_candidates as gen_f
-import gen_d_series_candidates as gen_d
-import gen_r_series_candidates as gen_r
-from candidate_inputs import iter_openapi_operations, load_coverage, load_openapi_snapshot
+import contract_element_inventory as inventory
+from candidate_inputs import case_covers, iter_openapi_operations, load_coverage, load_openapi_snapshot
 from project_inputs import pack_data_path
 
-ROOT = Path(__file__).resolve().parents[1]
+SERIES = ("R", "F", "D", "E", "LIVE")
 
 
 def _non_negative_int(value: str) -> int:
@@ -51,11 +48,11 @@ def _iter_ops(prefix: str, covered_only: bool, cover: dict):
         yield m, path, spec, cov
 
 
-def collect_candidates(prefix: str, covered_only: bool) -> dict[str, dict]:
-    """→ {series: {endpoint: {"candidates": n, "byKind": {...}}}}。"""
+def collect_candidates(prefix: str, covered_only: bool, *, covers=None) -> dict[str, dict]:
+    """按系列统计候选，同时从同一次派生统计 OAS 契约要素。"""
     cover = gen_e.load_coverage(required=covered_only)
-    schema_tables = gen_d.load_schema_tables()
-    out = {s: {} for s in ("E", "F", "D", "R")}
+    document = load_openapi_snapshot(gen_e.LOCAL_OAS)
+    out = {s: {} for s in SERIES}
 
     def record(series, result):
         if not result:
@@ -66,17 +63,30 @@ def collect_candidates(prefix: str, covered_only: bool) -> dict[str, dict]:
             by_kind[c["kind"]] = by_kind.get(c["kind"], 0) + 1
         keys = [c["key"] for c in result["candidates"] if c.get("key")]
         out[series][ep] = {"candidates": result["candidateCount"], "byKind": by_kind, "keys": keys}
+        if result.get("historicalCandidates"):
+            out[series][ep]["historicalKeys"] = [c["key"] for c in result["historicalCandidates"]]
 
-    for m, path, spec, cov in _iter_ops(prefix, covered_only, cover):
-        record("E", gen_e.derive_for_op(m, path, spec, cov))
-        record("F", gen_f.derive_for_op(m, path, spec, cov))
-        record("D", gen_d.derive_for_op(m, path, spec, cov, schema_tables))
-        record("R", gen_r.derive_for_op(m, path, spec, cov))
+    counts = inventory.empty_counts()
+    for ep, ids, waivers, results in inventory.plan_operations(
+        document, prefix, coverage=cover, covered_only=covered_only
+    ):
+        candidates = []
+        for result in results:
+            batch = result["candidates"]
+            if batch:
+                record(batch[0]["series"], result)
+                candidates.extend(batch)
+        if covers is not None:
+            op = inventory.inventory_for_op(ep, ids, waivers, candidates, covers)
+            for key, n in op["counts"].items():
+                counts[key] += n
+    if covers is not None:
+        out["contractElements"] = counts
     return out
 
 
 def _series_bucket(case_id: str, coverage_series: str | None = None) -> str:
-    """按显式 coverageSeries 或 case id 将用例归入 R/F/D/E 四桶。"""
+    """按显式 coverageSeries 或 case id 将用例归入 R/F/D/E/LIVE 各系列。"""
     from validate_catalog import _series_of
 
     s = (coverage_series or _series_of(case_id) or "").upper()
@@ -88,7 +98,7 @@ def _series_bucket(case_id: str, coverage_series: str | None = None) -> str:
         return "D"
     if s.startswith("E") or s.startswith("B"):  # B=边界，归入异常/健壮性
         return "E"
-    return ""  # LIVE 等不计入 R/F/D/E 评分
+    return "LIVE" if s == "LIVE" else ""
 
 
 def collect_existing_cases() -> dict[str, dict[str, list]]:
@@ -113,7 +123,7 @@ def collect_existing_cases() -> dict[str, dict[str, list]]:
     return out
 
 
-OTHER = "OTHER"  # 不属于 R/F/D/E 的案例（LIVE、自定义系列）声明的 covers
+OTHER = "OTHER"  # 不属于 R/F/D/E/LIVE 的案例（自定义系列）声明的 covers
 
 
 def collect_covers() -> dict[str, set]:
@@ -123,13 +133,8 @@ def collect_covers() -> dict[str, set]:
     有了它，评分卡就能算「候选 kind 真正被实现的比例」，而非只看接口有没有用例。
     尚无用例标注时返回空，kind 级实现率显示 n/a。
     """
-    import catalog
-
     out: dict[str, set] = {}
-    for c in catalog._ALL:
-        covers = c.get("covers")
-        if not covers:
-            continue
+    for c, covers in case_covers():
         series = _series_bucket(c.get("id", ""), c.get("coverageSeries")) or OTHER
         out.setdefault(series, set()).update(covers)
     return out
@@ -137,16 +142,21 @@ def collect_covers() -> dict[str, set]:
 
 def build_scorecard(prefix: str, covered_only: bool) -> dict:
     existing = collect_existing_cases()
-    candidates = collect_candidates(prefix, covered_only)
     covers = collect_covers()
 
     # 候选键全局唯一：写类候选常由 LIVE 案例落地，所以任何案例的 covers 都可以命中任何系列的候选
     every_cover = set().union(*covers.values()) if covers else set()
+    candidates = collect_candidates(prefix, covered_only, covers=every_cover)
+    element_counts = candidates.pop("contractElements", inventory.empty_counts())
     every_key = {key for eps in candidates.values() for item in eps.values() for key in item.get("keys", [])}
+    historical_keys = {
+        key for eps in candidates.values() for item in eps.values() for key in item.get("historicalKeys", [])
+    }
+    known_keys = every_key | historical_keys
     has_coverage_index = any(existing.values())
 
     scorecard = {}
-    for series in ("R", "F", "D", "E"):
+    for series in SERIES:
         cand_eps = candidates.get(series, {})
         real_eps = existing.get(series, {})
         expected = set(cand_eps.keys())
@@ -178,23 +188,29 @@ def build_scorecard(prefix: str, covered_only: bool) -> dict:
             "topGaps": gaps,
             # kind 级（None 表示尚无 covers 标注）
             "kindTotal": len(all_keys),
+            "kindDenominator": "分母只含已生成的候选",
             "kindRealized": len(realized_keys),
             "kindRate": round(len(realized_keys) / max(len(all_keys), 1) * 100, 1) if has_covers else None,
             # covers 里对不上任何候选的键：多半是接口改了路径/参数，或键抄错
-            "unknownCovers": sorted(series_covers - every_key),
+            "unknownCovers": sorted(series_covers - known_keys),
         }
-    other_unknown = sorted(covers.get(OTHER, set()) - every_key)
+        matched_history = every_cover.intersection(
+            key for v in cand_eps.values() for key in v.get("historicalKeys", [])
+        )
+        if matched_history:
+            scorecard[series]["historicalCovers"] = sorted(matched_history)
+    other_unknown = sorted(covers.get(OTHER, set()) - known_keys)
     if other_unknown:
         scorecard[OTHER] = {"unknownCovers": other_unknown}
-    return scorecard
+    return {**scorecard, "contractElements": element_counts}
 
 
 def main():
-    ap = argparse.ArgumentParser(description="R/F/D/E 候选↔用例统一覆盖率评分卡")
+    ap = argparse.ArgumentParser(description="R/F/D/E/LIVE 候选↔用例统一覆盖率评分卡")
     ap.add_argument("--prefix", default="", help="只看该路径前缀")
     ap.add_argument("--covered-only", action="store_true", help="只看已接入用例的接口")
     ap.add_argument(
-        "--series", default="", type=str.upper, choices=("R", "F", "D", "E"), help="只详列某系列的高优先缺口（R/F/D/E）"
+        "--series", default="", type=str.upper, choices=SERIES, help="只详列某系列的高优先缺口（R/F/D/E/LIVE）"
     )
     ap.add_argument("--top", type=_non_negative_int, default=15, help="高优先缺口展示条数")
     ap.add_argument("--json", action="store_true", help="输出机器可读 JSON")
@@ -210,22 +226,26 @@ def main():
         return
 
     scope = "已接入接口" if args.covered_only else "全部接口"
-    print(f"R/F/D/E 覆盖率评分卡（范围：{scope}" + (f"，前缀 {args.prefix}" if args.prefix else "") + "）\n")
+    print(f"R/F/D/E/LIVE 覆盖率评分卡（范围：{scope}" + (f"，前缀 {args.prefix}" if args.prefix else "") + "）\n")
+    print("契约要素：" + inventory.display_counts(sc["contractElements"]))
+    print("kind 级实现率的分母只含已生成的候选。")
     print(f"  {'系列':<4} {'应覆盖':>6} {'已实现':>6} {'接口实现率':>9} {'候选总数':>8} {'kind实现率':>10}")
     print("  " + "-" * 56)
-    for series in ("R", "F", "D", "E"):
+    for series in SERIES:
         s = sc[series]
         kind = f"{s['kindRealized']}/{s['kindTotal']} {s['kindRate']}%" if s["kindRate"] is not None else "n/a"
         rate = f"{s['realizationRate']}%" if s["realizationRate"] is not None else "n/a"
         realized = s["realizedEndpoints"] if s["realizedEndpoints"] is not None else "n/a"
         print(f"  {series:<5} {s['expectedEndpoints']:>6} {realized:>6} {rate:>8} {s['totalCandidates']:>8} {kind:>12}")
-    if all(sc[x]["realizationRate"] is None for x in ("R", "F", "D", "E")):
+    if all(sc[x]["realizationRate"] is None for x in SERIES):
         print("\n  注：接口实现率为 n/a——它依赖 coverage.json 的 接口→案例 索引；kind 实现率只依赖案例的 covers。")
-    if all(sc[x]["kindRate"] is None for x in ("R", "F", "D", "E")):
+    if all(sc[x]["kindRate"] is None for x in SERIES):
         print('\n  注：kind 级实现率暂为 n/a——给用例加 `covers: ["<candidate key>"]` 即可开启逐类闭环。')
         print('      candidate key 见各生成器 --json 输出的 key 字段，如 "GET /x/page|enum_each_value|status"。')
 
-    for series in ("R", "F", "D", "E", OTHER):
+    for series in (*SERIES, OTHER):
+        for key in sc.get(series, {}).get("historicalCovers", []):
+            print(f"  {series} 历史候选的 covers（仅供追溯）：{key}")
         unknown = sc.get(series, {}).get("unknownCovers") or []
         if unknown:
             print(f"\n  {series} 系列有 {len(unknown)} 个 covers 键对不上任何候选（接口或参数已变，或键写错）：")
@@ -242,7 +262,7 @@ def main():
         for ep, n in s["topGaps"][: args.top]:
             print(f"    {n:3} 候选  {ep}")
     else:
-        print("\n（加 --series R/F/D/E 查看单系列 kind 分布与高优先缺口）")
+        print("\n（加 --series R/F/D/E/LIVE 查看单系列 kind 分布与高优先缺口）")
 
 
 if __name__ == "__main__":

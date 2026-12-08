@@ -15,6 +15,7 @@ import coverage_scorecard
 import gen_d_series_candidates
 import gen_e_series_candidates
 import gen_f_series_candidates
+import gen_live_series_candidates
 import gen_r_series_candidates
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -25,6 +26,7 @@ GENERATORS = (
     gen_f_series_candidates,
     gen_d_series_candidates,
     gen_r_series_candidates,
+    gen_live_series_candidates,
 )
 
 

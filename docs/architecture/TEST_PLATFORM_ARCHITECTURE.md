@@ -159,9 +159,9 @@ export_platform.py 生成独立平台与可选业务包，并记录逐文件 SHA
 | --- | --- | --- |
 | 静态契约快照 | oas_from_source.py | 源项目导不出 OAS 时从 Spring MVC 源码只读生成快照；来源标记为低可信，必填与枚举只能当提示 |
 | 候选画像 | candidate_profile.py、candidate_rules.py | 查看或按 OAS 统计推荐 Pack 的 candidate_profile；建议须核对后写入 Pack |
-| R/F/D/E 候选生成 | gen_r_series_candidates.py、gen_f_series_candidates.py、gen_d_series_candidates.py、gen_e_series_candidates.py | 候选是待审阅输入，不等同于已注册或已通过案例 |
+| R/F/D/E/LIVE 候选生成 | gen_r_series_candidates.py、gen_f_series_candidates.py、gen_d_series_candidates.py、gen_e_series_candidates.py、gen_live_series_candidates.py | 候选是待审阅输入，不等同于已注册或已通过案例 |
 | 接口画像 | gen_interface_profile.py | 依赖当前项目输入，不能仅按字段名猜业务规则 |
-| 覆盖评分与异常缺口 | coverage_scorecard.py、check_e_coverage_gap.py | 根据当前契约与案例索引核对，静态覆盖不证明业务通过 |
+| 覆盖评分与异常缺口 | coverage_scorecard.py、contract_element_inventory.py、check_e_coverage_gap.py | 对照 OAS 声明、候选和案例关联查看覆盖范围。静态覆盖不证明业务通过。解读结果见[结果能证明什么](../guides/候选案例生成规则.md#12-结果能证明什么) |
 | 目录与 schema 体检 | validate_catalog.py、validate_schema_refs.py | 校验注册和引用，不能替代真实响应验证 |
 | Apifox 巡检 | fetch_apifox_oas.py、run_apifox_inspection.py、gen_apifox_coverage_wiki.py | 拉取在线快照、对比已确认基线、分析覆盖并归档报告；默认页面跳过 SAFE 执行 |
 | 数据库巡检 | sync_db_schema.py、db_schema_impact_audit.py | 对比线上结构与项目 schema，分析影响并生成修复证据；结构相同不证明业务数据正确 |

@@ -2,6 +2,7 @@ from __future__ import annotations
 import unittest
 from pathlib import Path
 import _platform_paths
+import gen_live_series_candidates as gen_live
 import gen_r_series_candidates as gen_r
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -52,8 +53,9 @@ class RCandidateResponseShapeTests(unittest.TestCase):
         self.assertEqual(response["kind"], "page")
         self.assertEqual(
             [item["kind"] for item in result["candidates"]],
-            ["contract_base", "page_envelope", "wire_profile_gap"],
+            ["contract_base", "page_envelope", "nested_field_contract", "wire_profile_gap"],
         )
+        self.assertEqual(result["candidates"][2]["elements"], ["GET /demo/page|response.200.data.records[]|type"])
         # 未声明 format 的整数线型待 Pack 画像确认（本测试的 Pack 没有 wire_profile）
         gap = result["candidates"][-1]
         self.assertEqual(gap["tier"], "confirm")
@@ -81,6 +83,43 @@ class RCandidateResponseShapeTests(unittest.TestCase):
 
         self.assertEqual(result["respKind"], "file")
         self.assertEqual([item["kind"] for item in result["candidates"]], ["file_response_contract"])
+        file = result["candidates"][0]
+        self.assertEqual(file["schema"], {"type": "string", "format": "binary"})
+        self.assertTrue(
+            {"GET /demo/export|response.200|type", "GET /demo/export|response.200|format"} <= set(file["elements"])
+        )
+
+    def test_file_links_only_the_schema_declared_for_each_success_status(self):
+        for schema, checks in (
+            ({}, set()),
+            ({"type": "string"}, {"type"}),
+            ({"type": "string", "format": "byte"}, {"type", "format"}),
+        ):
+            spec = _response(schema, "application/octet-stream")
+            spec["responses"]["201"] = spec["responses"]["200"]
+            spec["responses"]["404"] = spec["responses"]["200"]
+            result = gen_r.derive_for_op("GET", "/export", spec, {})
+            (file,) = result["candidates"]
+            self.assertEqual(
+                set(file["elements"]),
+                {"GET /export|operation|success"}
+                | {
+                    f"GET /export|response.{code}|{constraint}"
+                    for code in ("200", "201")
+                    for constraint in checks | {"declared"}
+                },
+            )
+            live = gen_live.derive_for_op("POST", "/export", spec, {})
+            write = next(c for c in live["candidates"] if c["kind"] == "write_response_contract")
+            self.assertEqual(
+                set(write["elements"]),
+                {
+                    f"POST /export|response.{code}|{constraint}"
+                    for code in ("200", "201")
+                    for constraint in checks | {"declared"}
+                },
+            )
+            self.assertEqual(write["mode"], "live")
 
     def test_raw_array_candidate_carries_item_type(self):
         spec = _response(

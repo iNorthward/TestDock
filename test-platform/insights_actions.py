@@ -4,7 +4,7 @@
 from __future__ import annotations
 
 
-SERIES_ORDER = ("R", "F", "D", "E")
+SERIES_ORDER = ("R", "F", "D", "E", "LIVE")
 ISSUE_STATUSES = {"failed", "skipped", "incomplete"}
 
 

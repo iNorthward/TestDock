@@ -26,6 +26,7 @@
 from __future__ import annotations
 import argparse
 import json
+from functools import partial
 from itertools import combinations
 from pathlib import Path
 from candidate_inputs import load_coverage as _load_coverage
@@ -33,6 +34,7 @@ from candidate_inputs import load_openapi_snapshot, iter_openapi_operations
 import _platform_paths
 import candidate_rules as rules
 from candidate_rules import candidate_key  # noqa: F401  (re-exported for callers)
+from openapi_contract import parameter_elements
 from project_inputs import pack_data_path, project_input_path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -70,17 +72,48 @@ def derive_for_op(method: str, path: str, spec: dict, cov: dict) -> dict | None:
         return None  # 既没有业务筛选也没有分页 / 条数参数，无可覆盖
 
     where = shape.filter_location
-    candidates = []
-    filter_dims = []  # 供组合筛选挑选的高价值维度参数名
+    ep = f"{method} {path}"
+    by_name = {}
+    for entry in shape.filters:
+        by_name.setdefault(entry["name"], entry)
+    candidates, filter_dims = [], []
+    used_keys = set()
 
-    def add(kind, desc, rule, param=None, params_=None, **extra):
-        c = {"kind": kind, "desc": desc, "rules": rule}
+    def add(kind, desc, rule, param=None, params_=None, bindings=None, **extra):
+        names = [param] if param else (params_ or [])
+        used = [by_name[name] for name in names] if bindings is None else bindings
+        checks = ()
+        if kind == "enum_each_value" and extra.get("enumSource") == "schema":
+            checks = ("enum",)
+        elif kind in ("bool_toggle", "filter_unclassified", "multi_value_match"):
+            checks = ("type",)
+        ids = set(extra.pop("elements", ()))
+        if not extra.get("supersededBy"):
+            for entry in used:
+                ids.update(parameter_elements(ep, entry, *checks))
+        if kind == "baseline_no_filter":
+            ids.add(f"{ep}|operation|success")
+        key = candidate_key(ep, kind, "+".join(names) or None)
+        if key in used_keys:
+            key = candidate_key(ep, kind, "+".join(f"{p['in']}.{p['name']}" for p in used))
+        used_keys.add(key)
+        c = {
+            "kind": kind,
+            "desc": desc,
+            "rules": rule,
+            "elements": sorted(ids),
+            "in": used[0]["in"] if used else where,
+            "key": key,
+            "uncertain": True,
+            "confirmation": "Pack 筛选字段映射、匹配方式、时间边界及样本",
+        }
         if param:
             c["param"] = param
         if params_:
             c["params"] = list(params_)
         c.update(extra)
         candidates.append(c)
+        return key
 
     # ---- 无筛选基线（对照 total_all，供后续收窄断言引用）----
     required = [p["name"] for p in params if p.get("required")]
@@ -95,20 +128,32 @@ def derive_for_op(method: str, path: str, spec: dict, cov: dict) -> dict | None:
     paired_names = {name for pair in pairs for name in (pair["from"], pair["to"])}
 
     for p in params:
+        add_filter = partial(add, bindings=[p])
         name = p["name"]
         schema = p.get("schema") or {}
         ptype = rules.schema_kind(schema) or "string"
         desc = p.get("description", "")
 
+        enum_vals = rules.enum_from_schema(schema)
+        array_query = ptype == "array" and p.get("in") == "query"
+        if array_query:
+            array_key = add_filter(
+                "multi_value_match",
+                f"{name} 传两个不同的样本值",
+                "按参数的 style/explode 编码数组；同一稳定数据范围内，两值查询结果等于两个单元素数组查询结果的并集",
+                param=name,
+                elements=[f"{method} {path}|query.{name}|type"],
+                style=p.get("style", "form"),
+                explode=p.get("explode", p.get("style", "form") == "form"),
+            )
+
         if name in paired_names:  # 区间参数统一在下方成对处理
             continue
-
-        enum_vals = rules.enum_from_schema(schema)
 
         # 1. 枚举（schema.enum 优先，字符串/整型皆可；否则整型 + 名字像枚举 → 描述回退）
         if enum_vals:
             vals_hint = enum_vals[:8]
-            add(
+            add_filter(
                 "enum_each_value",
                 f"{name} 每个枚举值各 1 次（共 {len(enum_vals)} 个）",
                 f"enum_all={{{name}: each of {vals_hint}}}；每值 success 且命中记录的 {name} 等于该值；"
@@ -117,12 +162,12 @@ def derive_for_op(method: str, path: str, spec: dict, cov: dict) -> dict | None:
                 enum=enum_vals,
                 enumSource="schema",
             )
-            filter_dims.append(name)
+            filter_dims.append(p)
             continue
 
         desc_vals = rules.enum_from_desc(desc) if rules.is_enum_name(name) else []
         if rules.is_enum_name(name) and (ptype in ("integer", "number") or desc_vals):
-            add(
+            add_filter(
                 "enum_each_value",
                 f"{name} 每个枚举值（描述提取{('≈' + str(desc_vals)) if desc_vals else '，需查枚举定义全集'}）",
                 f"enum_all={{{name}: each_value}}；描述里的取值只是提示，全集以枚举定义为准",
@@ -130,45 +175,72 @@ def derive_for_op(method: str, path: str, spec: dict, cov: dict) -> dict | None:
                 enum=desc_vals,
                 enumSource="description" if desc_vals else "unknown",
             )
-            filter_dims.append(name)
+            filter_dims.append(p)
             continue
 
         # 2. 布尔 → true / false 各一次
         if rules.is_bool_param(name, schema):
-            add(
+            add_filter(
                 "bool_toggle",
                 f"{name}=true / false 各一次",
                 "两次结果集应不同（互补或子集），证明该开关生效",
                 param=name,
             )
-            filter_dims.append(name)
+            filter_dims.append(p)
             continue
 
         # 3. 排序参数 → asc vs desc
         if rules.is_sort_param(name, profile):
-            add("sort_order", f"{name} 升序 vs 降序", "两序首条记录相反（或整体逆序），证明排序生效", param=name)
+            add_filter("sort_order", f"{name} 升序 vs 降序", "两序首条记录相反（或整体逆序），证明排序生效", param=name)
             continue
 
         # 4. 模糊匹配
         if rules.is_fuzzy_param(name, profile):
-            add(
+            if array_query or schema.get("format"):
+                replacement = "multi_value_match" if array_query else "exact_match"
+                if array_query:
+                    target = array_key
+                else:
+                    target = add_filter(
+                        "exact_match",
+                        f"{name} 按完整 {schema['format']} 样本值筛选",
+                        "完整值命中样本，按 Pack 确认字段映射与匹配口径",
+                        param=name,
+                    )
+                for old in ("fuzzy_match_positive", "fuzzy_match_negative"):
+                    add_filter(
+                        old, f"{name} 历史候选键", f"当前契约按 {replacement} 处理", param=name, supersededBy=target
+                    )
+                filter_dims.append(p)
+                continue
+            add_filter(
                 "fuzzy_match_positive",
                 f"{name} 模糊匹配正向（样本字段片段）",
                 "sample_id 应在结果中；命中条数 <= total_all",
                 param=name,
             )
-            add(
+            add_filter(
                 "fuzzy_match_negative",
                 f"{name} 反向必空（不存在子串 {NO_MATCH_PROBE}）",
                 f"{name}='{NO_MATCH_PROBE}', require_empty=True",
                 param=name,
             )
-            filter_dims.append(name)
+            filter_dims.append(p)
             continue
 
         # 5. 精准匹配（含收窄证明，防假绿）
         if rules.is_exact_param(name, profile):
-            add(
+            if array_query:
+                add_filter(
+                    "exact_match",
+                    f"{name} 单元素数组命中样本",
+                    "按数组编码传 [样本值]，核对样本记录",
+                    param=name,
+                    elements=[f"{method} {path}|query.{name}|type"],
+                )
+                filter_dims.append(p)
+                continue
+            add_filter(
                 "exact_match",
                 f"{name} 单条件命中（取样本值）+ 收窄软信号",
                 f"exact={{{name}: sample_value}}, require_non_empty；"
@@ -176,11 +248,11 @@ def derive_for_op(method: str, path: str, spec: dict, cov: dict) -> dict | None:
                 f"< 则强证明有效、==（可能全表同值/低基数）仅提示不判失败",
                 param=name,
             )
-            filter_dims.append(name)
+            filter_dims.append(p)
             continue
 
         # 6. 未归类：不静默丢弃，交给接入者确认匹配方式
-        add(
+        add_filter(
             "filter_unclassified",
             f"{name} 匹配方式未知（{ptype}），确认后按精准或模糊落地",
             "先确认该参数是精准、模糊还是范围匹配；确认后在 Pack 的 candidate_profile 声明 "
@@ -233,7 +305,7 @@ def derive_for_op(method: str, path: str, spec: dict, cov: dict) -> dict | None:
                 "require_empty=True；区间取值须确认在业务上确实无数据",
                 params_=[start, end],
             )
-        filter_dims.append(start)
+        filter_dims.append(by_name[start])
 
     # 8. 分页 size + 翻页去重
     if shape.size_param:
@@ -264,22 +336,14 @@ def derive_for_op(method: str, path: str, spec: dict, cov: dict) -> dict | None:
     for a, b in list(combinations(combo_pool, 2))[:4]:
         add(
             "combo_filter",
-            f"组合筛选：{a} + {b}",
+            f"组合筛选：{a['name']} + {b['name']}",
             "两维度同时生效；count(a+b) <= min(count(a), count(b))",
-            params_=[a, b],
+            params_=[a["name"], b["name"]],
+            bindings=[a, b],
         )
 
     if len(candidates) == 1:  # 只有 baseline 没意义
         return None
-
-    # 统一补稳定 key（供 covers 追溯 / 评分卡 kind 级统计）
-    for c in candidates:
-        pk = c.get("param") or ("+".join(c["params"]) if c.get("params") else None)
-        c["uncertain"] = True
-        c["confirmation"] = "Pack 筛选字段映射、匹配方式、时间边界及样本"
-        first = c.get("param") or (c["params"][0] if c.get("params") else None)
-        c["in"] = shape.location(first) if first else where
-        c["key"] = rules.candidate_key(f"{method} {path}", c["kind"], pk)
 
     gaps = rules.spec_gaps(spec)
     response = rules.walk_response(spec) if spec.get("responses") else None

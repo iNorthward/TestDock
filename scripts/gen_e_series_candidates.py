@@ -46,13 +46,24 @@ security_helpers.sub_error_expect）；没有 error_contract 时认证与参数�
 from __future__ import annotations
 import argparse
 import json
+import re
 from pathlib import Path
 from candidate_inputs import load_coverage as _load_coverage
 from candidate_inputs import load_openapi_snapshot, iter_openapi_operations
 import _platform_paths
 import candidate_rules as rules
 from candidate_rules import candidate_key  # noqa: F401  (re-exported for callers)
-from openapi_contract import resolve_schema, schema_issues
+from openapi_contract import (
+    body_location,
+    media_schemas,
+    node_constraints,
+    parameter_elements,
+    required_body_elements,
+    resolve_schema,
+    schema_elements,
+    schema_issues,
+    schema_nodes,
+)
 from project_inputs import init_project_pack, pack_data_path, project_input_path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -71,6 +82,20 @@ ROLE_AUTH = {}  # prefix -> {"scheme": token/signature/none, "tenant": bool}
 SELF_SERVICE_ROLES = set()
 PUBLIC_PATH_SEGMENTS = set()
 PUBLIC_OPERATIONS = set()  # "GET /path" 或 "/path"（任意方法）
+
+
+def role_headers(entry, key):
+    names = entry.get(key, [])
+    if not isinstance(names, list) or any(
+        not isinstance(n, str) or not re.fullmatch(r"[!#$%&'*+.^_`|~\w-]+", n, re.ASCII) for n in names
+    ):
+        raise ValueError(f"e_series_role_map[{entry['prefix']}].{key} 必须是 HTTP 头名数组")
+    folded = {n.lower() for n in names}
+    if len(folded) != len(names):
+        raise ValueError(f"e_series_role_map[{entry['prefix']}].{key} 含重复头名")
+    return folded
+
+
 for selected_pack in SELECTED_PACKS:
     PUBLIC_PATH_SEGMENTS.update(selected_pack.get("e_series_public_path_segments") or [])
     for operation in selected_pack.get("e_series_public_operations") or []:
@@ -112,7 +137,19 @@ for selected_pack in SELECTED_PACKS:
                 f"e_series_role_map[{entry['prefix']}].auth_scheme={scheme!r} 无效；可用值：{'/'.join(AUTH_SCHEMES)}"
             )
             continue
-        ROLE_AUTH[str(entry["prefix"])] = {"scheme": scheme, "tenant": entry.get("tenant_isolation") is not False}
+        try:
+            auth_headers, tenant_headers = role_headers(entry, "auth_headers"), role_headers(entry, "tenant_headers")
+            if auth_headers & tenant_headers:
+                raise ValueError(f"e_series_role_map[{entry['prefix']}] 的 auth_headers 与 tenant_headers 不能重叠")
+        except ValueError as exc:
+            ROLE_MAP_ERROR = ROLE_MAP_ERROR or str(exc)
+            continue
+        ROLE_AUTH[str(entry["prefix"])] = {
+            "scheme": scheme,
+            "tenant": entry.get("tenant_isolation") is not False,
+            "auth_headers": auth_headers,
+            "tenant_headers": tenant_headers,
+        }
         if entry.get("self_service") is True:
             SELF_SERVICE_ROLES.add(role)
 ROLE_MAP.sort(key=lambda item: len(item[0]), reverse=True)
@@ -173,13 +210,13 @@ def is_single_resource(method: str, path: str, all_query: list, shape=None) -> b
     return shape.read and not shape.paginated and not shape.list_like and has_id
 
 
-def _number_checks(add, name, schema, desc, *, kind_type, kind_boundary, expect_type, expect_boundary):
+def _number_checks(add, name, schema, desc, *, kind_type, kind_boundary, expect_type, expect_boundary, where):
     """数值参数：非法类型一条；声明了边界或整型位宽时再加一条边界。"""
     ptype = rules.schema_kind(schema)
     enums = rules.enum_from_schema(schema) or rules.enum_from_desc(desc)
     hint = f"（合法枚举≈{enums[:3]}{'...' if len(enums) > 3 else ''}）" if enums else ""
-    add(kind_type, f"{name} 传非法值 -999/abc{hint}", param=name, expect=expect_type)
-    if enums:
+    add(kind_type, f"{name} 传非法值 -999/abc{hint}", param=name, expect=expect_type, **{"in": where})
+    if enums and where != "path":
         return
     fmt = schema.get("format")
     limits = {k: schema[k] for k in ("minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum") if k in schema}
@@ -196,6 +233,326 @@ def _number_checks(add, name, schema, desc, *, kind_type, kind_boundary, expect_
             expect=expect_boundary,
             constraints=limits,
             format=fmt,
+            **{"in": where},
+        )
+
+
+STRING_FORMATS = frozenset(
+    {"date", "date-time", "time", "uuid", "email", "uri", "uri-reference", "hostname", "ipv4", "ipv6"}
+)
+FORM_MEDIA = frozenset({"multipart/form-data", "application/x-www-form-urlencoded"})
+
+
+def _text_parameter(name, schema, paired, profile):
+    return not (
+        rules.enum_from_schema(schema)
+        or name in paired
+        or rules.is_id_param(name)
+        or rules.is_enum_name(name)
+        or rules.is_bool_param(name, schema)
+        or rules.is_sort_param(name, profile)
+        or schema.get("format") in ("date", "date-time", "time", "uuid")
+    )
+
+
+def _free_text(name, schema, paired, profile):
+    return _text_parameter(name, schema, paired, profile) and not schema.get("format") and not schema.get("pattern")
+
+
+def _string_checks(schema):
+    for keyword, suffix in (
+        ("maxLength", "maxlength"),
+        ("minLength", "minlength"),
+        ("pattern", "pattern_violation"),
+        ("format", "format_violation"),
+    ):
+        value = schema.get(keyword)
+        if value is None or (keyword == "minLength" and value == 0) or (keyword == "pattern" and not value):
+            continue
+        if keyword == "format" and value not in STRING_FORMATS:
+            continue
+        yield keyword, suffix, value
+
+
+def _param_key(param):
+    return param["in"], param["name"].lower() if param["in"] == "header" else param["name"]
+
+
+def _protected_parameters(spec, auth, public):
+    if public:
+        return {}
+    reserved = {}
+    kind = {"token": "no_token", "signature": "sign_missing"}.get(auth["scheme"])
+    if kind:
+        for where, name in spec.get("x-platform-security-parameters", []):
+            reserved[(where, name.lower() if where == "header" else name)] = kind
+        for name in auth.get("auth_headers", ()):
+            reserved[("header", name)] = kind
+        if auth["scheme"] == "token":
+            reserved[("header", "authorization")] = kind
+    if auth["tenant"]:
+        for name in auth.get("tenant_headers", ()):
+            reserved[("header", name)] = "bad_tenant"
+    return reserved
+
+
+def _parameter_checks(add, ep, parameters, protected):
+    # Process old query candidates before these, even when a header was declared first.
+    for p in sorted(parameters, key=lambda p: (("query", "path", "header", "cookie").index(p["in"]), p["name"])):
+        if _param_key(p) in protected:
+            continue
+        where, name, schema = p["in"], p["name"], p.get("schema") or {}
+        kind = rules.schema_kind(schema)
+        location = {"in": where}
+        if where in ("header", "cookie"):
+            if p.get("required"):
+                add("missing_required", f"缺失必填 {where} 参数 {name}", "按拒绝契约核对", param=name, **location)
+            if rules.enum_from_schema(schema):
+                add(
+                    "invalid_enum",
+                    f"{where} 参数 {name} 传声明枚举外的值",
+                    "按契约拒绝或返回空结果",
+                    param=name,
+                    enum=schema["enum"],
+                    **location,
+                )
+            if kind in ("integer", "number"):
+                add(
+                    "invalid_type",
+                    f"{where} 参数 {name} 无法绑定为声明数值类型",
+                    "按输入契约核对",
+                    param=name,
+                    **location,
+                )
+        if where == "path" and kind in ("integer", "number"):
+            _number_checks(
+                add,
+                name,
+                schema,
+                p.get("description", ""),
+                kind_type="invalid_type",
+                kind_boundary="number_boundary",
+                expect_type="按路径绑定契约核对",
+                expect_boundary="按路径声明的边界核对",
+                where=where,
+            )
+        if (
+            where == "query"
+            and kind == "array"
+            and rules.schema_kind(schema.get("items") or {}) in ("number", "integer")
+        ):
+            add(
+                "invalid_type",
+                f"{name} 数组的一项无法绑定为数值",
+                "按数组项绑定契约核对",
+                param=name,
+                elements=[f"{ep}|query.{name}[]|type"],
+                **location,
+            )
+        if where in ("query", "path", "header") and kind == "string":
+            for keyword, suffix, value in _string_checks(schema):
+                add(
+                    "param_" + suffix,
+                    f"{where} 参数 {name} 违反 {keyword}={value}",
+                    "按参数拒绝契约核对",
+                    param=name,
+                    elements=[f"{ep}|{where}.{name}|{keyword}"],
+                    constraints={keyword: value},
+                    **location,
+                )
+
+
+def _body_field(add, ep, media, path, schema, required, *, write, paired, profile):
+    location = body_location(media)
+    base = f"{ep}|{location}.{path}|"
+    kind = rules.schema_kind(schema)
+    leaf = path.rsplit(".", 1)[-1].removesuffix("[]")
+
+    def emit(kind, text, checks, **extra):
+        add(
+            kind,
+            text,
+            "按原始请求表示和已确认的输入契约核对，拒绝写入时复核无副作用",
+            param=path,
+            elements=[base + check for check in checks],
+            mediaType=media,
+            **{"in": location},
+            **extra,
+        )
+
+    if required:
+        parent = path.rpartition(".")[0]
+        condition = f"（仅当父字段 {parent} 出现时成立）" if parent else ""
+        emit("body_missing_required", f"缺少必填字段 {path}{condition}", ["required"])
+    if schema.get("format") == "binary":
+        return
+    if required and kind in ("integer", "number", "boolean", "string", "object", "array"):
+        nullable = schema.get("nullable") or (isinstance(schema.get("type"), list) and "null" in schema["type"])
+        if not nullable:
+            emit("body_null_required", f"必填字段 {path} 显式传 null", ["nullable" if "nullable" in schema else "type"])
+    if rules.enum_from_schema(schema):
+        emit("body_enum_violation", f"{path} 传声明枚举外的值", ["enum"], enum=schema["enum"])
+    if kind in ("integer", "number", "boolean", "string", "object", "array"):
+        need_binding = kind == "string" or location == "form"
+        extra = (
+            {"uncertain": True, "confirmation": "字符串可能自动转换，表单按媒体类型绑定，先确认拒绝口径"}
+            if need_binding
+            else {}
+        )
+        emit("body_type_violation", f"{path} 传与 {kind} 不符的值", ["type"], **extra)
+    if kind in ("integer", "number"):
+        limits = {
+            k: schema[k]
+            for k in ("minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum", "multipleOf")
+            if k in schema
+        }
+        if limits:
+            emit(
+                "body_number_boundary", f"{path} 越过声明数值边界 {limits}", number_elements(limits), constraints=limits
+            )
+    if kind == "string":
+        for keyword, suffix, value in _string_checks(schema):
+            emit(
+                "body_" + suffix,
+                f"{path} 违反 {keyword}={value}",
+                [keyword],
+                constraints={keyword: value},
+                **({keyword: value} if keyword in ("pattern", "format") else {}),
+            )
+        if write and _free_text(leaf, schema, paired, profile):
+            emit(
+                "body_injection",
+                f"{path} 自由文本中的特殊字符按字符串原值处理",
+                ["type"],
+                confirmation="确认允许的文本、拒绝条件及写后核对方法",
+            )
+
+
+def number_elements(limits):
+    return [
+        key
+        for key, exclusive in (("minimum", "exclusiveMinimum"), ("maximum", "exclusiveMaximum"))
+        if key in limits or exclusive in limits
+    ]
+
+
+def _is_array(schema):
+    return isinstance(schema, dict) and (
+        rules.schema_kind(schema) == "array"
+        or (
+            "type" not in schema
+            and not schema.keys() & {"properties", "oneOf", "anyOf"}
+            and bool(schema.keys() & {"items", "minItems", "maxItems", "uniqueItems"})
+        )
+    )
+
+
+def _array_checks(add, ep, media, path, schema):
+    where = body_location(media)
+    location = f"{where}.{path}" if path else where
+    # An array item that is itself an array already owns the historical parameter "[]".
+    param = path or ("$" if _is_array(schema.get("items")) else "[]")
+    limits = {k: schema[k] for k in ("minItems", "maxItems") if k in schema and (k != "minItems" or schema[k] > 0)}
+    if limits:
+        add(
+            "body_array_size",
+            f"{location} 数组项数超出 {limits}",
+            "保持其他输入合法，在声明的长度边界外核对 validation 拒绝",
+            param=param,
+            mediaType=media,
+            constraints=limits,
+            elements=[f"{ep}|{location}|{k}" for k in limits],
+            **{"in": where},
+        )
+    if schema.get("uniqueItems") is True:
+        minimum, maximum = schema.get("minItems", 0), schema.get("maxItems")
+        gaps = []
+        if maximum is not None and maximum < max(2, minimum):
+            gaps.append("声明的长度范围无法容纳两个合法的重复项，不能单独验证 uniqueItems")
+        add(
+            "body_array_unique",
+            f"{location} 包含两个相同的合法数组项",
+            "保持数组长度及各项其他约束合法，重复同一个原始 JSON 值，按 validation 拒绝契约核对",
+            param=param,
+            mediaType=media,
+            constraints={"uniqueItems": True},
+            elements=[f"{ep}|{location}|uniqueItems"],
+            **{"in": where},
+            **({"inputGaps": gaps, "confirmFirst": True} if gaps else {}),
+        )
+
+
+def _body_checks(add, ep, request, profile, write, *, field_checks, legacy_unresolved):
+    reasons, gap_ids = [], set()
+    parsed_root_array = False
+    # JSON keys predate form support and must win name collisions regardless of declaration order.
+    for media, schema in sorted(media_schemas(request), key=lambda pair: (pair[0] != "application/json", pair[0])):
+        where = body_location(media)
+        schema = resolve_schema(schema)
+        problems = schema_issues(schema)
+        if where == "form" and media.partition(";")[0].strip().lower() not in FORM_MEDIA:
+            problems.append(f"未支持的媒体类型 {media}")
+        if not schema:
+            problems.append(f"{media} 未声明 schema")
+        elif not schema.get("properties") and not _is_array(schema):
+            problems.append(f"{media} 请求体无法按对象字段或数组项展开")
+        if problems:
+            reasons.extend(problems)
+            gap_ids.add(f"{ep}|{where}|declared")
+            gap_ids.update(schema_elements(ep, where, schema, request.get("required") is True))
+            continue
+        if _is_array(schema):
+            parsed_root_array = True
+            partial = rules.spec_gaps({"requestBody": schema})
+            if partial:
+                reasons.extend(partial)
+                gap_ids.add(f"{ep}|{where}|declared")
+        paired_by_parent = {}
+        for path, node, required in schema_nodes(schema, branches=False):
+            if _is_array(node):
+                _array_checks(add, ep, media, path, node)
+            if not field_checks:
+                continue
+            if node.get("properties"):
+                params = [{"name": k, "schema": value} for k, value in node["properties"].items()]
+                paired_by_parent[path] = {pair[side] for pair in rules.range_pairs(params) for side in ("from", "to")}
+            if "oneOf" in node or "anyOf" in node:
+                location = f"{where}.{path}" if path else where
+                reasons.append(f"{media} {location} 须按完整联合分支确认字段约束")
+                gap_ids.update(schema_elements(ep, where, node, required, prefix=path))
+            if not path:
+                continue
+            if not write and where == "body" and "." not in path and "[]" not in path:
+                # A read POST already treats top-level JSON fields as query filters.
+                continue
+            if node.get("format") == "binary":
+                reasons.append(f"{media} {path} 文件字段仅规划必填缺失，内容与文件表示待核对")
+                gap_ids.update(f"{ep}|{where}.{path}|{k}" for k in node_constraints(node, False))
+            _body_field(
+                add,
+                ep,
+                media,
+                path,
+                node,
+                required,
+                write=write,
+                profile=profile,
+                paired=paired_by_parent.get(path.rpartition(".")[0], ()),
+            )
+    if not request.get("content"):
+        reasons.extend(schema_issues(request) or ["requestBody 缺少 content/schema"])
+        gap_ids.add(f"{ep}|body|declared")
+    if field_checks and (reasons or legacy_unresolved):
+        text = "；".join(dict.fromkeys(reasons))
+        add(
+            "request_schema_unresolved",
+            text or "历史候选键，当前媒体类型已能按字段派生",
+            text or "按同接口逐字段候选落地",
+            uncertain=True,
+            reasons=list(dict.fromkeys(reasons)),
+            inputGaps=list(dict.fromkeys(reasons)),
+            elements=sorted(gap_ids),
+            historical=parsed_root_array and not reasons,
         )
 
 
@@ -222,11 +579,28 @@ def derive_for_op(method: str, path: str, spec: dict, cov: dict) -> dict:
     has_body = bool(body.get("properties")) and not schema_issues(body)
 
     candidates: list[dict] = []
+    historical_candidates = []
 
     body_fields = set(body.get("properties") or {}) if has_body else set()
+    parameters = {(p["in"], p["name"]): p for p in [*spec.get("parameters", []), *shape.filters]}
 
-    def add(kind, desc, expect, param=None, **extra):
-        c = {"kind": kind, "desc": desc, "expect": expect, "key": candidate_key(ep, kind, param)}
+    def filter_links(names, *checks):
+        return {
+            eid
+            for name in names
+            if name
+            for eid in parameter_elements(ep, parameters[shape.location(name), name], *checks)
+        }
+
+    used_keys = set()
+
+    def add(kind, desc, expect, param=None, *, historical=False, **extra):
+        key = candidate_key(ep, kind, param)
+        if key in used_keys and param and "in" in extra:
+            # Older query/JSON keys keep priority. Only a second location/media needs qualification.
+            key = candidate_key(ep, kind, f"{extra.get('mediaType') or extra['in']}.{param}")
+        used_keys.add(key)
+        c = {"kind": kind, "desc": desc, "expect": expect, "key": key}
         if param:
             c["param"] = param
             if "in" not in extra and "+" not in param:
@@ -235,7 +609,27 @@ def derive_for_op(method: str, path: str, spec: dict, cov: dict) -> dict:
                     "body" if kind.startswith("body_") or (is_write and param in body_fields) else shape.location(param)
                 )
         c.update(extra)
-        candidates.append(c)
+        if "elements" not in c:
+            checks = {
+                "missing_required": ("required",),
+                "invalid_type": ("type",),
+                "invalid_enum": () if c.get("enumSource") == "description" else ("enum",),
+            }.get(kind, ())
+            if kind in ("number_boundary", "body_number_boundary"):
+                checks = number_elements(c.get("constraints", {}))
+                if c.get("format") and not checks:
+                    checks.append("format")
+            c["elements"] = [f"{ep}|{c['in']}.{param}|{check}" for check in checks]
+            if kind in ("public_no_auth", "no_token", "bad_token", "auth_scheme_unverified") or kind.startswith(
+                "sign_"
+            ):
+                c["elements"] = [f"{ep}|operation|security"] if security is not None else []
+        used = parameters.get((c.get("in"), param))
+        if used and not c.get("compatibilityOnly"):
+            c["elements"] = sorted(set(c["elements"]) | set(parameter_elements(ep, used)))
+        if c.get("params"):
+            c["elements"] = sorted(set(c["elements"]) | filter_links(c["params"]))
+        (historical_candidates if historical else candidates).append(c)
 
     # ===== 1. 通用鉴权 =====
     if public:
@@ -289,7 +683,11 @@ def derive_for_op(method: str, path: str, spec: dict, cov: dict) -> dict:
             add(
                 "page_abuse",
                 f"分页越界（{probes}）",
-                "拒绝或安全兜底（空页），禁止 5xx",
+                "核对声明的分页类型和上下界，越界时拒绝或安全兜底（空页），禁止 5xx",
+                elements=sorted(
+                    filter_links([page_name], "type", "minimum", "maximum")
+                    | filter_links([size_name], "type", "minimum")
+                ),
                 **{"in": shape.location(page_name)},
             )
         if size_name:
@@ -313,7 +711,8 @@ def derive_for_op(method: str, path: str, spec: dict, cov: dict) -> dict:
             add(
                 "page_size_abuse",
                 f"{low}{size_name}=10000 超大条数",
-                "截断到上限或拒绝，禁止全量拉表（响应时间 & 条数双重判断）；0 / 负数须拒绝或安全兜底",
+                "有声明上限时按实际边界核对截断或拒绝；0 / 负数须拒绝或安全兜底",
+                elements=sorted(filter_links([size_name], "type", "minimum", "maximum")),
                 **{"in": shape.location(size_name)},
                 **extra,
             )
@@ -323,6 +722,7 @@ def derive_for_op(method: str, path: str, spec: dict, cov: dict) -> dict:
                 f"{shape.cursor_param} 传不存在 / 格式错误 / 他人数据的游标",
                 "拒绝或空页，禁止 5xx，禁止返回不属于当前身份的数据",
                 param=shape.cursor_param,
+                elements=sorted(filter_links([shape.cursor_param], "type", "format")),
                 **{"in": shape.location(shape.cursor_param)},
             )
 
@@ -332,7 +732,9 @@ def derive_for_op(method: str, path: str, spec: dict, cov: dict) -> dict:
     if role in SELF_SERVICE_ROLES:
         # 写接口的归属 id 常在 body（如下单时的账户 id），一并纳入
         body_ids = (
-            [{"name": name, "in": "body"} for name in (body.get("properties") or {})] if is_write and has_body else []
+            [{"name": name, "in": "body", "schema": fs} for name, fs in body["properties"].items()]
+            if is_write and has_body
+            else []
         )
         for p in filters + path_params + body_ids:
             name = p["name"]
@@ -343,6 +745,7 @@ def derive_for_op(method: str, path: str, spec: dict, cov: dict) -> dict:
                 f"用户 A token 传用户 B 的 {name}",
                 "拒绝或结果仅归属 A，禁止返回 B 数据（security_helpers.assert_no_cross_user_leak）",
                 param=name,
+                elements=parameter_elements(ep, p),
                 **{"in": p.get("in", "query")},
             )
 
@@ -360,6 +763,7 @@ def derive_for_op(method: str, path: str, spec: dict, cov: dict) -> dict:
                 "resource_not_found",
                 f"{key_param['name']} 传不存在的值（如 0 / -1 / 99999999 / 不存在的编码）",
                 param=key_param["name"],
+                **{"in": key_param["in"]},
                 expect="not-found / 空 data，禁止 5xx",
             )
 
@@ -409,25 +813,17 @@ def derive_for_op(method: str, path: str, spec: dict, cov: dict) -> dict:
                 kind_boundary="number_boundary",
                 expect_type="参数校验失败或空结果（勿假绿）",
                 expect_boundary="按声明边界测试拒绝或安全兜底，禁止 5xx",
+                where=where,
             )
 
         # 4.3 注入：仅自由文本参数（跳过 id/枚举/布尔/区间/排序/带 schema.enum）
         elif ptype == "string":
-            non_text = (
-                rules.enum_from_schema(schema)
-                or name in paired
-                or rules.is_id_param(name)
-                or rules.is_enum_name(name)
-                or rules.is_bool_param(name, schema)
-                or rules.is_sort_param(name, profile)
-                or schema.get("format") in ("date", "date-time", "time", "uuid")
-            )
-            if not non_text:
+            if _text_parameter(name, schema, paired, profile):
                 add(
                     "injection",
-                    f"{name} 注入探针（SQL/XSS/%_/超长串/emoji，见 security_helpers.INJECTION_STRINGS）",
+                    f"{name} 的特殊字符按输入契约处理",
                     param=name,
-                    expect="被转义/无结果；禁止 5xx/SQL 报错/%_ 通配符全量命中",
+                    expect="核对参数被拒绝或按字面值绑定后的结果；响应不能含内部错误或意外扩大结果集",
                     **{"in": where},
                 )
 
@@ -460,82 +856,21 @@ def derive_for_op(method: str, path: str, spec: dict, cov: dict) -> dict:
                 add("method_not_allowed", "用 GET 调该写接口", "按 error_contract 的 method_not_allowed 断言拒绝")
             else:
                 add("method_not_allowed", "用 GET 调该写接口", "确认路由后断言 405 / 拒绝", uncertain=True)
-        if has_body:
-            add("wrong_content_type", "Content-Type: text/plain 提交 body", "拒绝，禁止按 JSON 解析落库")
-
-        # 5.2 body 逐字段
-        if has_body:
-            props = body.get("properties", {})
-            required = body.get("required", []) or []
-            for fname in required:
-                add(
-                    "body_missing_required",
-                    f"requestBody 缺必填字段 {fname}",
-                    param=fname,
-                    expect="参数校验失败业务码，禁止落库",
-                )
-            for fname, fschema in props.items():
-                fschema = resolve_schema(fschema) if isinstance(fschema, dict) else {}
-                ftype = rules.schema_kind(fschema)
-                enums = rules.enum_from_schema(fschema)
-                if enums:
-                    add(
-                        "body_enum_violation",
-                        f"{fname} 传非法枚举值（合法≈{enums[:4]}{'...' if len(enums) > 4 else ''}）",
-                        param=fname,
-                        expect="枚举校验失败业务码，禁止落库",
-                    )
-                elif ftype in ("integer", "number"):
-                    add(
-                        "body_type_violation",
-                        f"{fname} 传类型错误值（字符串/负数越界）",
-                        param=fname,
-                        expect="类型校验失败业务码，禁止落库",
-                    )
-                    limits = {
-                        k: fschema[k]
-                        for k in ("minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum", "multipleOf")
-                        if k in fschema
-                    }
-                    if limits:
-                        add(
-                            "body_number_boundary",
-                            f"{fname} 越过声明边界 {limits}",
-                            param=fname,
-                            expect="边界外的值校验失败，禁止落库；边界值本身按契约确认是否接受",
-                            constraints=limits,
-                        )
-                elif ftype == "string":
-                    if fschema.get("maxLength"):
-                        add(
-                            "body_maxlength",
-                            f"{fname} 超长（> maxLength={fschema['maxLength']}）",
-                            param=fname,
-                            expect="长度校验失败或安全截断，禁止落库超长值",
-                        )
-                    if fschema.get("minLength"):
-                        add(
-                            "body_minlength",
-                            f"{fname} 过短（< minLength={fschema['minLength']}，含空串）",
-                            param=fname,
-                            expect="长度校验失败业务码，禁止落库",
-                        )
-                    if fschema.get("pattern"):
-                        add(
-                            "body_pattern_violation",
-                            f"{fname} 不符合声明格式 {fschema['pattern']}",
-                            param=fname,
-                            expect="格式校验失败业务码，禁止落库",
-                            pattern=fschema["pattern"],
-                        )
-        elif spec.get("requestBody"):
-            # body 存在但 $ref 未能展开 → 占位提醒
+        media = list(media_schemas(spec.get("requestBody") or {}))
+        media_types = [m for m, _ in media]
+        if has_body or any(body_location(m) == "body" or m in FORM_MEDIA for m in media_types):
+            roots = {f"{ep}|{body_location(m)}|declared" for m in media_types}
+            roots.update(
+                f"{ep}|{body_location(m)}|type"
+                for m, schema in media
+                if "type" in schema and (body_location(m) == "body" or m in FORM_MEDIA)
+            )
             add(
-                "request_schema_unresolved",
-                "requestBody 未能派生字段约束，需核对完整契约",
-                expect="确认 schema/媒体类型后再生成拒绝断言",
-                uncertain=True,
-                reasons=schema_issues(body),
+                "wrong_content_type",
+                "按声明的根类型准备请求体，再指定未声明的 Content-Type",
+                "按不支持的媒体类型拒绝，核对无写入",
+                mediaTypes=media_types,
+                elements=sorted(roots),
             )
 
         # 5.3 重复提交：create 类直接要求幂等或拒绝；其余 POST 写接口（/pay、/approve、/lock 这类
@@ -549,17 +884,40 @@ def derive_for_op(method: str, path: str, spec: dict, cov: dict) -> dict:
                 "先确认该动作的幂等语义（幂等键 / 状态前置条件）；第二次应返回首次结果或被拒绝，不得重复生效",
                 uncertain=True,
             )
-    elif shape.read_post and spec.get("requestBody") and not has_body:
+    request_body = spec.get("requestBody") or {}
+    required_body = required_body_elements(ep, request_body)
+    if required_body:
         add(
-            "request_schema_unresolved",
-            "POST 查询接口的 requestBody 未能派生筛选字段，需核对完整契约",
-            expect="确认 schema/媒体类型后再生成筛选健壮性断言",
-            uncertain=True,
-            reasons=schema_issues(body),
+            "body_missing",
+            "省略整个必填请求体",
+            "保持其他必填输入合法，按 validation 拒绝契约核对缺少正文的请求",
+            omitBody=True,
+            elements=required_body,
+        )
+    if request_body:
+        _body_checks(
+            add,
+            ep,
+            request_body,
+            profile,
+            is_write,
+            field_checks=is_write or shape.read_post,
+            legacy_unresolved=not has_body,
         )
 
+    protected = _protected_parameters(spec, auth_of(path), public)
+    for c in candidates:
+        for p in spec.get("parameters", []):
+            if protected.get(_param_key(p)) == c["kind"]:
+                c["elements"].extend(parameter_elements(ep, p, "required"))
+                if p.get("required"):
+                    c["desc"] += f"（含必填 {p['in']} {p['name']} 缺失）"
+    _parameter_checks(add, ep, spec.get("parameters", []), protected)
+
     rules.finalize("E", candidates, write=is_write, gaps=rules.spec_gaps(spec))
+    rules.finalize("E", historical_candidates, write=is_write)
     rules.apply_error_contract(candidates, ERROR_CONTRACT)
+    rules.link_rejection_statuses(ep, candidates, spec.get("responses") or {})
 
     return {
         "endpoint": ep,
@@ -576,6 +934,7 @@ def derive_for_op(method: str, path: str, spec: dict, cov: dict) -> dict:
         "covered": bool(cov.get("covered")),
         "candidateCount": len(candidates),
         "candidates": candidates,
+        **({"historicalCandidates": historical_candidates} if historical_candidates else {}),
     }
 
 

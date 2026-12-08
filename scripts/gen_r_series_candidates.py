@@ -12,7 +12,7 @@
   原始响应   → 按顶层标量/数组/对象类型生成候选，不臆造 data 信封
   文件/未知  → 明确二进制响应验证文件；schema 不足时标记待确认，不猜测信封或文件
 
-字段清单随候选带出（fields），Agent 落地时可直接生成 assert_record_shape 断言。
+fields 给出必返、原始类型与枚举约束；已登记的线型用 wire_profile.check_wire 核对。
 本脚本只产出候选，不写死断言码。
 
 用法：
@@ -31,6 +31,7 @@ import candidate_rules as rules
 from candidate_rules import FILE_MEDIA_TYPES, candidate_key, walk_response  # noqa: F401  (re-exported for callers)
 from candidate_rules import fields_of as _fields_of  # noqa: F401
 from project_inputs import pack_data_path, project_input_path
+from openapi_contract import node_constraints, operation_elements, schema_nodes
 import wire_type_profile
 from wire_profile import active_wire_profile
 
@@ -69,14 +70,72 @@ def _field_prefix(candidate_kind: str, resp: dict) -> str | None:
     }.get(candidate_kind)
 
 
-def derive_for_op(method: str, path: str, spec: dict, cov: dict, wire_profile=_NO_WIRE_PROFILE) -> dict | None:
-    shape = rules.classify(method, path, spec)
-    if not shape.read or shape.excluded:
-        return None  # R 只读契约针对读接口（含 Pack 声明的 POST 查询接口）
-    resp = walk_response(spec)
-    if resp is None:
+def _nested_contract(ep, schema, resp, roots, structural_paths, wire_map, wire_gaps):
+    """Keep new assertions on a separate key so existing covers retain their meaning."""
+    fields, elements, pending = [], set(), {}
+    row_prefix = _field_prefix("field_contract", resp) or ""
+    for path, node, required in schema_nodes(schema, branches=False):
+        union = "oneOf" in node or "anyOf" in node
+        checks = node_constraints(node, required)
+        if path in structural_paths:
+            checks -= {"type", "required", "nullable"}
+        if not checks and not union:
+            continue
+        name = path.removeprefix(row_prefix) if row_prefix else path
+        field = rules.field_info(name or "$", node, required)
+        constraints = {
+            key: node[key]
+            for key in sorted((checks - {"required"}) | {"exclusiveMinimum", "exclusiveMaximum"})
+            if key in node
+        }
+        if "required" in checks:
+            constraints["required"] = required
+        if "nullable" in checks:
+            constraints["nullable"] = field["nullable"]
+        field.update(path=path, checks=sorted(checks), constraints=constraints)
+        if union:
+            # Branch-local properties remain conditional on their original schema.
+            field["checks"].extend(key for key in ("oneOf", "anyOf") if key in node)
+        if path in wire_map:
+            field["wireProfile"] = wire_map[path]
+        fields.append(field)
+        targets = [(path, node, checks)]
+        if union:
+            for keyword in ("oneOf", "anyOf"):
+                for branch in node.get(keyword, []):
+                    targets.extend(
+                        (p, child, node_constraints(child, needed))
+                        for p, child, needed in schema_nodes(branch, path, required)
+                    )
+        for field_path, child, tested in targets:
+            reason = wire_gaps.get(field_path)
+            if field_path not in wire_map and not reason:
+                reason = wire_type_profile.wire_attention(child)
+            for root in roots:
+                location = f"{root}.{field_path}" if field_path else root
+                for check in tested:
+                    eid = f"{ep}|{location}|{check}"
+                    elements.add(eid)
+                    if reason and check != "required":
+                        pending[eid] = [f"{location} 的线型待确认：{reason}"]
+    if not elements:
         return None
-    ep = f"{method} {path}"
+    return {
+        "kind": "nested_field_contract",
+        "key": candidate_key(ep, "nested_field_contract"),
+        "desc": "成功响应的嵌套字段及额外的声明约束",
+        "expect": "对实际出现的对象和每个数组项逐路径检查；父对象存在时才检查其必返字段。"
+        "先校验原始线型，再核对枚举、格式、模式、长度和边界；联合字段按完整分支验证。",
+        "fields": fields,
+        "elements": sorted(elements),
+        "gapElements": sorted(pending),
+        "inputGaps": sorted({note for notes in pending.values() for note in notes}),
+        "elementGapReasons": pending,
+    }
+
+
+def response_contracts(ep, spec, resp, wire_profile=_NO_WIRE_PROFILE):
+    """R 与 LIVE 共用同一成功响应判定、字段路径与线型缺口。"""
     candidates: list[dict] = []
 
     def add(kind, desc, expect, **extra):
@@ -87,7 +146,11 @@ def derive_for_op(method: str, path: str, spec: dict, cov: dict, wire_profile=_N
     kind = resp["kind"]
     fields = resp.get("fields", [])
     biz_fields = fields
-    enum_fields = [f for f in biz_fields if f["enum"]]
+    enum_fields = []
+    for item in biz_fields:
+        for name, schema, required in schema_nodes(item["schema"], item["name"], item["required"], branches=False):
+            if rules.enum_from_schema(schema):
+                enum_fields.append(rules.field_info(name, schema, required))
 
     req_names = [f["name"] for f in biz_fields if f["required"]]
 
@@ -115,8 +178,10 @@ def derive_for_op(method: str, path: str, spec: dict, cov: dict, wire_profile=_N
         add(
             "file_response_contract",
             "文件响应契约",
-            "HTTP 成功；Content-Type 与文件类型相符；响应体非空，并按已知格式校验文件签名",
+            "核对成功状态、Content-Type 和非空响应体。按声明的 type/format 检查文件表示，"
+            "binary 检查原始字节，byte 检查声明的 Base64 表示，有明确文件格式时再核对文件签名",
             mediaTypes=resp.get("mediaTypes", []),
+            schema=resp.get("schema", {}),
         )
     elif kind == "raw_union":
         add(
@@ -229,13 +294,51 @@ def derive_for_op(method: str, path: str, spec: dict, cov: dict, wire_profile=_N
         if kind not in ("file", "no_content", "unresolved")
         else ([], {})
     )
+    status_roots = [f"response.{s}" for s in spec.get("responses", {}) if str(s).startswith("2")]
+    declared_ids = operation_elements(ep, spec)
+    wire_gaps = {field["path"]: field["reason"] for cand in wire_extra for field in cand.get("wireGaps", [])}
+    structural_paths = {""}
     for candidate in candidates:
         # Pack 画像已声明线型的字段不再待确认；字段条目带上命中的规则
         prefix = _field_prefix(candidate["kind"], resp)
+        elements = {f"{ep}|operation|success", *(f"{ep}|{root}|declared" for root in status_roots)}
+        if candidate["kind"] == "response_schema_unresolved":
+            elements.update(
+                eid
+                for eid in declared_ids
+                if any(eid.startswith(f"{ep}|{root}.") or eid.startswith(f"{ep}|{root}|") for root in status_roots)
+            )
+        if candidate["kind"].startswith("raw_response_") or candidate["kind"] in ("contract_base", "data_type"):
+            elements.update(f"{ep}|{root}|type" for root in status_roots)
+        if candidate["kind"] == "data_type":
+            elements.update(f"{ep}|{root}.{rules.active_profile().envelope_data_field}|type" for root in status_roots)
+        if candidate["kind"] == "file_response_contract":
+            checks = {"type", "format"} & candidate["schema"].keys()
+            elements.update(f"{ep}|{root}|{check}" for root in status_roots for check in checks)
+        if candidate["kind"] in ("array_contract", "raw_response_array") and resp.get("itemType"):
+            item_path = (prefix or "").rstrip(".")
+            elements.update(f"{ep}|{root}.{item_path}|type" for root in status_roots)
         for item in candidate.get("fields") or []:
             declared = wire_map.get(f"{prefix}{item['name']}") if prefix is not None else None
             if declared:
                 item["wireProfile"] = {k: declared[k] for k in ("ruleId", "wire", "empty", "matchedBy")}
+            path_name = f"{prefix}{item['name']}"
+            if candidate["kind"] != "enum_field_contract":
+                structural_paths.add(path_name)
+            checks = {"enum"} if candidate["kind"] == "enum_field_contract" else {"type", "required", "nullable"}
+            if path_name in wire_gaps:
+                checks.discard("type")
+            for check in checks & node_constraints(item["schema"], item["required"]):
+                elements.update(f"{ep}|{root}.{path_name}|{check}" for root in status_roots)
+        if candidate["kind"] in ("raw_response_union", "data_union_contract"):
+            for root in status_roots:
+                scope = (
+                    root
+                    if candidate["kind"] == "raw_response_union"
+                    else f"{root}.{rules.active_profile().envelope_data_field}"
+                )
+                elements.update(eid for eid in declared_ids if eid.startswith((f"{ep}|{scope}|", f"{ep}|{scope}.")))
+        candidate["elements"] = sorted(elements & declared_ids)
         pending = [f["name"] for f in candidate.get("fields") or [] if f.get("wirePolicy") and not f.get("wireProfile")]
         if pending:
             candidate["wirePolicyFields"] = pending
@@ -243,17 +346,47 @@ def derive_for_op(method: str, path: str, spec: dict, cov: dict, wire_profile=_N
             candidate["confirmation"] = (
                 candidate.get("confirmation") + "；" if candidate.get("confirmation") else ""
             ) + f"{len(pending)} 个字段的 JSON 线型需 Pack 线型策略确认（见各字段 wirePolicy）"
-    candidates.extend(wire_extra)
+    if kind not in ("file", "no_content", "unresolved"):
+        schema = wire_type_profile.success_schema(spec)
+        if schema:
+            nested = _nested_contract(ep, schema, resp, status_roots, structural_paths, wire_map, wire_gaps)
+            if nested:
+                scalar_path = {"raw_scalar": "", "scalar": rules.active_profile().envelope_data_field}.get(kind)
+                checked_paths = {f["path"] for f in nested["fields"]}
+                if scalar_path is not None and scalar_path in checked_paths:
+                    # A case covering the original type key did not necessarily check the value bounds.
+                    type_candidate = next(c for c in candidates if c["kind"] in ("raw_response_type", "data_type"))
+                    type_candidate["valueConstraintsKey"] = nested["key"]
+                    if checked_paths == {scalar_path}:
+                        nested.update(
+                            scope="scalar",
+                            desc=f"标量响应 {scalar_path or '$'} 的声明值域",
+                            expect="从本次响应取得标量，先校验原始表示，再逐项核对 fields 中列出的值域、格式或边界",
+                            incompleteWhen="未取得可核对声明约束的标量样本，或所需线型未确认时返回 incomplete",
+                        )
+                candidates.append(nested)
+    return candidates + wire_extra
+
+
+def derive_for_op(method: str, path: str, spec: dict, cov: dict, wire_profile=_NO_WIRE_PROFILE) -> dict | None:
+    shape = rules.classify(method, path, spec)
+    if not shape.read or shape.excluded:
+        return None  # R 只读契约针对读接口（含 Pack 声明的 POST 查询接口）
+    resp = walk_response(spec)
+    if resp is None:
+        return None
+    ep = f"{method} {path}"
+    candidates = response_contracts(ep, spec, resp, wire_profile)
     rules.finalize("R", candidates, gaps=rules.spec_gaps(spec))
 
     return {
         "endpoint": ep,
-        "respKind": kind,
+        "respKind": resp["kind"],
         "readPost": shape.read_post,
         "successStatuses": resp.get("successStatuses"),
         "shapeSource": shape.shape_source,
         "shapeConflict": shape.conflict,
-        "fieldCount": len(biz_fields),
+        "fieldCount": len(resp.get("fields", [])),
         "summary": spec.get("summary", ""),
         "existingCaseCount": cov.get("caseCount", 0),
         "covered": bool(cov.get("covered")),

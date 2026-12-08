@@ -30,6 +30,7 @@ from pathlib import Path
 import _platform_paths
 import candidate_rules as rules
 from candidate_rules import candidate_key  # noqa: F401  (re-exported for callers)
+from openapi_contract import parameter_elements
 from project_inputs import pack_data_path, project_input_path, project_input_setting
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -113,6 +114,7 @@ def derive_for_op(method: str, path: str, spec: dict, cov: dict, schema_tables: 
             "uncertain": True,
             "confirmation": "表存在不证明接口映射；先确认 Pack 的表关联、字段映射和隔离口径",
             "key": candidate_key(ep, kind, param),
+            "elements": [],
         }
         if param:
             c["param"] = param
@@ -160,6 +162,7 @@ def derive_for_op(method: str, path: str, spec: dict, cov: dict, schema_tables: 
                     param=p["name"],
                     expect=f"每个值：api count({p['name']}=v) == DB COUNT GROUP BY `{col}`（列名 snake_case，需确认实际列）",
                     helper="reconcile_page_total(逐值)",
+                    elements=parameter_elements(ep, p, "enum"),
                 )
 
         # 时间窗口对账（稳定历史窗口，防并发抖动）
@@ -173,6 +176,14 @@ def derive_for_op(method: str, path: str, spec: dict, cov: dict, schema_tables: 
                 "reconcile_page_total",
                 param=f"{pair['from']}+{pair['to']}",
                 params=[pair["from"], pair["to"]],
+                elements=sorted(
+                    {
+                        eid
+                        for p in params
+                        if p["name"] in (pair["from"], pair["to"]) and p["in"] == shape.location(p["name"])
+                        for eid in parameter_elements(ep, p)
+                    }
+                ),
                 note="窗口右界取今日0点，规避活跃写入抖动",
             )
 

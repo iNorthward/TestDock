@@ -126,6 +126,21 @@ class OpenAPIContract:
                 ]
                 if "security" not in spec and "security" in self.document:
                     spec["security"] = deepcopy(self.document["security"])
+                schemes = (self.document.get("components") or {}).get("securitySchemes") or {}
+                security_params = []
+                for requirement in spec.get("security") or []:
+                    for name in requirement:
+                        scheme = self.resolve(schemes.get(name, {}))
+                        if (
+                            scheme.get("type") == "apiKey"
+                            and scheme.get("in") in ("header", "cookie")
+                            and scheme.get("name")
+                        ):
+                            security_params.append((scheme["in"], scheme["name"]))
+                        elif scheme.get("type") in ("http", "oauth2", "openIdConnect"):
+                            security_params.append(("header", "Authorization"))
+                if security_params:
+                    spec["x-platform-security-parameters"] = security_params
                 yield method.upper(), path, spec
 
 
@@ -160,3 +175,130 @@ def schema_type(schema):
         non_null = [item for item in declared if item != "null"]
         return non_null[0] if len(non_null) == 1 else None
     return declared
+
+
+# Contract element paths use wire_profile's dotted keys and [] array items.
+# Walk the already-normalized operation. resolve() has bounded depth and has
+# replaced recursive/external references with an explicit UNRESOLVED marker.
+ELEMENT_CONSTRAINTS = (
+    "type",
+    "enum",
+    "minimum",
+    "maximum",
+    "minLength",
+    "maxLength",
+    "pattern",
+    "format",
+    "minItems",
+    "maxItems",
+    "uniqueItems",
+    "nullable",
+)
+
+
+def schema_nodes(schema, path="", required=False, *, branches=True):
+    if not isinstance(schema, dict):
+        return
+    yield path, schema, required
+    properties = schema.get("properties") or {}
+    required_names = schema.get("required") or []
+    for name in dict.fromkeys([*properties, *required_names]):
+        child = f"{path}.{name}" if path else name
+        yield from schema_nodes(properties.get(name, {}), child, name in required_names, branches=branches)
+    if isinstance(schema.get("items"), dict):
+        yield from schema_nodes(schema["items"], path + "[]", branches=branches)
+    if branches:
+        for keyword in ("oneOf", "anyOf"):
+            for branch in schema.get(keyword, ()):
+                yield from schema_nodes(branch, path, required, branches=True)
+
+
+def node_constraints(schema, required):
+    constraints = {key for key in ELEMENT_CONSTRAINTS if key in schema}
+    for exclusive, bound in (("exclusiveMinimum", "minimum"), ("exclusiveMaximum", "maximum")):
+        if exclusive in schema:
+            constraints.add(bound)
+    if required:
+        constraints.add("required")
+    if isinstance(schema.get("type"), list) and "null" in schema["type"]:
+        constraints.add("nullable")
+    return constraints
+
+
+def parameter_constraints(schema, where, required):
+    checks = node_constraints(schema, required)
+    if where == "path":
+        checks.discard("required")
+    if where in ("query", "path", "header", "cookie") and schema_type(schema) == "string":
+        checks.discard("type")
+    return checks
+
+
+def schema_elements(endpoint, location, schema, required=False, *, prefix=""):
+    for path, node, needed in schema_nodes(schema, prefix, required):
+        field = f"{location}.{path}" if path else location
+        if path.startswith("[]") and location.startswith(("query.", "path.", "header.", "cookie.")):
+            field = location + path
+        checks = (
+            node_constraints(node, needed) if path else parameter_constraints(node, location.partition(".")[0], needed)
+        )
+        for constraint in sorted(checks):
+            yield f"{endpoint}|{field}|{constraint}"
+
+
+def media_schemas(message):
+    for media_type, entry in (message.get("content") or {}).items():
+        if isinstance(entry, dict):
+            yield media_type, entry.get("schema") or {}
+
+
+def body_location(media_type):
+    base = media_type.partition(";")[0].strip().lower()
+    return "body" if base == "application/json" or base.endswith("+json") else "form"
+
+
+def required_body_elements(endpoint, request):
+    if request.get("required") is not True:
+        return []
+    locations = {body_location(media) for media, _ in media_schemas(request)} or {"body"}
+    return sorted(f"{endpoint}|{location}|required" for location in locations)
+
+
+def parameter_elements(endpoint, param, *checks):
+    """Link the parameter used by this scenario, and only the schema checks it exercises."""
+    where, name = param["in"], param["name"]
+    schema = param.get("schema") or {}
+    location = f"{endpoint}|{where}.{name}|"
+    available = parameter_constraints(schema, where, param.get("required") is True)
+    if where == "body":  # A read POST uses a JSON field as a filter, not an OAS Parameter Object.
+        used = location + "type" if "type" in available else f"{endpoint}|body|declared"
+    else:
+        used = location + "declared"
+    return sorted({used, *(location + key for key in checks if key in available)})
+
+
+def operation_elements(endpoint, spec):
+    ids = {f"{endpoint}|operation|success"}
+    if "security" in spec:
+        ids.add(f"{endpoint}|operation|security")
+    for param in spec.get("parameters", []):
+        location = f"{param['in']}.{param['name']}"
+        ids.add(f"{endpoint}|{location}|declared")
+        schemas = [param["schema"]] if "schema" in param else [s for _, s in media_schemas(param)]
+        for schema in schemas or [{}]:
+            ids.update(schema_elements(endpoint, location, schema, param.get("required") is True))
+    body = spec.get("requestBody") or {}
+    ids.update(required_body_elements(endpoint, body))
+    for media, schema in media_schemas(body):
+        ids.add(f"{endpoint}|{body_location(media)}|declared")
+        ids.update(schema_elements(endpoint, body_location(media), schema))
+    if "requestBody" in spec and not body.get("content"):
+        ids.add(f"{endpoint}|body|declared")
+    for status, response in (spec.get("responses") or {}).items():
+        if str(status).startswith("x-"):
+            continue
+        location = f"response.{status}"
+        ids.add(f"{endpoint}|{location}|declared")
+        for _, schema in media_schemas(response):
+            ids.update(schema_elements(endpoint, location, schema))
+    return ids

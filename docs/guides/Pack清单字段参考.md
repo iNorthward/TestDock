@@ -45,7 +45,7 @@
 | `identity_alias_policy` | 对象 | 别名来源策略；为空对象表示不使用。 |
 | `identity_password_policy` | 对象 | 密码策略。 |
 | `module_metadata` | 对象 | 案例模块名到展示元数据（如 label）的映射。 |
-| `e_series_role_map` | 对象数组 | 异常候选生成用的路径前缀到端角色映射；未声明时跨端候选保持未确认。 |
+| `e_series_role_map` | 对象数组 | 异常候选的路径前缀到端角色映射。每项可用 auth_headers 声明 token 或签名头、tenant_headers 声明租户头，两者分别为不区分大小写的头名数组，按该前缀的 auth_scheme 和 tenant_isolation 生效。 |
 | `e_series_public_path_segments` | 字符串数组 | 视为公开接口的路径片段。 |
 | `e_series_public_operations` | 字符串数组 | 逐接口声明的公开接口清单，写作 "GET /path" 或 "/path"（任意方法）；适用于公开与否没有路径规律的项目。 |
 | `candidate_profile` | 对象 | 候选生成器使用的项目约定；未声明的字段使用平台默认值。可用 scripts/candidate_profile.py --suggest 按 OAS 统计后核对填写。 |
@@ -122,6 +122,7 @@
 | `owner_id_params` | 表示数据归属的资源 id 参数名，用于水平越权候选；追加在通用归属名词之上。 |
 | `fuzzy_params` | 按模糊匹配生成筛选候选的参数名。 |
 | `exact_params` | 按精准匹配生成筛选候选的参数名。 |
+| `element_waivers` | 契约要素豁免。每项含 element（精确要素 ID 或完整匹配正则）和非空 reason；盘点时核对整份快照，未命中报错。 |
 | `active_write_path_words` | 路径中表示活跃写入数据的词；命中的对账候选附带稳定窗口或重试提醒。 |
 
 ## `wire_profile` 的字段

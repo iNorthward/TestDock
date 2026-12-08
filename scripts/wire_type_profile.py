@@ -611,6 +611,16 @@ def wire_candidates(operation: str, spec: dict, profile) -> tuple[list[dict], di
                 "confirmation": f"{note}；运行 python3 scripts/wire_type_profile.py --suggest 核对",
             }
         )
+    for candidate in out:
+        ids = set()
+        for entry in candidate.get("wireFields", []) + candidate.get("wireGaps", []):
+            for status in spec.get("responses", {}):
+                if str(status).startswith("2"):
+                    base = f"{operation}|response.{status}.{entry['path']}|"
+                    ids.add(base + "type")
+                    if candidate["kind"] == "wire_profile_gap" and "/" in entry["oasDeclared"]:
+                        ids.add(base + "format")
+        candidate["elements"] = sorted(ids)
     return out, mapping
 
 

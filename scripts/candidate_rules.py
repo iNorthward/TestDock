@@ -18,7 +18,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 
-from openapi_contract import resolve_schema, schema_issues, schema_type
+from openapi_contract import ELEMENT_CONSTRAINTS, resolve_schema, schema_issues, schema_type
 
 DEFAULT_PROFILE = {
     "page_params": ["current"],
@@ -35,6 +35,7 @@ DEFAULT_PROFILE = {
     "fuzzy_params": [],
     "exact_params": [],
     "active_write_path_words": [],
+    "element_waivers": [],
 }
 
 _LIST_FIELDS = {
@@ -133,6 +134,7 @@ class CandidateProfile:
     fuzzy_params: tuple = ()
     exact_params: tuple = ()
     active_write_path_words: tuple = ()
+    element_waivers: tuple = ()
     declared: frozenset = field(default_factory=frozenset)
 
     @property
@@ -154,6 +156,36 @@ class CandidateProfile:
         return out
 
 
+def waiver_pattern(element):
+    # Exact IDs may contain regex syntax such as |, {id} and [].
+    parts = element.split("|")
+    if (
+        len(parts) == 3
+        and re.fullmatch(r"[A-Z]+ /\S*", parts[0])
+        and re.fullmatch(r"(?:operation|(?:body|form|query|path|header|cookie|response)(?:\.[\w.\[\]-]+)?)", parts[1])
+        and parts[2] in (*ELEMENT_CONSTRAINTS, "required", "declared", "success", "security")
+    ):
+        return re.compile(re.escape(element))
+    return re.compile(element)
+
+
+def _element_waivers(value):
+    if not isinstance(value, list):
+        raise CandidateProfileError("candidate_profile.element_waivers 必须是数组")
+    for index, item in enumerate(value):
+        label = f"candidate_profile.element_waivers[{index}]"
+        if not isinstance(item, dict) or set(item) - {"element", "reason"}:
+            raise CandidateProfileError(f"{label} 只接受 element 和 reason")
+        for key in ("element", "reason"):
+            if not isinstance(item.get(key), str) or not item[key].strip():
+                raise CandidateProfileError(f"{label}.{key} 必须是非空字符串")
+        try:
+            waiver_pattern(item["element"])
+        except re.error as exc:
+            raise CandidateProfileError(f"{label}.element 正则无效: {exc}") from exc
+    return list(value)
+
+
 def build_profile(declarations=None) -> CandidateProfile:
     """合并所选 Pack 的 candidate_profile 声明；后声明的 Pack 覆盖同名字段。"""
     values = {key: (list(value) if isinstance(value, list) else value) for key, value in DEFAULT_PROFILE.items()}
@@ -166,7 +198,9 @@ def build_profile(declarations=None) -> CandidateProfile:
         for key, value in declaration.items():
             if key not in DEFAULT_PROFILE:
                 raise CandidateProfileError(f"candidate_profile 含未知字段 {key}；可用字段：{sorted(DEFAULT_PROFILE)}")
-            if key in _LIST_FIELDS:
+            if key == "element_waivers":
+                values[key] = _element_waivers(value)
+            elif key in _LIST_FIELDS:
                 if not isinstance(value, list) or any(not isinstance(item, str) or not item.strip() for item in value):
                     raise CandidateProfileError(f"candidate_profile.{key} 必须是非空字符串数组")
                 if key in _NON_EMPTY_FIELDS and not value:
@@ -388,6 +422,19 @@ def wire_policy(schema: dict) -> str | None:
     return None
 
 
+def field_info(name, fs, required):
+    return {
+        "name": name,
+        "type": schema_type(fs) or ("array" if fs.get("items") else "object" if fs.get("properties") else None),
+        "nullable": fs.get("nullable", False) or (isinstance(fs.get("type"), list) and "null" in fs["type"]),
+        "schema": fs,
+        "enum": fs.get("enum") if isinstance(fs.get("enum"), list) else None,
+        "format": fs.get("format"),
+        "required": required,
+        "wirePolicy": wire_policy(fs),
+    }
+
+
 def fields_of(schema: dict) -> list[dict]:
     """展开一个对象 schema 的字段清单：[{name,type,enum,format,required}]。
 
@@ -399,18 +446,7 @@ def fields_of(schema: dict) -> list[dict]:
     out = []
     for name, fs in (schema.get("properties") or {}).items():
         fs = resolve_schema(fs) if isinstance(fs, dict) else {}
-        out.append(
-            {
-                "name": name,
-                "type": schema_type(fs) or ("array" if fs.get("items") else "object" if fs.get("properties") else None),
-                "nullable": fs.get("nullable", False) or (isinstance(fs.get("type"), list) and "null" in fs["type"]),
-                "schema": fs,
-                "enum": fs.get("enum") if isinstance(fs.get("enum"), list) else None,
-                "format": fs.get("format"),
-                "required": name in required,
-                "wirePolicy": wire_policy(fs),
-            }
-        )
+        out.append(field_info(name, fs, name in required))
     return out
 
 
@@ -503,6 +539,7 @@ def walk_response(spec: dict, profile: CandidateProfile | None = None) -> dict |
         return {
             "kind": "file",
             "mediaTypes": media_types,
+            "schema": schema,
             "enveloped": False,
             "fields": [],
         }
@@ -819,6 +856,11 @@ KIND_META = {
     "contract_base": ("mechanical", "none", None),
     "page_envelope": ("mechanical", "none", None),
     "field_contract": ("mechanical", "baseline", _NO_ROWS),
+    "nested_field_contract": (
+        "mechanical",
+        "baseline",
+        "记录或数组为空、上级字段缺失或所需线型未确认，未观察到的检查返回 incomplete",
+    ),
     "array_contract": ("mechanical", "baseline", _NO_ROWS),
     "enum_field_contract": ("mechanical", "baseline", _NO_ROWS),
     "data_type": ("mechanical", "none", None),
@@ -849,6 +891,7 @@ KIND_META = {
     "cursor_advance": ("mechanical", "none", _NEED_PAGES),
     "combo_filter": ("confirm", "baseline", _NO_ROWS),
     "filter_unclassified": ("hint", "none", None),
+    "multi_value_match": ("confirm", "baseline", "取不到两个不同的样本值或不能完整核对并集时返回 incomplete"),
     # E
     "public_no_auth": ("mechanical", "none", None),
     "no_token": ("mechanical", "none", None),
@@ -876,12 +919,22 @@ KIND_META = {
     "method_not_allowed": ("confirm", "none", None),
     "wrong_content_type": ("mechanical", "none", None),
     "body_missing_required": ("mechanical", "none", None),
+    "body_missing": ("mechanical", "none", "缺少可核对的 validation 拒绝契约或无法省略整个正文时返回 incomplete"),
     "body_enum_violation": ("mechanical", "none", None),
     "body_type_violation": ("mechanical", "none", None),
     "body_number_boundary": ("mechanical", "none", None),
     "body_maxlength": ("mechanical", "none", None),
     "body_minlength": ("mechanical", "none", None),
     "body_pattern_violation": ("mechanical", "none", None),
+    "body_array_size": ("mechanical", "none", "缺少可核对的数组长度边界或拒绝契约时返回 incomplete"),
+    "body_array_unique": ("mechanical", "none", "取不到合法数组项、无法单独违反唯一性或缺少拒绝契约时返回 incomplete"),
+    "body_null_required": ("mechanical", "none", "缺少不可空约束或拒绝契约时返回 incomplete"),
+    "body_format_violation": ("mechanical", "none", "格式或拒绝契约未确认时返回 incomplete"),
+    "body_injection": ("confirm", "none", "缺少可独立核对的拒绝或原样写回契约时返回 incomplete"),
+    "param_maxlength": ("mechanical", "none", "缺少长度或拒绝契约时返回 incomplete"),
+    "param_minlength": ("mechanical", "none", "缺少长度或拒绝契约时返回 incomplete"),
+    "param_pattern_violation": ("mechanical", "none", "缺少模式或拒绝契约时返回 incomplete"),
+    "param_format_violation": ("mechanical", "none", "缺少格式或拒绝契约时返回 incomplete"),
     "duplicate_submit": ("confirm", "none", None),
     "request_schema_unresolved": ("hint", "none", None),
     # D
@@ -891,6 +944,16 @@ KIND_META = {
     "time_window_reconcile": ("confirm", "db", _NEED_DB),
     "record_fields_reconcile": ("confirm", "db", _NEED_DB),
     "aggregate_reconcile": ("confirm", "db", _NEED_DB),
+    # LIVE
+    "write_success": ("confirm", "none", "缺少必填输入示例、可用测试资源或成功契约时返回 incomplete"),
+    "write_response_contract": (
+        "mechanical",
+        "none",
+        "写请求未成功或缺少响应 schema、行样本、线型依据时返回 incomplete",
+    ),
+    "write_read_back": ("confirm", "baseline", "对应读接口、资源标识或一致性窗口未确认时返回 incomplete"),
+    "delete_then_not_found": ("confirm", "baseline", "缺少可删除的测试资源或无法确认不存在的口径时返回 incomplete"),
+    "write_persisted_db": ("confirm", "db", _NEED_DB),
 }
 
 # ---- 线型画像（Pack 的 wire_profile）：R 系列逐字段线型候选 ----
@@ -906,6 +969,20 @@ KIND_META.update(
     }
 )
 
+# A business assertion may lack an OAS element. Explicit status declarations can still link these candidates.
+ELEMENTLESS_REASONS = {
+    "cross_side": "跨角色权限矩阵由 Pack 确认，接口可能没有声明相应拒绝状态。",
+    "method_not_allowed": "未提供的方法没有 operation，要素关联取决于是否显式声明 405。",
+    "duplicate_submit": "重复写入与幂等业务语义独立于 OAS，接口可能没有声明冲突状态。",
+    "total_reconcile": "库内计数与接口统计口径需要独立的表和筛选映射。",
+    "sample_in_records": "库内样本与响应记录间的同一资源关系由项目确定。",
+    "record_fields_reconcile": "响应值与数据库列的等价关系由项目映射确定。",
+    "aggregate_reconcile": "数据库聚合公式与统计范围由业务口径确定。",
+    "write_read_back": "写入与读回同一资源属于跨接口关系，需独立确认。",
+    "delete_then_not_found": "另一个读接口在删除后的可见性取决于资源及删除语义。",
+    "write_persisted_db": "持久化效果需要表、列、资源标识和一致性窗口。",
+}
+
 # 请求不会到达写处理逻辑的候选；写接口上的其余候选都可能真的写入
 _NEVER_WRITES = frozenset({"method_not_allowed"})
 WRITE_RISK = "拒绝类写请求默认按 live 逐例放行；只有拿到「未落库」证据（库表或查询接口复核）才可改标 safe"
@@ -914,10 +991,24 @@ WRITE_RISK = "拒绝类写请求默认按 live 逐例放行；只有拿到「未
 # ---- 快照来源：不是从运行中的服务导出的快照，必填与枚举只能当提示 ----
 CONTRACT_SOURCE_KEY = "x-platform-contract-source"
 LOW_CONFIDENCE_NOTE = "快照来源低可信（{origin}）：{basis}取自源码或文档的声明，按实际接口确认后再断言"
-_REQUIRED_KINDS = frozenset({"missing_required", "body_missing_required"})
+_REQUIRED_KINDS = frozenset({"missing_required", "body_missing_required", "body_missing", "body_null_required"})
 # 声明边界（长度、数值范围、格式）也只是源码 / 文档里的声明
 _CONSTRAINT_KINDS = frozenset(
-    {"number_boundary", "body_number_boundary", "body_maxlength", "body_minlength", "body_pattern_violation"}
+    {
+        "number_boundary",
+        "body_number_boundary",
+        "body_maxlength",
+        "body_minlength",
+        "body_pattern_violation",
+        "body_array_size",
+        "body_array_unique",
+        "body_format_violation",
+        "body_null_required",
+        "param_maxlength",
+        "param_minlength",
+        "param_pattern_violation",
+        "param_format_violation",
+    }
 )
 _ENUM_KINDS = frozenset(
     {"enum_each_value", "enum_field_contract", "invalid_enum", "body_enum_violation", "enum_group_reconcile"}
@@ -942,12 +1033,17 @@ def use_contract_source(document) -> None:
 def declared_constraint_basis(candidate: dict) -> list[str]:
     """该候选的预期依赖快照声明的哪些约束：required（必填 / 必返）、enum（枚举取值）、constraint（边界与格式）。"""
     kind, basis = candidate.get("kind"), []
+    if kind == "write_response_contract":
+        return list(dict.fromkeys(b for clause in candidate["contracts"] for b in declared_constraint_basis(clause)))
     fields = [item for item in candidate.get("fields") or [] if isinstance(item, dict)]
     if kind in _REQUIRED_KINDS or candidate.get("requiredParams") or any(item.get("required") for item in fields):
         basis.append("required")
     if kind in _ENUM_KINDS or candidate.get("enum") or any(item.get("enum") for item in fields):
         basis.append("enum")
-    if kind in _CONSTRAINT_KINDS:
+    if kind in _CONSTRAINT_KINDS or (
+        kind == "nested_field_contract"
+        and any(set(f["checks"]) - {"type", "required", "nullable", "enum"} for f in fields)
+    ):
         basis.append("constraint")
     return basis
 
@@ -1004,6 +1100,8 @@ def finalize(series: str, candidates: list[dict], *, write: bool = False, gaps=N
                 tier = "confirm"
         if gap_note:
             candidate["uncertain"] = True
+            if "gapElements" in candidate:
+                candidate["gapElements"] = sorted(set(candidate["gapElements"]) | set(candidate["elements"]))
             candidate["inputGaps"] = list(dict.fromkeys([*(candidate.get("inputGaps") or []), *gaps]))
             candidate["confirmation"] = "；".join(filter(None, [candidate.get("confirmation"), gap_note]))
             if tier == "mechanical":
@@ -1011,6 +1109,8 @@ def finalize(series: str, candidates: list[dict], *, write: bool = False, gaps=N
         # 生成器判断这条候选需要先确认（如时间单位未知），不论系列都不放在可直接落地层
         if candidate.pop("confirmFirst", False) and tier == "mechanical":
             tier = "confirm"
+        if candidate.get("supersededBy") or candidate.get("compatibilityOnly"):
+            tier = "hint"
         if tier == "mechanical" and candidate.get("enumSource") in ("description", "unknown"):
             tier = "confirm"
         if tier == "mechanical" and series in ("R", "E") and candidate.get("uncertain"):
@@ -1019,10 +1119,10 @@ def finalize(series: str, candidates: list[dict], *, write: bool = False, gaps=N
         candidate["tier"] = tier
         candidate["sample"] = sample
         if incomplete_when:
-            candidate["incompleteWhen"] = incomplete_when
+            candidate.setdefault("incompleteWhen", incomplete_when)
         if write and candidate["kind"] not in _NEVER_WRITES:
             candidate["mode"] = "live"
-            candidate["writeRisk"] = WRITE_RISK
+            candidate["writeRisk"] = "正向写请求须逐例授权并确认测试资源及清理方式" if series == "LIVE" else WRITE_RISK
         else:
             candidate["mode"] = "safe"
     return candidates
@@ -1102,17 +1202,78 @@ E_ERROR_EXPECTATIONS = {
     "method_not_allowed": (("method_not_allowed",), None, True),
     "wrong_content_type": (("unsupported_media_type", "validation"), None, True),
     "body_missing_required": (("validation",), None, True),
+    "body_missing": (("validation",), None, True),
     "body_enum_violation": (("validation",), None, True),
     "body_type_violation": (("validation",), None, True),
     "body_number_boundary": (("validation",), None, True),
     "body_maxlength": (("validation",), "安全截断且未落库超长值", True),
     "body_minlength": (("validation",), None, True),
     "body_pattern_violation": (("validation",), None, True),
+    "body_array_size": (("validation",), None, True),
+    "body_array_unique": (("validation",), None, True),
+    "body_format_violation": (("validation",), None, True),
+    "body_null_required": (("validation",), None, True),
+    "body_injection": (("validation",), "自由文本按契约原样作为数据处理", False),
+    "param_maxlength": (("validation",), None, True),
+    "param_minlength": (("validation",), None, True),
+    "param_pattern_violation": (("validation",), None, True),
+    "param_format_violation": (("validation",), None, True),
     "duplicate_submit": (("conflict", "validation"), "幂等：返回首次结果且未重复生效", True),
 }
 # 只因「拒绝形态未知」才放在 confirm 层的 kind：契约声明了对应类别后可直接落地
 _CONTRACT_UPGRADES = frozenset({"method_not_allowed"})
 ERROR_CONTRACT_GAP = "error_contract 未声明 {categories} 类拒绝"
+
+# Only these documented rejection paths have an HTTP-status assertion. Keep
+# the status code distinct from any project-specific business code or layer.
+HTTP_ERROR_CATEGORIES = {
+    400: "validation",
+    401: "unauthenticated",
+    403: "forbidden",
+    404: "not_found",
+    405: "method_not_allowed",
+    409: "conflict",
+    415: "unsupported_media_type",
+    422: "validation",
+    429: "rate_limited",
+}
+_REJECTION_CATEGORY_BY_KIND = {
+    "no_token": "unauthenticated",
+    "bad_token": "unauthenticated",
+    "cross_side": "forbidden",
+    "cross_user": "forbidden",
+    "bad_tenant": "forbidden",
+    "resource_not_found": "not_found",
+    "method_not_allowed": "method_not_allowed",
+    "wrong_content_type": "unsupported_media_type",
+    "duplicate_submit": "conflict",
+}
+
+
+def link_rejection_statuses(endpoint, candidates, responses):
+    declared = {
+        str(code): HTTP_ERROR_CATEGORIES.get(int(code))
+        for code in responses
+        if re.fullmatch(r"[1-5][0-9]{2}", str(code))
+    }
+    for candidate in candidates:
+        expect = candidate.get("errorExpect")
+        if not expect or candidate.get("compatibilityOnly"):
+            continue
+        kind = candidate["kind"]
+        default_categories = E_ERROR_EXPECTATIONS[kind][0]
+        category = _REJECTION_CATEGORY_BY_KIND.get(kind)
+        if category is None and "validation" in default_categories:
+            category = "validation"
+        expected = set(expect["categories"])
+        if expected == set(default_categories):
+            expected.intersection_update([category])
+        statuses = sorted(code for code, semantic in declared.items() if semantic in expected)
+        if statuses:
+            candidate["declaredErrorStatuses"] = statuses
+            candidate["elements"] = sorted(
+                set(candidate["elements"]) | {f"{endpoint}|response.{code}|declared" for code in statuses}
+            )
 
 
 def error_expectation(kind: str, contract=None) -> dict | None:

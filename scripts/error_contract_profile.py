@@ -50,17 +50,7 @@ CODE_FIELD_HINTS = ("code", "errorCode", "error_code", "errCode", "status", "sta
 MESSAGE_FIELD_HINTS = ("msg", "message", "errorMsg", "errorMessage", "error_message", "error", "detail")
 SUCCESS_FIELD_HINTS = ("success", "ok")
 # HTTP 状态的标准语义（RFC 9110 / 6585）；不含任何项目业务码
-HTTP_CATEGORY = {
-    400: "validation",
-    401: "unauthenticated",
-    403: "forbidden",
-    404: "not_found",
-    405: "method_not_allowed",
-    409: "conflict",
-    415: "unsupported_media_type",
-    422: "validation",
-    429: "rate_limited",
-}
+HTTP_CATEGORY = rules.HTTP_ERROR_CATEGORIES
 NON_JSON = "<non-json>"
 NO_BODY = "<no-body>"
 
