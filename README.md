@@ -4,9 +4,9 @@
 
 # TestDock
 
-**面向多项目的本地 API 测试与验收平台**
+**本地 API 测试与验收平台**
 
-各项目独立管理认证、契约和用例，在同一套工作台执行测试、对比回归结果。
+每个业务项目使用一份独立的 TestDock，在自己的工作台运行用例、对比回归结果。
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-16a34a.svg)](LICENSE)
 ![Python 3.9+](https://img.shields.io/badge/python-3.9%2B-3776ab.svg)
@@ -51,14 +51,14 @@ test -f .env.local || cp .env.example .env.local
 
 ## 什么时候适合用 TestDock
 
-- **多个项目共用测试工具**。每个项目用一个 Pack 保存认证、接口契约、用例和数据配置。平台进程一次只加载一个 Pack。并行运行时为各项目分配独立的环境文件、端口和数据目录。
+- **项目需要独立的测试环境**。项目通过自己的 Pack 管理认证、接口契约和用例。每个工作台进程只加载一个 Pack，使用独立的环境文件、端口和数据目录。
 - **接口契约经常变动**。从 OpenAPI 规划只读契约、筛选覆盖、数据对账和异常处理等候选用例。候选需要补齐样本和断言，才能用于验收。
 - **需要解释回归差异**。工作台区分通过、失败、跳过和未完成，支持对比两次运行，也能找出时而通过、时而失败的用例。
 - **团队有 AI 编码代理参与**。用 [接入手册](docs/onboarding/AGENT_INTEGRATION.md) 组织项目资产，用 [长任务门禁](agent-gate/README.md) 记录测试范围、证据和未完成项。
 
 ## 接入项目
 
-在项目根目录创建一个独立的离线示例 `sample_app`，先确认新项目能够加载和执行。
+在为该项目准备的 TestDock 副本根目录下，生成离线示例 Pack `sample_app`，验证用例能否加载和执行。
 
 ```sh
 python3 scripts/create_project_pack.py --id sample_app --name '示例应用' --port 8802

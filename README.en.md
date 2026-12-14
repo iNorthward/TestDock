@@ -4,9 +4,9 @@
 
 # TestDock
 
-**A local API testing and acceptance platform for teams with multiple projects**
+**A local API testing and acceptance platform**
 
-Keep authentication, API contracts and test cases in each project. Run tests and compare results in one workbench.
+Each project runs its own copy of TestDock. Use the project's workbench to run tests and compare results across runs.
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-16a34a.svg)](LICENSE)
 ![Python 3.9+](https://img.shields.io/badge/python-3.9%2B-3776ab.svg)
@@ -51,14 +51,14 @@ If port 8801 is busy, set `PLATFORM_PANEL_PORT` in `.env.local`, start the serve
 
 ## When to use TestDock
 
-- **Share tooling across projects.** Each project has a Pack with its own authentication, contracts, cases and data settings. Each process loads one Pack. Give concurrent projects separate environment files, ports and data directories.
+- **Give a project its own test environment.** The project's Pack manages authentication, API contracts and test cases. Each workbench process loads one Pack and uses a separate environment file, port and data directory.
 - **Keep tests aligned with API changes.** Use OpenAPI to plan coverage for read-only contracts, filters, data reconciliation and error handling. Add fixtures and assertions before using a candidate as an acceptance test.
 - **Investigate regressions.** Compare two runs, identify flaky tests and distinguish skipped or incomplete cases from passes and failures.
 - **Work with coding agents.** Follow the [integration guide](docs/onboarding/AGENT_INTEGRATION.md) and use the [task gate](agent-gate/README.md) to track scope, evidence and unfinished checks.
 
 ## Add a project
 
-Generate an offline Pack called `sample_app` from the repository root and verify that it loads and runs.
+From the root of the project's own copy of TestDock, generate an offline sample Pack called `sample_app` and verify that its test case loads and runs.
 
 ```sh
 python3 scripts/create_project_pack.py --id sample_app --name 'Sample App' --port 8802
