@@ -122,7 +122,6 @@ class GateCase(unittest.TestCase):
         return "file:artifacts/" + name
 
 
-
 class GateTest(GateCase):
     # ------------------------------------------------------------ 钩子
 

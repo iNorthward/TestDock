@@ -5,7 +5,6 @@
 
 import json
 import sqlite3
-import subprocess
 import sys
 import time
 import unittest
@@ -35,9 +34,7 @@ class ProbeCase(GateCase):
             {"id": "CASE-C", "desc": "C"},
         ]
         script = self.root / "fake_affected.py"
-        script.write_text(
-            "import sys\nprint(%r)\nsys.exit(%d)\n" % (json.dumps({"must_run": cases}), exit_code)
-        )
+        script.write_text("import sys\nprint(%r)\nsys.exit(%d)\n" % (json.dumps({"must_run": cases}), exit_code))
         config = json.loads(self.config_path.read_text())
         config["sources"]["src"]["affected"] = [sys.executable, str(script), "{from}..{to}"]
         self.config_path.write_text(json.dumps(config))
@@ -90,7 +87,10 @@ class HighRiskTest(ProbeCase):
         late.parent.mkdir()
         late.write_bytes(self.db.read_bytes())
         late_id = self.record("passed", {"CASE-B": "passed"}, db=late)
-        self.assertIn("不是平台运行历史库", self.deny("done", "A", "--result", "pass", "--evidence", "run:data/forge/run_history.db#%d" % late_id))
+        self.assertIn(
+            "不是平台运行历史库",
+            self.deny("done", "A", "--result", "pass", "--evidence", "run:data/forge/run_history.db#%d" % late_id),
+        )
         # 正规库写成 # 形式仍然可以
         good = self.record("passed", {"X": "passed"})
         self.ok("done", "A", "--result", "pass", "--evidence", "run:data/p/run_history.db#%d" % good)
@@ -134,7 +134,9 @@ class HighRiskTest(ProbeCase):
         self.assertIn("和这一项无关", self.deny("done", "ALL", "--result", "pass", "--evidence", "run:%d" % unrelated))
         # 报通过但自己的案例在证据里是失败的
         bad = self.record("passed", {"CASE-B": "failed", "CASE-Z": "passed"})
-        self.assertIn("案例 CASE-B 的状态是 failed", self.deny("done", "C2", "--result", "pass", "--evidence", "run:%d" % bad))
+        self.assertIn(
+            "案例 CASE-B 的状态是 failed", self.deny("done", "C2", "--result", "pass", "--evidence", "run:%d" % bad)
+        )
         good = self.record("passed", {"CASE-B": "passed"})
         self.ok("done", "C2", "--result", "pass", "--evidence", "run:%d" % good)
 
@@ -267,7 +269,9 @@ class EscapeTest(ProbeCase):
         self.config_path.write_text(json.dumps(config))
         self.assertEqual(self.hook()[0], 2)  # 8d：上限仍是开始时的 3
         (self.root / "agent-gate" / "README.md").write_text("x")
-        self.assertIn("必须放在这些目录下", self.deny("done", "A", "--result", "pass", "--evidence", "file:agent-gate/README.md"))
+        self.assertIn(
+            "必须放在这些目录下", self.deny("done", "A", "--result", "pass", "--evidence", "file:agent-gate/README.md")
+        )
         self.assertIn("停止原因只能是", self.deny("block", "A", "--reason", "lazy", "--detail", "随便写写的"))
         status = self.ok("status")
         self.assertIn("project.json 在任务进行中被改过", status)
@@ -376,7 +380,9 @@ class MediumLowTest(ProbeCase):
 
     def test_v9_skip_affected_only_when_it_really_fails(self):
         self.affected()
-        err = self.deny("start", "--goal", "验收", "--range", "%s..HEAD" % self.c0, "--skip-affected", "影响分析命令故障")
+        err = self.deny(
+            "start", "--goal", "验收", "--range", "%s..HEAD" % self.c0, "--skip-affected", "影响分析命令故障"
+        )
         self.assertIn("能正常运行，不能用 --skip-affected", err)
         self.affected(exit_code=3)
         self.ok("start", "--goal", "验收", "--range", "%s..HEAD" % self.c0, "--skip-affected", "影响分析命令故障")
@@ -541,13 +547,31 @@ class PayDockFeedbackTest(ProbeCase):
         self.ok("add", "B", "键值")
         rows = self.root / "artifacts" / "codes.json"
         rows.write_text(json.dumps([{"case": "R01", "code": 403}, {"case": "R02", "code": 401}]))
-        self.ok("done", "A", "--result", "pass", "--evidence", self.evidence_file(), "--detail-json", "artifacts/codes.json")
-        self.ok("done", "B", "--result", "pass", "--evidence", self.evidence_file("b.json"),
-                "--kv", "拒绝码=2003", "--kv", "耗时=31m")
-        self.assertIn("不是合法 JSON", self.deny("done", "B", "--result", "pass", "--evidence",
-                                                self.evidence_file("c.json"), "--detail-json", "{坏"))
-        self.assertIn("key=value", self.deny("done", "B", "--result", "pass", "--evidence",
-                                             self.evidence_file("d.json"), "--kv", "没有等号"))
+        self.ok(
+            "done", "A", "--result", "pass", "--evidence", self.evidence_file(), "--detail-json", "artifacts/codes.json"
+        )
+        self.ok(
+            "done",
+            "B",
+            "--result",
+            "pass",
+            "--evidence",
+            self.evidence_file("b.json"),
+            "--kv",
+            "拒绝码=2003",
+            "--kv",
+            "耗时=31m",
+        )
+        self.assertIn(
+            "不是合法 JSON",
+            self.deny(
+                "done", "B", "--result", "pass", "--evidence", self.evidence_file("c.json"), "--detail-json", "{坏"
+            ),
+        )
+        self.assertIn(
+            "key=value",
+            self.deny("done", "B", "--result", "pass", "--evidence", self.evidence_file("d.json"), "--kv", "没有等号"),
+        )
         self.assertIn("拒绝码：2003", self.ok("status", "--verbose"))
         summary = self.ok("finish")
         self.assertIn("| case | code |", summary)

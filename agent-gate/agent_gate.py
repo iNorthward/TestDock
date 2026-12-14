@@ -301,9 +301,7 @@ def unended_starts(config: dict, current_id=None) -> list:
     """验收记录里开始了、却没有 finish/abort 记录的门禁任务（不含进行中的那个）。"""
     entries = ledger_entries(config)
     ended = {e.get("run") for e in entries if e.get("kind") in ("gate", "abort", "finish")}
-    return [
-        e for e in entries if e.get("kind") == "start" and e.get("run") not in ended and e.get("run") != current_id
-    ]
+    return [e for e in entries if e.get("kind") == "start" and e.get("run") not in ended and e.get("run") != current_id]
 
 
 def log_hook_error(config: dict, where: str, error) -> None:
@@ -645,8 +643,13 @@ def item_attempts(item: dict) -> list:
         return attempts
     if item.get("status") == "done":
         return [
-            {"at": item.get("done_at"), "result": item.get("result"), "evidence": item.get("evidence") or [],
-             "note": item.get("detail"), "details": item.get("details")}
+            {
+                "at": item.get("done_at"),
+                "result": item.get("result"),
+                "evidence": item.get("evidence") or [],
+                "note": item.get("detail"),
+                "details": item.get("details"),
+            }
         ]
     return []
 
@@ -663,7 +666,9 @@ def load_details(raw_json, pairs) -> object:
     details = None
     if raw_json:
         text = raw_json
-        candidate = project_path(raw_json) if len(raw_json) < 1024 and not raw_json.lstrip().startswith(("{", "[")) else None
+        candidate = (
+            project_path(raw_json) if len(raw_json) < 1024 and not raw_json.lstrip().startswith(("{", "[")) else None
+        )
         if candidate is not None:
             if not candidate.is_file():
                 raise GateError("--detail-json 既不是 JSON 也不是存在的文件：%s" % raw_json)
@@ -695,12 +700,17 @@ def render_details(details, indent: str = "  ") -> list:
     if not details:
         return []
     if isinstance(details, dict):
-        return ["%s- %s：%s" % (indent, k, json.dumps(v, ensure_ascii=False) if isinstance(v, (dict, list)) else v)
-                for k, v in details.items()]
+        return [
+            "%s- %s：%s" % (indent, k, json.dumps(v, ensure_ascii=False) if isinstance(v, (dict, list)) else v)
+            for k, v in details.items()
+        ]
     columns = []
     for row in details:
         columns += [k for k in row if k not in columns]
-    cell = lambda v: str(json.dumps(v, ensure_ascii=False) if isinstance(v, (dict, list)) else v).replace("|", "\\|")
+
+    def cell(v):
+        return str(json.dumps(v, ensure_ascii=False) if isinstance(v, (dict, list)) else v).replace("|", "\\|")
+
     lines = [indent + "| " + " | ".join(columns) + " |", indent + "|" + "---|" * len(columns)]
     lines += [indent + "| " + " | ".join(cell(row.get(c, "")) for c in columns) + " |" for row in details[:30]]
     if len(details) > 30:
@@ -722,7 +732,11 @@ def check_run(config: dict, run: dict) -> list:
         elif item["status"] == "running":
             problems.append(
                 "%s 等待中：已运行 %s%s。在工具调用里等它跑完（例如轮询平台），跑完用 `done` 登记，不要结束会话"
-                % (label, minutes_since(item.get("running_since")), "（%s）" % item["running_note"] if item.get("running_note") else "")
+                % (
+                    label,
+                    minutes_since(item.get("running_since")),
+                    "（%s）" % item["running_note"] if item.get("running_note") else "",
+                )
             )
         elif item["status"] == "done":
             if not item["evidence"]:
@@ -983,7 +997,9 @@ def render_pending(data: dict, brief: bool = False) -> str:
         )
     gap_lines = []
     if data.get("open_gaps"):
-        gap_lines.append("上次验收点之后有 %d 次门禁任务没有 ✅，验收点没有推进，缺口还没结清：" % len(data["open_gaps"]))
+        gap_lines.append(
+            "上次验收点之后有 %d 次门禁任务没有 ✅，验收点没有推进，缺口还没结清：" % len(data["open_gaps"])
+        )
         gap_lines += [render_gap(e) for e in data["open_gaps"][-5:]]
     if not data["commits"]:
         return "\n".join(["【%s】" % name] + gap_lines) if gap_lines else ""
@@ -1183,7 +1199,13 @@ def gate_alerts(config: dict, mark_shown: bool = True) -> list:
             fresh.append(key)
             alerts.append(
                 "【⚠️ 门禁任务被作废】%s（%s）于 %s 作废：%s；用户原话：%s"
-                % (entry.get("run"), entry.get("goal"), entry.get("finished_at"), entry.get("reason"), entry.get("user_quote"))
+                % (
+                    entry.get("run"),
+                    entry.get("goal"),
+                    entry.get("finished_at"),
+                    entry.get("reason"),
+                    entry.get("user_quote"),
+                )
             )
         elif entry.get("kind") == "gate" and entry.get("forced"):
             fresh.append(key)
@@ -1570,15 +1592,26 @@ def cmd_done(config: dict, args) -> str:
         attempts = item_attempts(item)
         attempts.append({"at": now(), "result": args.result, "evidence": evidence, "note": note, "details": details})
         item.update(
-            status="done", result=args.result, evidence=evidence, detail=note, details=details, done_at=now(),
-            attempts=attempts, running_since=None, running_note=None,
+            status="done",
+            result=args.result,
+            evidence=evidence,
+            detail=note,
+            details=details,
+            done_at=now(),
+            attempts=attempts,
+            running_since=None,
+            running_note=None,
         )
 
     run = mutate(config, change)
     item = run["items"][args.id]
     times = len(item["attempts"])
     return "已登记 [%s] 第 %d 次结果（%s）%s。还剩 %d 项。" % (
-        args.id, times, args.result, "，以这次为准，之前的结果保留在记录里" if times > 1 else "", pending_count(run)
+        args.id,
+        times,
+        args.result,
+        "，以这次为准，之前的结果保留在记录里" if times > 1 else "",
+        pending_count(run),
     )
 
 
@@ -1592,7 +1625,8 @@ def cmd_running(config: dict, args) -> str:
 
     run = mutate(config, change)
     return "已标记 [%s] 进行中。跑完用 `done` 登记；等待时留在工具调用里轮询，不要结束会话。还剩 %d 项。" % (
-        args.id, pending_count(run)
+        args.id,
+        pending_count(run),
     )
 
 
@@ -1645,9 +1679,7 @@ def render_status(config: dict, run: dict, header: str = None, verbose: bool = F
     )
     forced = run.get("forced_stop")
     if forced:
-        lines.append(
-            "⚠️ 强制停止：%s 达到拦截上限，停止钩子之后不再拦截。当时剩余的问题：" % fmt_time(forced["at"])
-        )
+        lines.append("⚠️ 强制停止：%s 达到拦截上限，停止钩子之后不再拦截。当时剩余的问题：" % fmt_time(forced["at"]))
         lines += ["  - " + p for p in (forced.get("problems") or [])[:20]]
     drift = config_drift(outer, run)
     if drift:
@@ -1659,8 +1691,12 @@ def render_status(config: dict, run: dict, header: str = None, verbose: bool = F
             if info.get("existing") or info.get("suspects"):
                 lines.append(
                     "源项目 %s 工作区已有 %d 处改动（已记入基线，不算本任务改的）%s；明细用 `%s status --verbose`"
-                    % (name, len(info.get("existing") or []),
-                       "，⚠️ 其中 %d 处疑似上一任务遗留" % len(info["suspects"]) if info.get("suspects") else "", CMD)
+                    % (
+                        name,
+                        len(info.get("existing") or []),
+                        "，⚠️ 其中 %d 处疑似上一任务遗留" % len(info["suspects"]) if info.get("suspects") else "",
+                        CMD,
+                    )
                 )
             continue
         if info.get("existing"):
@@ -1764,9 +1800,7 @@ def summary_markdown(config: dict, run: dict, problems: list) -> str:
             "**强制结束**：还有 %d 个条件没满足就结束了（见下）。用户原话：%s" % (len(problems), forced["user_quote"])
         )
     if run.get("forced_stop"):
-        attention.append(
-            "**门禁曾被强制停止**：%s 达到拦截上限后停止钩子不再拦截" % fmt_time(run["forced_stop"]["at"])
-        )
+        attention.append("**门禁曾被强制停止**：%s 达到拦截上限后停止钩子不再拦截" % fmt_time(run["forced_stop"]["at"]))
     drift = config_drift(outer, run)
     if drift:
         attention.append("project.json 在任务进行中被改过（%s）；本任务按开始时的配置检查" % "、".join(drift))
@@ -1836,7 +1870,8 @@ def summary_markdown(config: dict, run: dict, problems: list) -> str:
     affected = run.get("affected") or {}
     if affected.get("skipped"):
         attention.append(
-            "影响分析被跳过：%s%s" % (affected["skipped"], "（当时的报错：%s）" % affected["error"][-300:] if affected.get("error") else "")
+            "影响分析被跳过：%s%s"
+            % (affected["skipped"], "（当时的报错：%s）" % affected["error"][-300:] if affected.get("error") else "")
         )
     attention += problems
     out.append("**需关注**")
@@ -1847,14 +1882,23 @@ def summary_markdown(config: dict, run: dict, problems: list) -> str:
         if i["status"] != "done":
             continue
         attempts = item_attempts(i)
-        ev = lambda a: "、".join("%s:%s" % (e["type"], e["value"]) for e in a["evidence"])
+
+        def ev(a):
+            return "、".join("%s:%s" % (e["type"], e["value"]) for e in a["evidence"])
+
         done_lines.append("- [%s] %s：%s；证据 %s" % (i["id"], i["title"], i["result"], ev(attempts[-1])))
         if len(attempts) > 1:
             done_lines.append("  - 历次结果（按时间，以最后一次为准）：")
             for n, a in enumerate(attempts, 1):
                 done_lines.append(
                     "    %d. %s %s；证据 %s%s"
-                    % (n, fmt_time(a["at"]) if a.get("at") else "?", a["result"], ev(a), "；" + a["note"] if a.get("note") else "")
+                    % (
+                        n,
+                        fmt_time(a["at"]) if a.get("at") else "?",
+                        a["result"],
+                        ev(a),
+                        "；" + a["note"] if a.get("note") else "",
+                    )
                 )
                 done_lines += render_details(a.get("details"), "       ")
         elif attempts[-1].get("details"):
@@ -2470,7 +2514,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--result", required=True, choices=RESULTS)
     p.add_argument("--evidence", required=True, nargs="+", metavar="KIND:VALUE")
     p.add_argument("--note", help="说明；结果是 fail/incomplete 时必填")
-    p.add_argument("--detail-json", metavar="JSON|FILE", help="结构化明细：JSON 对象或对象列表（列表按表格列进总结），可写文件路径")
+    p.add_argument(
+        "--detail-json", metavar="JSON|FILE", help="结构化明细：JSON 对象或对象列表（列表按表格列进总结），可写文件路径"
+    )
     p.add_argument("--kv", action="append", metavar="KEY=VALUE", help="结构化明细的一个键值，可多次")
 
     p = sub.add_parser("running", help="标记一项正在跑（长时间运行的案例），钩子显示等待中")
@@ -2562,7 +2608,9 @@ def main(argv=None) -> int:
     try:
         config = load_config()
     except (OSError, ValueError) as error:
-        print("agent-gate/project.json 读不了：%s。把它恢复成合法 JSON（git diff 看改了什么）。" % error, file=sys.stderr)
+        print(
+            "agent-gate/project.json 读不了：%s。把它恢复成合法 JSON（git diff 看改了什么）。" % error, file=sys.stderr
+        )
         return 1
     try:
         output = COMMANDS[args.command](config, args)
