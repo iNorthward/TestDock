@@ -1,1 +1,14 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="测试平台"><rect width="128" height="128" rx="28" fill="#2563eb"/><path d="M39 94V34h29c18 0 27 8 27 23S86 80 68 80H54v14zm15-29h14c8 0 12-3 12-8s-4-8-12-8H54z" fill="white"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="TestDock">
+  <title>TestDock</title>
+  <defs>
+    <linearGradient id="navy" x2=".25" y2="1">
+      <stop stop-color="#222e50"/><stop offset="1" stop-color="#090f22"/>
+    </linearGradient>
+    <linearGradient id="aqua" x1="0" y1=".4" x2=".9" y2=".8">
+      <stop stop-color="#62ffcd"/><stop offset="1" stop-color="#19d7f5"/>
+    </linearGradient>
+  </defs>
+  <rect width="128" height="128" rx="30" fill="url(#navy)"/>
+  <path fill="#fff" d="M22 28h55L66 47H54v32.5l-20 12V47H11z"/>
+  <path fill="url(#aqua)" d="M85.5 29.5C103 33 114 46.3 114 64c0 21-16 36-39 36H34l32-19h9c11.2 0 18-7 18-17 0-9.5-7-17-18-17z"/>
+</svg>

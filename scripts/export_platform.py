@@ -57,6 +57,8 @@ SUPPORT_FILES = (
 )
 # Shipped with the maintained source, but not required of an older original release.
 STYLE_GATE_FILES = ("scripts/check_style.sh", "pyproject.toml", "requirements-dev.txt")
+# Open-source front matter: also shipped only with the maintained source.
+COMMUNITY_FILES = ("LICENSE", "CONTRIBUTING.md", "README.en.md")
 MANIFEST_SCHEMA = "resources/pack.schema.json"
 
 
@@ -99,6 +101,7 @@ def _source_inputs(source):
                 *read_json(source / CORE_INVENTORY),
                 *SUPPORT_FILES,
                 *STYLE_GATE_FILES,
+                *COMMUNITY_FILES,
                 MANIFEST_SCHEMA,
                 *tests,
                 "test-platform/ui-scenes.html",
@@ -108,6 +111,7 @@ def _source_inputs(source):
                 *_tree_files(source, "docs/architecture"),
                 *_tree_files(source, "docs/onboarding"),
                 *_tree_files(source, "docs/guides"),
+                *_tree_files(source, "docs/images"),
                 *_tree_files(source, "docs/reports/mature-foundation"),
                 *_tree_files(source, "docs/reports/six-improvements"),
                 *_tree_files(source, "examples/demo_pack"),

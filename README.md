@@ -1,23 +1,64 @@
-# TestDock · 测试平台
+<div align="center">
 
-供任意业务项目接入的独立测试与诊断平台。Core 提供案例目录、执行互斥、后台任务、结果与历史、通用 HTTP、契约校验、可选资源池和界面主题；业务认证、接口规则、数据、契约和案例由项目 Pack 提供。
+<img src="assets/icons/favicon.svg" width="88" height="88" alt="TestDock">
 
-## 快速体验
+# TestDock
 
-支持 macOS 与 Linux；Windows 当前不支持（文件锁和进程隔离依赖 POSIX）。需要 Python 3.9+；JavaScript 回归需要 Node.js 20+。离线 demo 无需数据库或真实账号。
+**面向多项目的本地 API 测试与验收平台**
+
+各项目独立管理认证、契约和用例，在同一套工作台执行测试、对比回归结果。
+
+[![License: MIT](https://img.shields.io/badge/license-MIT-16a34a.svg)](LICENSE)
+![Python 3.9+](https://img.shields.io/badge/python-3.9%2B-3776ab.svg)
+![macOS | Linux](https://img.shields.io/badge/platform-macOS%20%7C%20Linux-52525b.svg)
+
+[English](README.en.md) · [快速开始](#快速开始) · [接入项目](#接入项目) · [文档](#文档)
+
+</div>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/workbench-dark.png">
+    <img src="docs/images/workbench.png" width="900" alt="TestDock 工作台。离线用例 DEMO-R01 已通过，预期结果为 status=ready。">
+  </picture>
+</p>
+
+## 快速开始
+
+先用内置的离线示例跑一条用例。下载代码后，无需安装 Python 第三方包、配置业务账号或连接外部数据库。
+
+**运行环境**　macOS 或 Linux，Python 3.9+、Bash、`curl`、`lsof`、`ps` 和 `seq`。下方命令用 Git 下载代码，已有源码可直接从项目根目录启动。
 
 ```sh
+git clone https://github.com/iNorthward/TestDock.git
+cd TestDock
 test -f .env.local || cp .env.example .env.local
 ./start.sh start
-./start.sh status
-./stop.sh
 ```
 
-默认打开 http://localhost:8801/，选择 DEMO-R01 运行本地 mock。`/insights?tab=history` 查看运行历史。配置在本项目 `.env.local`，示例在 `.env.example`。每个 Pack 使用独立数据目录、环境文件和端口。
+1. 打开 [本地工作台](http://localhost:8801/)，在侧栏选择 **Demo · 离线只读样例**。
+2. 找到 `DEMO-R01`，单击 **执行**。看到 `passed`，说明模拟的 `GET /health` 返回 HTTP 200 和 `status=ready`。
+3. 再执行一次，打开 [回归历史](http://localhost:8801/insights?tab=history)，单击 **对比两次执行**，查看用例状态、断言和契约变化。
+
+示例只读取本地模拟数据。要验证真实服务，需要接入该项目的接口和断言。
+
+```sh
+./start.sh status   # 查看示例服务状态
+./stop.sh           # 停止示例服务
+```
+
+如果 8801 已占用，在 `.env.local` 中修改 `PLATFORM_PANEL_PORT`，重新启动后使用终端显示的地址。
+
+## 什么时候适合用 TestDock
+
+- **多个项目共用测试工具**。每个项目用一个 Pack 保存认证、接口契约、用例和数据配置。平台进程一次只加载一个 Pack。并行运行时为各项目分配独立的环境文件、端口和数据目录。
+- **接口契约经常变动**。从 OpenAPI 规划只读契约、筛选覆盖、数据对账和异常处理等候选用例。候选需要补齐样本和断言，才能用于验收。
+- **需要解释回归差异**。工作台区分通过、失败、跳过和未完成，支持对比两次运行，也能找出时而通过、时而失败的用例。
+- **团队有 AI 编码代理参与**。用 [接入手册](docs/onboarding/AGENT_INTEGRATION.md) 组织项目资产，用 [长任务门禁](agent-gate/README.md) 记录测试范围、证据和未完成项。
 
 ## 接入项目
 
-首次使用可先读[面向维护者的上手说明](docs/onboarding/HUMAN_QUICKSTART.md)。Agent 从[快速接入入口](docs/onboarding/QUICKSTART.md)与[完整接入手册](docs/onboarding/AGENT_INTEGRATION.md)开始，先生成一个独立的离线项目骨架：
+在项目根目录创建一个独立的离线示例 `sample_app`，先确认新项目能够加载和执行。
 
 ```sh
 python3 scripts/create_project_pack.py --id sample_app --name '示例应用' --port 8802
@@ -25,64 +66,65 @@ python3 scripts/verify_project_pack.py --pack sample_app --mock-smoke
 PLATFORM_ENV_FILE=.env.sample_app ./start.sh start
 ```
 
-骨架先验收通过，再把项目自己的认证、响应信封、transport、契约和受影响案例接进 Pack，无需修改 Core。生成器不修改真实主业务项目、不复制凭据、不调用网络。常用变体：
-
-- 已有审阅过的只读 GET 契约：加 `--http-contract <契约文件>`，直接生成认证、HTTP 请求和原始 JSON 断言。
-- Pack 放在业务仓库而不是平台仓库：加 `--packs-root <业务仓库>/packs`，此后用 `PLATFORM_PACKS_ROOT` 指向它。
-- 交付前的端到端自检：`python3 scripts/accept_project_integration.py --report /tmp/integration.json`，只使用本机合成服务。
-
-## 日常检查
+验证输出中的 `mockPassed` 应为 `SAMPLE_APP-R01`。打开 [示例应用](http://localhost:8802/) 即可运行这条用例。停止该项目时使用同一个环境文件。
 
 ```sh
-bash scripts/check.sh --group execution --group execution-ui
+PLATFORM_ENV_FILE=.env.sample_app ./start.sh stop
 ```
 
-`check.sh` 先跑静态门禁，再跑所选回归组的离线测试；`--group` 换成受改动影响的组。静态门禁依次检查中性发行、Core/Pack 隔离、案例目录结构、代码风格、回归清单和发行摘要清单。
+生成器会在 `packs/sample_app/` 写入代码，在根目录创建 `.env.sample_app`。请保留本地配置，不要提交真实凭据。
 
-- 不执行全量业务案例。选测组叠加覆盖全部测试模块时门禁会拒绝，应缩小 `--group` / `--file` 范围。
-- 代码风格用 ruff，首次使用在隔离虚拟环境执行 `pip install -r requirements-dev.txt`；格式问题用 `python3 -m ruff format .` 修复。`packs/` 下的业务代码和文档示例不在检查范围内。
-- 改了源码后发行摘要清单会过期，审阅改动后运行 `python3 scripts/export_platform.py --seal-source`。
-- 可选的提交前检查：`ln -s ../../scripts/pre-commit.sh .git/hooks/pre-commit`，只跑静态门禁。
-- 离线回归在禁网沙箱里运行。需要本机回环端口的测试登记在 `resources/targeted-regression.json` 的 `loopback_tests`：第一阶段跳过它们，随后在只放行 localhost 的第二阶段沙箱里自动重跑，结果写在报告的 `loopbackPhase`。仍未执行的跳过逐项列在 `unresolvedSkips`，跳过不计为通过。新增此类测试时，用 `PLATFORM_OFFLINE_CONTEXT` 且 `PLATFORM_OFFLINE_LOOPBACK` 不为 1 作为跳过条件，并登记 id 和原因。端到端验收 `accept_project_integration.py` 与 `accept_foundation_extensions.py` 仍需单独运行（都只用本机合成服务）。回环测试和端到端验收会导出平台副本，发行摘要清单过期时会以“摘要不匹配”报错，先刷新摘要再运行。
-- 需要数据库能力时在隔离虚拟环境安装 `requirements.txt`，见[数据库连接池指南](docs/guides/数据库连接池.md)；业务 Pack 的依赖由 Pack 自己声明。
+- 已有经确认的只读 GET 接口时，可参考 [契约模板](examples/http_pack_template/contract.example.json)，为新 Pack 指定 `--http-contract`。模板支持配置请求头和原始 JSON 类型检查。
+- 希望把用例留在业务仓库时，用 `--packs-root` 指定该仓库下的 `packs/`。生成器会在那里写入 Pack。验证时还需设置 `PLATFORM_PACKS_ROOT`，详见 [接入步骤](docs/onboarding/QUICKSTART.md)。
 
-门禁的完整规则见[平台执行隔离与任务规范](docs/architecture/平台执行隔离与任务规范.md)的“定向回归门禁”。
+## 工作原理
 
-## 结果与安全要点
+```mermaid
+flowchart LR
+    UI["本地工作台"] --> Core["TestDock Core"]
+    Core --> Pack["项目 Pack"]
+    Pack --> Mock["本地模拟数据"]
+    Pack --> API["被测 API"]
+```
 
-- 案例结果只有四种：passed 通过，failed 失败，skipped 跳过，incomplete 缺条件未完成。未执行和未完成不算通过。
-- mock 与真实业务验证分开记录，mock 通过不代表真实接口已验证。
-- 面板只监听回环地址，API 请求须带会话 token；写操作还需要启动环境与请求两处显式确认。细节见[面板请求保护](docs/architecture/平台执行隔离与任务规范.md)。
-- 执行请求按 `requestId` 去重，重试不会重放业务操作；结果未知时先核验业务状态。
+**Core** 负责任务调度、执行互斥和结果记录。**Pack** 提供项目专属的用例和断言，其中的 **Adapter** 负责认证、发起请求和解析响应。离线示例走模拟分支。
 
-## 文档地图
+### 如何判断结果
 
-| 想了解 | 文档 |
+| 用例状态 | 含义 |
 | --- | --- |
-| 整体架构、Core / Pack / Adapter 边界 | [平台架构白皮书](docs/architecture/TEST_PLATFORM_ARCHITECTURE.md) |
-| 项目隔离、外部 packs 目录、有意保留的兼容面 | [平台与项目隔离规范](docs/architecture/平台与项目隔离规范.md) |
-| 执行、任务、去重、面板保护、回归门禁 | [平台执行隔离与任务规范](docs/architecture/平台执行隔离与任务规范.md) |
-| 请求、响应与数据库三种表示的类型规则 | [平台序列化与反序列化规范](docs/architecture/平台序列化与反序列化规范.md) |
-| 资源池与身份池 | [平台资源能力接入](docs/architecture/平台资源能力接入.md)、[平台身份池模型规范](docs/architecture/平台身份池模型规范.md) |
-| 接入一个新项目 | [快速接入](docs/onboarding/QUICKSTART.md)、[完整接入手册](docs/onboarding/AGENT_INTEGRATION.md) |
-| 体检、证据任务清单、升级、执行队列、历史对比 | [Agent 操作手册](docs/onboarding/AGENT_OPERATIONS.md) |
-| 从 OAS 规划 R/F/D/E 案例、声明项目的分页与信封约定 | [候选案例生成规则](docs/guides/候选案例生成规则.md) |
-| `pack.json` 的全部字段 | [Pack 清单字段参考](docs/guides/Pack清单字段参考.md) |
-| 请求签名、能力采用声明、自定义工作台 | [请求准备与签名](docs/guides/请求准备与签名.md)、[能力采用清单](docs/guides/能力采用清单.md)、[工作台交互组件](docs/guides/工作台交互组件.md) |
-| 设计新页面 | [统一 UI 场景规范](docs/guides/统一UI场景规范.md)，或在工作台侧栏打开「UI 场景选型」（`/ui-scenes`） |
-| 发行与独立副本升级 | [中性发行与升级](docs/guides/中性发行与升级.md) |
-| 长任务的取消、未知回复与清理 | [长任务证据配方](docs/guides/长任务证据配方.md) |
-| 历次验收的证据 | [六项优化及真实只读验收](docs/reports/six-improvements/进度.md) |
+| `passed` | 本次执行的断言通过。判断验收范围时还要区分模拟数据和真实服务。 |
+| `failed` | 用例执行或断言失败，查看详情定位原因。 |
+| `skipped` | 用例被明确跳过，不计入通过。 |
+| `incomplete` | 缺少前置条件或未完成执行，结论仍待确认。 |
+
+### 写入和重试
+
+- 工作台按 SAFE 和 LIVE 区分执行范围。LIVE 及标记为需要写入确认的用例须启用 `PLATFORM_ALLOW_LIVE=1`，并由服务端校验确认信息。Pack 自己的写入限制仍然生效。
+- 同一项目的任务库保留去重记录时，使用相同 `requestId`、操作和参数重试可复用原任务。复用标识但更改操作或参数会收到 HTTP 409。写请求超时后应先核对业务状态，再决定是否发起新请求。
+
+## 文档
+
+| 目标 | 入口 |
+| --- | --- |
+| 第一次接入 | [上手说明](docs/onboarding/HUMAN_QUICKSTART.md) · [快速接入](docs/onboarding/QUICKSTART.md) · [完整手册](docs/onboarding/AGENT_INTEGRATION.md) |
+| 理解项目结构 | [架构白皮书](docs/architecture/TEST_PLATFORM_ARCHITECTURE.md) · [项目隔离](docs/architecture/平台与项目隔离规范.md) · [Pack 字段](docs/guides/Pack清单字段参考.md) |
+| 编写用例 | [候选生成](docs/guides/候选案例生成规则.md) · [请求签名](docs/guides/请求准备与签名.md) · [序列化与类型校验](docs/architecture/平台序列化与反序列化规范.md) |
+| 管理资源 | [资源池](docs/architecture/平台资源能力接入.md) · [身份池](docs/architecture/平台身份池模型规范.md) · [数据库连接池](docs/guides/数据库连接池.md) |
+| 扩展工作台 | [能力声明](docs/guides/能力采用清单.md) · [交互组件](docs/guides/工作台交互组件.md) · [UI 场景](docs/guides/统一UI场景规范.md) |
+| 执行和维护 | [执行与去重](docs/architecture/平台执行隔离与任务规范.md) · [Agent 操作](docs/onboarding/AGENT_OPERATIONS.md) · [发行与升级](docs/guides/中性发行与升级.md) |
 
 ## 当前限制
 
-- Pack 的原子升级尚不支持。位于外部 packs 目录的 Pack 由其所在仓库发行，平台不为它打包。
-- 默认时区固定为 `Asia/Shanghai`。
-- Core 内置的契约拉取和数据库巡检分别面向 Apifox 与 MySQL；其他来源须由 Pack 自行适配，目前没有统一的多供应商插件接口。
-- 本项目按本机 macOS 定向验收，不配置远端 CI；Windows 不支持。
+- 工作台仅监听本机回环地址。Pack 会执行 Python 代码，请只加载可信来源的 Pack。
+- 运行依赖 POSIX 文件锁和进程机制，暂不支持 Windows。平台时区为 `Asia/Shanghai`。
+- 内置契约拉取面向 Apifox，数据库巡检面向 MySQL。其他服务由项目自行适配。
+- 外部 Pack 由所在仓库发布。当前不支持 Pack 原子升级。
 
-## 项目名称与版本管理
+## 反馈与贡献
 
-项目展示名为 TestDock，本地目录名为 testDock；仓库地址为 https://github.com/iNorthward/TestDock。Git 用于源码版本管理，不是平台启动或业务接入的前置依赖。
+遇到问题请在 [GitHub Issues](https://github.com/iNorthward/TestDock/issues) 中附上系统版本、复现步骤和脱敏结果。提交代码前请阅读 [贡献指南](CONTRIBUTING.md)。
 
-历史验收报告记录各次验证时的快照，其中“无 Git”证明平台可以脱离仓库元数据运行，不表示当前开发目录禁止初始化 Git。发行工具继续排除 Git 元数据、凭据和运行数据。
+## 许可证
+
+TestDock 源码采用 [MIT 许可证](LICENSE)。随附字体采用 [SIL Open Font License 1.1](assets/fonts/OFL.txt)，详见 [字体来源](assets/fonts/README.md)。

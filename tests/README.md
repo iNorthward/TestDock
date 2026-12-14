@@ -1,6 +1,6 @@
 # 测试目录说明
 
-这里是平台自有的离线测试：71 个 Python 模块（unittest）和 7 个 Node 测试文件。它们只用合成数据，不连接真实业务服务或数据库。Pack 的测试放在各自的 `packs/<id>/tests/`。
+这里是平台自有的离线测试：Python（unittest）和 Node.js 测试文件。当前分组见 [定向回归清单](../resources/targeted-regression.json)。它们只用合成数据，不连接真实业务服务或数据库。Pack 的测试放在各自的 `packs/<id>/tests/`。
 
 ## 找到一个源码文件对应的测试
 
@@ -23,7 +23,7 @@ python3 scripts/targeted_regression.py --file test-platform/run_history.py --pla
 bash scripts/check.sh --group execution
 ```
 
-需要本机回环端口的测试在禁网阶段跳过，登记在 `loopback_tests` 后由定向回归的回环阶段自动重跑，规则见根目录 README 的“日常检查”。
+需要本机回环端口的测试在禁网阶段跳过，登记在 `loopback_tests` 后由定向回归的回环阶段自动重跑，规则见根目录 [CONTRIBUTING.md](../CONTRIBUTING.md) 的“离线与回环测试”。
 
 ## 按评审批次命名的四个文件
 
