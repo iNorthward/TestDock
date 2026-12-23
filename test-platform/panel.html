@@ -35,10 +35,11 @@
 <main class="content">
 <div class="page-crumb"><a href="/#/home">← 测试用例总览</a><span id="suite-trail"></span></div>
 <section id="home-view" hidden><h1>测试用例总览</h1><div class="sub">选择用例分组快速进入 · 进入后顶部「← 测试用例总览」可返回</div><div class="home-layout"><div class="home-main"><div class="home-section-row"><h2 class="home-section">测试用例</h2><span id="home-total" class="home-section-total"></span></div><div class="home-panel" id="home-suites"></div></div><div class="home-side"><div class="stats" role="group" aria-label="用例概览">
-<div class="stat"><div class="stat-label">项目用例</div><div class="stat-value" id="total-cases">—</div><div class="stat-note">来自当前项目的用例目录</div></div>
+<a class="stat" href="#/cases/" title="打开全部用例"><div class="stat-label">项目用例</div><div class="stat-value" id="total-cases">—</div><div class="stat-note">来自当前项目的用例目录</div></a>
 <div class="stat"><div class="stat-label">只读 / SAFE</div><div class="stat-value" id="safe-cases">—</div><div class="stat-note">可从工作台发起执行</div></div>
-<div class="stat"><div class="stat-label">测试套件</div><div class="stat-value" id="total-suites">—</div><div class="stat-note">按项目定义组织测试</div></div>
-</div><div class="home-section-row"><h2 class="home-section">工具</h2></div><div class="home-panel home-tool-table"><a class="home-tool-row" data-diagnostic="contract" style="display:none" href="/insights?tab=inspect"><span class="ht-ico">🔄</span><div><div class="ht-title">Apifox 巡检</div><div class="ht-desc">契约差异 · 接口覆盖 · 巡检报告</div></div></a><a class="home-tool-row" data-diagnostic="database" style="display:none" href="/insights?tab=db-inspection"><span class="ht-ico">🗄</span><div><div class="ht-title">数据库巡检</div><div class="ht-desc">表结构变更 · 影响分析 · Schema 报告</div></div></a></div><div class="home-section-row"><h2 class="home-section">洞察</h2></div><div class="home-panel home-tool-table"><a class="home-tool-row" href="/insights"><span class="ht-ico">📊</span><div><div class="ht-title">测试洞察面板</div><div class="ht-desc">接口覆盖 · 回归历史 · Flaky 检测</div></div></a></div><div class="home-section-row"><h2 class="home-section">文档</h2></div><div class="home-panel home-tool-table"><a class="home-tool-row" href="/whitepaper"><span class="ht-ico">📖</span><div><div class="ht-title">平台白皮书</div><div class="ht-desc">运行模式 · 用例系列 · 环境与验收规范</div></div></a></div></div></div></section>
+<button type="button" class="stat" id="suites-card" title="套件是用例分组，点这里定位到套件列表"><div class="stat-label">测试套件</div><div class="stat-value" id="total-suites">—</div><div class="stat-note">按项目定义组织测试</div></button>
+<a class="stat" id="flow-card" href="#/flows" title="只看完整流程案例" hidden><div class="stat-label">流程测试</div><div class="stat-value" id="total-flows">—</div><div class="stat-note">完整业务流程案例</div></a>
+</div><div class="home-section-row" id="home-tools-title" hidden><h2 class="home-section">工具</h2></div><div class="home-panel home-tool-table" id="home-tools" hidden><a class="home-tool-row" data-diagnostic="contract" style="display:none" href="/insights?tab=inspect"><span class="ht-ico">🔄</span><div><div class="ht-title">Apifox 巡检</div><div class="ht-desc">契约差异 · 接口覆盖 · 巡检报告</div></div></a><a class="home-tool-row" data-diagnostic="database" style="display:none" href="/insights?tab=db-inspection"><span class="ht-ico">🗄</span><div><div class="ht-title">数据库巡检</div><div class="ht-desc">表结构变更 · 影响分析 · Schema 报告</div></div></a></div><div class="home-section-row"><h2 class="home-section">洞察</h2></div><div class="home-panel home-tool-table"><a class="home-tool-row" href="/insights"><span class="ht-ico">📊</span><div><div class="ht-title">测试洞察面板</div><div class="ht-desc">接口覆盖 · 回归历史 · Flaky 检测</div></div></a></div><div class="home-section-row"><h2 class="home-section">文档</h2></div><div class="home-panel home-tool-table"><a class="home-tool-row" href="/whitepaper"><span class="ht-ico">📖</span><div><div class="ht-title">平台白皮书</div><div class="ht-desc">运行模式 · 用例系列 · 环境与验收规范</div></div></a></div></div></div></section>
 <details id="adoption-panel" class="panel wb-adoption"><summary>底座能力采用情况</summary><p id="adoption-summary" role="status">正在读取当前项目声明…</p><p class="muted">采用声明与验证事实分别列出；模拟验证不代表真实业务验收。</p><div class="tw"><table><thead><tr><th>能力</th><th>采用方式</th><th>交付要求</th><th>验证事实</th><th>验证范围 / 证据</th><th>原因 / 限制</th></tr></thead><tbody id="adoption-rows"></tbody></table></div></details>
 <div class="page-heading"><div><h1 id="page-title">用例工作台</h1><p class="subtitle" id="page-description">查看项目用例，让每一次执行都有迹可循。</p></div><button class="btn" id="reload" type="button">↻ 刷新目录</button></div>
 <p id="catalog-pending" class="muted" role="status" hidden>用例文件已更新，等待当前执行结束后重载。</p>
@@ -57,7 +58,7 @@
 'use strict';
 const $ = id => document.getElementById(id);
 let allCases = [], resourceDefinition = {enabled:false}, currentView = 'home', activeRun=null, packId='', watching=false;
-let suites=[],selectedSuite='',selectedSeries='all',onlyFailed=false,loadedSuite=null;const caseResults=new Map();
+let suites=[],selectedSuite='',selectedSeries='all',onlyFailed=false,flowOnly=false,loadedSuite=null;const caseResults=new Map();
 let catalogRevision=null,revisionChecking=false,flowSteps=null,flowStepsReady=null,flowStepsOff=false;
 const setText = (id, value) => { $(id).textContent = value; };
 async function api(path, options) {
@@ -75,17 +76,19 @@ function view(name) {
  currentView=name;['cases','resources','home'].forEach(key=>$(key==='cases'?'case-view':key==='resources'?'resource-view':'home-view').hidden=key!==name);
  document.querySelector('.page-heading').hidden=name==='home';document.querySelector('.page-crumb').hidden=name==='home';document.querySelectorAll('.suite-link').forEach(link=>link.classList.toggle('active',link.dataset.suite===selectedSuite));
  $('nav-cases').classList.toggle('active',name==='cases');$('nav-resources').classList.toggle('active',name==='resources');
- const title=name==='resources'?resourceDefinition.title:name==='home'?'测试用例总览':suites.find(s=>s.id===selectedSuite)?.name||'全部测试用例';
+ const title=name==='resources'?resourceDefinition.title:name==='home'?'测试用例总览':flowOnly?'流程测试':suites.find(s=>s.id===selectedSuite)?.name||(selectedSuite?'没有这个套件':'全部测试用例');
  setText('page-title',title);setText('breadcrumb-current',title);setText('suite-trail',name==='cases'?title:'');
- setText('page-description',name==='resources'?resourceDefinition.description||'':name==='cases'?'按系列筛选 · 单条执行 · 本组 SAFE 验收':'');
+ setText('page-description',name==='resources'?resourceDefinition.description||'':name==='cases'?(flowOnly?'每条案例走一遍完整业务流程 · 展开结果可看每一步':'按系列筛选 · 单条执行 · 本组 SAFE 验收'):'');
  if(name==='resources')loadResources();if(name==='cases')renderCases();
  window.WorkspaceTitle=title;window.WorkspaceShell?.open(location.href,title);
 }
 function readRoute(){
- const parts=location.hash.slice(2).split('/');selectedSuite=parts[0]==='cases'?decodeURIComponent(parts[1]||''):'';
- if(loadedSuite!==selectedSuite){loadedSuite=selectedSuite;try{const state=JSON.parse(sessionStorage.getItem('testdock.filters.'+packId+'.'+selectedSuite)||'{}');selectedSeries=state.series||'all';onlyFailed=Boolean(state.onlyFailed);$('filter').value=state.search||'';$('only-failed').classList.toggle('on',onlyFailed);}catch(_){}renderNavigation();}
- view(parts[0]==='resources'?'resources':parts[0]==='cases'?'cases':'home');
+ const parts=location.hash.slice(2).split('/');selectedSuite=parts[0]==='cases'?decodeURIComponent(parts[1]||''):'';flowOnly=parts[0]==='flows';
+ if(loadedSuite!==groupKey()){loadedSuite=groupKey();try{const state=JSON.parse(sessionStorage.getItem('testdock.filters.'+packId+'.'+groupKey())||'{}');selectedSeries=state.series||'all';onlyFailed=Boolean(state.onlyFailed);$('filter').value=state.search||'';$('only-failed').classList.toggle('on',onlyFailed);}catch(_){}renderNavigation();}
+ view(parts[0]==='resources'?'resources':parts[0]==='cases'||flowOnly?'cases':'home');
 }
+function groupKey(){return flowOnly?'~flows':selectedSuite;}
+function inGroup(item){return flowOnly?Boolean(item.flow):!selectedSuite||item.suite===selectedSuite;}
 function enterSuite(id){location.hash='/cases/'+encodeURIComponent(id);}
 function seriesOf(item){const match=String(item.id).match(/-(LIVE|[RFDE])\d*/);return match?match[1]:item.mode==='live'?'LIVE':'R';}
 function renderNavigation(){
@@ -118,13 +121,13 @@ async function openFlowSteps(){
 function hasPendingRerun(){if(flowSteps||flowStepsOff)return false;try{return Boolean(sessionStorage.getItem('platform.historyRerun'));}catch(_){return false;}}
 function syncRunButtons(){
  const busy=Boolean(activeRun)||watching||Boolean(flowSteps?.isLocked())||hasPendingRerun();flowSteps?.sync();
- $('batch-safe').disabled=busy||!selectedSuite;$('batch-safe-bar').disabled=$('batch-safe').disabled;$('batch-live').disabled=busy||!selectedSuite||!allCases.some(c=>c.suite===selectedSuite&&c.mode==='live');$('rerun-failed').disabled=busy||!allCases.some(c=>(!selectedSuite||c.suite===selectedSuite)&&caseResults.get(c.id)?.ok===false);
+ $('batch-safe').disabled=busy||!allCases.some(c=>c.suite===selectedSuite&&c.mode!=='live');$('batch-safe-bar').disabled=$('batch-safe').disabled;$('batch-live').disabled=busy||!selectedSuite||!allCases.some(c=>c.suite===selectedSuite&&c.mode==='live');$('rerun-failed').disabled=busy||!allCases.some(c=>inGroup(c)&&caseResults.get(c.id)?.ok===false);
  document.querySelectorAll('[data-run-case]').forEach(node=>{node.disabled=busy||node.dataset.runCase==='excluded';});
 }
 function renderCases(){
- try{sessionStorage.setItem('testdock.filters.'+packId+'.'+selectedSuite,JSON.stringify({series:selectedSeries,onlyFailed,search:$('filter').value}));}catch(_){}
+ try{sessionStorage.setItem('testdock.filters.'+packId+'.'+groupKey(),JSON.stringify({series:selectedSeries,onlyFailed,search:$('filter').value}));}catch(_){}
  const root=$('cases'),needle=$('filter').value.trim().toLowerCase();root.replaceChildren();
- const inSuite=allCases.filter(c=>!selectedSuite||c.suite===selectedSuite);
+ const inSuite=allCases.filter(inGroup);
  const visible=inSuite.filter(c=>(selectedSeries==='all'||seriesOf(c)===selectedSeries)&&(!onlyFailed||caseResults.get(c.id)?.ok===false)&&[c.id,c.desc,c.group,c.suite,c.expected,c.api,JSON.stringify(c.params||{})].some(v=>String(v||'').toLowerCase().includes(needle)));
  setText('filter-count',visible.length+' / '+inSuite.length+' 条');
  for(const item of visible){
@@ -137,14 +140,14 @@ function renderCases(){
   else if(result){const detail=document.createElement('details');const summary=document.createElement('summary');summary.textContent='查看结果';const pre=document.createElement('pre');pre.textContent=JSON.stringify(result,null,2);detail.append(summary,pre);status.append(detail);}
   row.append(id,group,info,params,expected,action,status);root.append(row);
  }
- if(!visible.length){const row=document.createElement('tr'),cell=document.createElement('td');cell.colSpan=7;cell.className='empty-state';cell.textContent=inSuite.length?'没有符合当前筛选条件的用例。':'当前分组没有用例。';row.append(cell);root.append(row);}
+ if(!visible.length){const row=document.createElement('tr'),cell=document.createElement('td');cell.colSpan=7;cell.className='empty-state';cell.textContent=inSuite.length?'没有符合当前筛选条件的用例。':selectedSuite&&!suites.some(s=>s.id===selectedSuite)?'没有编号为 '+selectedSuite+' 的套件，可能已改名或移除。请从左侧重新选择。':'当前分组没有用例。';row.append(cell);root.append(row);}
  syncRunButtons();
 }
 async function loadCatalog(){
  try{const data=await api('/api/catalog?lite=1',{cache:'no-store'});allCases=data.cases||[];suites=data.suites||[];packId=data.packs?.[0]?.id||packId;restoreActiveJob();try{for(const [id,result] of JSON.parse(sessionStorage.getItem('testdock.results.'+packId)||'[]'))caseResults.set(id,result);}catch(_){}renderNavigation();readRoute();
  catalogRevision=data.catalogRevision;
  setText('pack-badge',(data.packs||[]).map(p=>p.name).join(' · ')||'未选择项目');
- setText('total-cases',allCases.length);setText('safe-cases',allCases.filter(c=>c.mode!=='live'&&!c.regressionExcluded).length);setText('total-suites',new Set(allCases.map(c=>c.suite)).size);renderCases();showStatus('目录已更新 · '+allCases.length+' 个用例');
+ setText('total-cases',allCases.length);setText('safe-cases',allCases.filter(c=>c.mode!=='live'&&!c.regressionExcluded).length);setText('total-suites',new Set(allCases.map(c=>c.suite)).size);const flows=allCases.filter(c=>c.flow).length;$('flow-card').hidden=!flows;setText('total-flows',flows);renderCases();showStatus('目录已更新 · '+allCases.length+' 个用例');
  }catch(e){showStatus(e.message,true);}
 }
 async function pollCatalogRevision(){
@@ -154,7 +157,7 @@ async function pollCatalogRevision(){
  finally{revisionChecking=false;}
 }
 async function loadCapabilities(){
- try{const data=await api('/api/platform');packId=data.pack;renderAdoption(data.capabilityAdoption,data.runtimeSource);document.querySelectorAll('[data-diagnostic]').forEach(node=>{node.hidden=!(data.diagnostics||[]).includes(node.dataset.diagnostic);node.style.display=node.hidden?'none':'';});restoreActiveJob();flowStepsOff=!data.flowSteps;if(data.flowSteps)flowStepsReady||=openFlowSteps().catch(error=>{flowStepsReady=null;$('flow-steps-error').hidden=false;$('flow-steps-error').textContent='流程步骤组件没有加载成功，暂时不能看步骤和重跑。'+(hasPendingRerun()?'有一次重跑还没有确认结果，执行按钮先停用，避免重复操作。':'')+'请刷新页面重试。';console.warn('flow steps',error);});else syncRunButtons();resourceDefinition=data.resourcePool||{enabled:false};$('nav-resources').hidden=!resourceDefinition.enabled;setText('resource-nav-label',resourceDefinition.title||'项目资源');setText('resource-title',resourceDefinition.title||'项目资源');setText('resource-description',resourceDefinition.description||'');if(!resourceDefinition.enabled&&currentView==='resources')location.hash='/home';}
+ try{const data=await api('/api/platform');packId=data.pack;renderAdoption(data.capabilityAdoption,data.runtimeSource);document.querySelectorAll('[data-diagnostic]').forEach(node=>{node.hidden=!(data.diagnostics||[]).includes(node.dataset.diagnostic);node.style.display=node.hidden?'none':'';});$('home-tools-title').hidden=$('home-tools').hidden=!(data.diagnostics||[]).length;restoreActiveJob();flowStepsOff=!data.flowSteps;if(data.flowSteps)flowStepsReady||=openFlowSteps().catch(error=>{flowStepsReady=null;$('flow-steps-error').hidden=false;$('flow-steps-error').textContent='流程步骤组件没有加载成功，暂时不能看步骤和重跑。'+(hasPendingRerun()?'有一次重跑还没有确认结果，执行按钮先停用，避免重复操作。':'')+'请刷新页面重试。';console.warn('flow steps',error);});else syncRunButtons();resourceDefinition=data.resourcePool||{enabled:false};$('nav-resources').hidden=!resourceDefinition.enabled;setText('resource-nav-label',resourceDefinition.title||'项目资源');setText('resource-title',resourceDefinition.title||'项目资源');setText('resource-description',resourceDefinition.description||'');if(location.hash==='#/resources'){if(resourceDefinition.enabled)readRoute();else location.hash='/home';}}
  catch(e){showStatus('项目能力读取失败：'+e.message,true);}
 }
 function renderAdoption(report,runtime){
@@ -269,6 +272,8 @@ $('job-cancel').addEventListener('click',async()=>{
  try{const job=await api('/api/execution/cancel',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:activeRun.jobId})});setText('result-status',job.status);if(!watching)await watchActiveJob();}
  catch(error){showStatus(error.message,true);}finally{$('job-cancel').disabled=false;}
 });
-window.addEventListener('hashchange',readRoute);$('nav-cases').addEventListener('click',()=>{location.hash='/cases/';});$('nav-resources').addEventListener('click',()=>{location.hash='/resources';});$('filter').addEventListener('input',renderCases);$('reload').addEventListener('click',()=>{loadCatalog();loadCapabilities();if(currentView==='resources')loadResources();});$('identity-reload').addEventListener('click',loadResources);$('batch-safe').onclick=()=>runBatch('safe');$('batch-safe-bar').onclick=()=>$('batch-safe').click();$('batch-live').onclick=()=>runBatch('live');$('rerun-failed').onclick=async()=>{const failed=allCases.filter(c=>(!selectedSuite||c.suite===selectedSuite)&&caseResults.get(c.id)?.ok===false);for(const item of failed){await runCase(item,$('rerun-failed'));if(activeRun)break;}};loadCapabilities();loadCatalog();setInterval(pollCatalogRevision,1500);pollCatalogRevision();
+window.addEventListener('hashchange',readRoute);
+$('suites-card').addEventListener('click',()=>{const list=$('home-suites');list.scrollIntoView({behavior:'smooth',block:'nearest'});list.classList.remove('flash');void list.offsetWidth;list.classList.add('flash');list.querySelector('a')?.focus({preventScroll:true});});
+$('nav-cases').addEventListener('click',()=>{location.hash='/cases/';});$('nav-resources').addEventListener('click',()=>{location.hash='/resources';});$('filter').addEventListener('input',renderCases);$('reload').addEventListener('click',()=>{loadCatalog();loadCapabilities();if(currentView==='resources')loadResources();});$('identity-reload').addEventListener('click',loadResources);$('batch-safe').onclick=()=>runBatch('safe');$('batch-safe-bar').onclick=()=>$('batch-safe').click();$('batch-live').onclick=()=>runBatch('live');$('rerun-failed').onclick=async()=>{const failed=allCases.filter(c=>(!selectedSuite||c.suite===selectedSuite)&&caseResults.get(c.id)?.ok===false);for(const item of failed){await runCase(item,$('rerun-failed'));if(activeRun)break;}};loadCapabilities();loadCatalog();setInterval(pollCatalogRevision,1500);pollCatalogRevision();
 </script>
 </body></html>

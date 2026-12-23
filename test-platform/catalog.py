@@ -344,6 +344,7 @@ def _case_row(c):
         "write_risk_reason",
         "regressionNote",
         "regressionExcluded",
+        "flow",
     )
     row = {k: c[k] for k in keys if k in c}
     if "payload" not in row:

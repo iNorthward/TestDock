@@ -12,11 +12,11 @@ PLAN = ["创建订单", "支付订单", "核对订单与账本"]
 SUITES = [{"id": "order-flow", "name": "订单流程", "parent": "流程"}]
 CATALOG = [
     {"id": "FLOW-R01", "suite": "order-flow", "mode": "safe", "desc": "读一笔已完成的订单并核对账本",
-     "expected": "两步都通过", "plan": ["查询订单", "核对订单与账本"]},
+     "expected": "两步都通过", "flow": True, "plan": ["查询订单", "核对订单与账本"]},
     {"id": "FLOW-W01", "suite": "order-flow", "mode": "live", "desc": "下单、付款、对账，每次生成新订单",
-     "expected": "三步都通过", "plan": PLAN},
+     "expected": "三步都通过", "flow": True, "plan": PLAN},
     {"id": "FLOW-W02", "suite": "order-flow", "mode": "live", "desc": "付款一直没有回应，用来试取消和超时",
-     "expected": "停在第二步，标为未完成", "plan": PLAN},
+     "expected": "停在第二步，标为未完成", "flow": True, "plan": PLAN},
 ]
 CAT = {case["id"]: case for case in CATALOG}
 

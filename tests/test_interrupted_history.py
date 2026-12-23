@@ -38,7 +38,7 @@ class InterruptedHistoryTests(PanelCase):
                     jobs.cooperative_sleep(5)
 
                 self.runner.side_effect = run
-                response = self.start("run-" + status, **({"timeoutSeconds": 0.2} if status == "timed_out" else {}))
+                response = self.start("run-" + status, **({"timeoutSeconds": 1} if status == "timed_out" else {}))
                 self.assertTrue(entered.wait(3))
                 if status == "cancelled":
                     cancel = Handler("/api/execution/cancel", {"id": response[1]["data"]["executionId"]})

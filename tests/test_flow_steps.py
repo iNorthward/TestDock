@@ -721,7 +721,7 @@ class LostOutcomeTests(FlowCase):
 
             with self.subTest(stopped=stopped):
                 self.runner.side_effect = swallow
-                extra = {"timeoutSeconds": 0.2} if stopped == "timed_out" else {}
+                extra = {"timeoutSeconds": 1} if stopped == "timed_out" else {}
                 job = self.finish(self.start("swallow-%d" % index, **extra))
                 self.assertEqual((job["status"], job["result"]["executionStatus"]), ("failed", stopped))
                 self.assertEqual(self.newest()["status"], "failed")

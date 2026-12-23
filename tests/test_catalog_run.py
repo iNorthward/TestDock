@@ -33,6 +33,12 @@ class CatalogRunTest(unittest.TestCase):
         self.assertEqual(result["cases"][0]["status"], "skipped")
         self.assertEqual(direct["status"], "skipped")
 
+    def test_catalog_keeps_the_flow_mark_for_the_home_page(self):
+        cases = [{"id": "w", "suite": "s", "flow": True}, {"id": "r", "suite": "s"}]
+        with patch.object(catalog, "_ALL", cases), patch.object(catalog, "_call_catalog_extensions", return_value=[]):
+            rows = catalog.catalog(lite=True)["cases"]
+        self.assertEqual([row.get("flow") for row in rows], [True, None])
+
     def test_run_prepares_only_selected_safe_modules(self):
         selected_module = Mock()
         unrelated_module = Mock()

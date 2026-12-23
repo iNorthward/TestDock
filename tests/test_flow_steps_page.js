@@ -122,7 +122,7 @@ test('组件就绪前，没有确认的重跑先锁住执行；项目没启用�
   const source = panelSlice('function hasPendingRerun(', 'function renderCases(');
   const state = (globals, saved) => {
     const nodes = {}, row = {dataset: {runCase: 'allowed'}};
-    const context = vm.createContext({activeRun: null, watching: false, selectedSuite: 's', allCases: [], caseResults: new Map(), flowSteps: null, flowStepsOff: false,
+    const context = vm.createContext({activeRun: null, watching: false, selectedSuite: 's', allCases: [{suite: 's', mode: 'safe'}], inGroup: () => true, caseResults: new Map(), flowSteps: null, flowStepsOff: false,
       sessionStorage: {getItem: () => saved}, $: id => nodes[id] ||= {}, document: {querySelectorAll: () => [row]}, ...globals});
     vm.runInContext(source, context);
     context.syncRunButtons();
@@ -133,6 +133,27 @@ test('组件就绪前，没有确认的重跑先锁住执行；项目没启用�
   assert.deepEqual(state({flowStepsOff: true}, '{}'), [false, false]);
   assert.deepEqual(state({flowSteps: {isLocked: () => false, sync() {}}}, '{}'), [false, false]);
   assert.deepEqual(state({flowSteps: {isLocked: () => true, sync() {}}}, null), [true, true]);
+});
+
+test('首页“流程测试”只列声明了 flow 的案例，其他入口照常按套件列', () => {
+  const page = read('test-platform/panel.html');
+  const source = panelSlice('function readRoute(', 'function enterSuite(');
+  const shown = hash => {
+    const views = [], context = vm.createContext({location: {hash}, selectedSuite: '', flowOnly: false, loadedSuite: null, packId: 'p', selectedSeries: 'all', onlyFailed: false,
+      sessionStorage: {getItem: () => null}, $: () => ({classList: {toggle() {}}}), renderNavigation() {}, view: name => views.push(name)});
+    vm.runInContext(source, context);
+    context.readRoute();
+    return [views[0], [{id: 'a', suite: 's', flow: true}, {id: 'b', suite: 's'}, {id: 'c', suite: 't', flow: true}].filter(context.inGroup).map(c => c.id).join('')];
+  };
+  assert.deepEqual(shown('#/flows'), ['cases', 'ac']);
+  assert.deepEqual(shown('#/cases/s'), ['cases', 'ab']);
+  assert.deepEqual(shown('#/cases/'), ['cases', 'abc']);
+  assert.equal(shown('#/home')[0], 'home');
+  assert.match(page, /id="flow-card" href="#\/flows"[^>]* hidden>/);
+});
+
+test('刷新后直接停在资源页：能力读回来后重新打开该页', () => {
+  assert.match(read('test-platform/panel.html'), /if\(location\.hash==='#\/resources'\)\{if\(resourceDefinition\.enabled\)readRoute\(\);else location\.hash='\/home';\}/);
 });
 
 test('目录还没读回来时，组件加载完不重画列表，保存的筛选条件不丢', () => {
