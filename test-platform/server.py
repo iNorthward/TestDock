@@ -1443,6 +1443,8 @@ def _record_interrupted_job(job):
 
 
 _CASE_JOBS = ("catalog-case", "catalog-batch")
+# 结果本身存不进历史时的错误，重试也不会成功；锁超时等可以重试的错误不在内。
+_UNSTORABLE = (sqlite3.InterfaceError, sqlite3.ProgrammingError, sqlite3.IntegrityError, sqlite3.DataError)
 # 补写历史、以及重跑取得资源后的最后一次判断，同一时间只由一个线程做。
 _HISTORY_GATE = threading.RLock()
 # 已经开始、但还没有取得案例资源的重跑；它们互相不算“正在执行”，否则同时开始的两个会都不执行。
@@ -1473,7 +1475,7 @@ def _record_late(job, target, cases):
     try:
         metadata = {**started, **(result.get("executionMetadata") or {}), **late}
         return rh.record_run({**run, "cases": cases}, metadata=metadata, **saved)
-    except (TypeError, ValueError, OverflowError, sqlite3.InterfaceError, sqlite3.ProgrammingError) as exc:
+    except (TypeError, ValueError, OverflowError, *_UNSTORABLE) as exc:
         # 结果里有历史库存不了的内容，重试也不会成功：只留一条未完成记录，提醒使用人核对。
         logging.getLogger(__name__).error("任务 %s 的结果存不进历史：%s", job["id"], redact_secrets(str(exc)))
         detail = "执行结果的格式存不进历史，无法确认是否成功，请查看任务 %s" % job["id"]
@@ -1496,7 +1498,7 @@ def _save_missing_history():
             if job["kind"] not in _CASE_JOBS or not isinstance(target, dict):
                 continue
             result = job["result"]
-            cases = result.get("cases") if job["kind"] == "catalog-batch" else [{"id": target["caseIds"][0], **result}]
+            cases = result.get("cases") if job["kind"] == "catalog-batch" else [{**result, "id": target["caseIds"][0]}]
             cases = [case for case in cases or [] if isinstance(case, dict)]
             try:
                 run_id = rh.run_of_execution(job["id"]) or _record_late(job, target, cases)

@@ -308,7 +308,7 @@ def record_interrupted(result, metadata):
 def recent_runs(limit=50):
     limit = validate_history_parameter(limit, name="limit", maximum=MAX_HISTORY_LIMIT)
     with _conn() as conn:
-        rows = conn.execute("SELECT * FROM runs ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
+        rows = conn.execute("SELECT * FROM runs ORDER BY ts DESC, id DESC LIMIT ?", (limit,)).fetchall()
     return [_run_row(r) for r in rows]
 
 
@@ -385,7 +385,7 @@ def case_history(case_id, limit=20):
         rows = conn.execute(
             """SELECT cr.id, cr.ts, cr.ok, cr.status, cr.subs_json, cr.duration_ms, r.source, r.mode, r.metadata_json
                FROM case_results cr JOIN runs r ON r.id = cr.run_id
-               WHERE cr.case_id=? ORDER BY cr.id DESC LIMIT ?""",
+               WHERE cr.case_id=? ORDER BY cr.ts DESC, cr.id DESC LIMIT ?""",
             (case_id, limit),
         ).fetchall()
     return [
@@ -411,7 +411,7 @@ def case_badges(window=10):
         rows = conn.execute(
             """SELECT case_id, ok, status, ts, duration_ms, rn FROM (
                    SELECT case_id, ok, status, ts, duration_ms,
-                          ROW_NUMBER() OVER (PARTITION BY case_id ORDER BY id DESC) AS rn
+                          ROW_NUMBER() OVER (PARTITION BY case_id ORDER BY ts DESC, id DESC) AS rn
                    FROM case_results
                ) WHERE rn <= ?""",
             (window,),
@@ -456,7 +456,7 @@ def flaky_cases(window=10, min_samples=3):
         rows = conn.execute(
             """SELECT case_id, status FROM (
                    SELECT case_id, status,
-                          ROW_NUMBER() OVER (PARTITION BY case_id ORDER BY id DESC) AS rn
+                          ROW_NUMBER() OVER (PARTITION BY case_id ORDER BY ts DESC, id DESC) AS rn
                    FROM case_results
                ) WHERE rn <= ? AND status IN ('passed', 'failed')""",
             (window,),

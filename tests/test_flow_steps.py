@@ -792,14 +792,18 @@ class LostOutcomeTests(FlowCase):
         with patch.object(history, "_conn", side_effect=sqlite3.OperationalError("locked")):
             with self.assertLogs(server.__name__, "ERROR"):
                 early = self.finish(self.start("early"))
+        with self.store.connection() as conn:
+            conn.execute("UPDATE execution_jobs SET updated_at=updated_at-60 WHERE id=?", (early["id"],))
         self.runner.side_effect = jobs.JobCancelled("取消")
         self.finish(self.start("later"))
         unknown = self.newest()["caseResultId"]
         result = self.check(good)
         self.assertEqual(result["code"], "UNKNOWN_OUTCOME")
         self.assertIn("记录 %d，" % unknown, result["reason"])
-        self.assertEqual(self.newest()["executionMetadata"]["executionId"], early["id"], "补写的记录排在最后")
-        self.assertEqual(self.newest()["ts"], int(early["updated_at"]), "时间是当时结束的时间")
+        rows = {row["executionMetadata"].get("executionId"): row for row in history.case_history(WRITE)}
+        self.assertEqual(rows[early["id"]]["ts"], int(early["updated_at"] - 60), "时间是当时结束的时间")
+        self.assertEqual(self.newest()["caseResultId"], unknown, "补写的记录不显示成最新")
+        self.assertEqual(history.case_badges()[WRITE]["status"], "incomplete")
 
     def test_result_that_history_cannot_store_only_affects_its_own_case(self):
         good = self.record(WRITE)
@@ -814,6 +818,15 @@ class LostOutcomeTests(FlowCase):
         row = history.case_history("DEMO-W02")[0]
         self.assertEqual((row["status"], row["executionMetadata"]["executionId"]), ("incomplete", job["id"]))
         self.assertEqual(self.check(row["caseResultId"])["code"], "UNKNOWN_OUTCOME")
+
+    def test_result_without_a_case_id_does_not_block_the_case_forever(self):
+        good = self.record(WRITE)
+        self.runner.side_effect = lambda case_id: {**self.passed(case_id), "id": None}
+        with self.assertLogs(server.__name__, "ERROR"):
+            job = self.finish(self.start("no-id"))
+        self.assertIs(job["result"]["historySaved"], False)
+        self.assertTrue(self.check(good)["allowed"])
+        self.assertIs(self.store.get(job["id"])["result"]["historySaved"], True)
 
     def test_reruns_that_start_together_do_not_both_give_up(self):
         good = self.record(WRITE)

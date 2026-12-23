@@ -184,3 +184,19 @@ test('关闭时工作台按原样显示结果，启用后改为读取步骤', ()
   assert.deepEqual(calls, [4]);
   assert.equal(enabled.stored.runId, 4);
 });
+
+test('重跑锁定时只改巡检页自己的按钮，并写明原因', () => {
+  const inspect = {}, database = {textContent: '开始巡检', disabled: false};
+  const document = {querySelectorAll: selector => selector.startsWith('#tab-inspect ') ? [inspect] : [inspect, database]};
+  const source = slice(read('assets/insights.js'), 'function setInspectRunning(', 'function setPlanStepState(');
+  const state = {locked: true};
+  const run = new Function('document', 'flowSteps', 'let inspectRunning=false;' + source + 'return setInspectRunning;')(
+    document, {isLocked: () => state.locked, sync() {}});
+  run(false);
+  assert.deepEqual([inspect.disabled, inspect.textContent], [true, '生成巡检报告']);
+  assert.match(inspect.title, /有一次重跑还没有结束或确认/);
+  state.locked = false;
+  run(false);
+  assert.deepEqual([inspect.disabled, inspect.title], [false, '']);
+  assert.deepEqual(database, {textContent: '开始巡检', disabled: false});
+});

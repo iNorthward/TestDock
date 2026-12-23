@@ -694,9 +694,10 @@ function mountDbReportViewer(box,preferFile){
 function setInspectRunning(running){
   inspectRunning=running;
   const label=running?'生成中…':'生成巡检报告';
-  document.querySelectorAll('.ins-actions .btn-sync').forEach(b=>{
+  document.querySelectorAll('#tab-inspect .ins-actions .btn-sync').forEach(b=>{
     b.textContent=label;
     b.disabled=running||Boolean(flowSteps?.isLocked());
+    b.title=!running&&b.disabled?'有一次重跑还没有结束或确认，请先到“回归历史”查看':'';
   });
   flowSteps?.sync();
 }
