@@ -1441,8 +1441,47 @@ def _record_interrupted_job(job):
         )
 
 
+_CASE_JOBS = ("catalog-case", "catalog-batch")
+
+
+def _record_job_result(result, *, batch, case, duration_ms):
+    if batch:
+        return rh.record_run(result, source="panel", duration_ms=duration_ms)
+    return rh.record_case(result, source="panel", mode=case.get("mode", "safe"), duration_ms=duration_ms)
+
+
+def _save_missing_history():
+    """补写已经结束、但当时没有写进历史的执行；仍写不进去就抛出，由调用方处理。"""
+    store = jobs.get_store()
+    for job in store.missing_history():
+        result, target = job["result"], job["meta"].get("executionTarget")
+        if job["kind"] not in _CASE_JOBS or not isinstance(target, dict):
+            continue
+        run_id = rh.run_of_execution(job["id"]) or _record_job_result(
+            result,
+            batch=job["kind"] == "catalog-batch",
+            case=target,
+            duration_ms=int((job["updated_at"] - job["created_at"]) * 1000),
+        )
+        store.history_saved(job["id"], run_id)
+
+
+def _unsettled_execution(case_id):
+    """本案例还有没写进历史的执行时返回原因：这时看历史判断不出最近一次的结果。"""
+    for job in jobs.get_store().executing(_CASE_JOBS):
+        target = job["meta"].get("executionTarget") or {}
+        if job["id"] != jobs.current_job_id() and case_id in target.get("caseIds", []):
+            return "这个案例正在执行（任务 %s），请等它结束后再重跑" % job["id"]
+    try:
+        _save_missing_history()
+    except Exception as exc:
+        logging.getLogger(__name__).error("补写历史失败：%s", redact_secrets(str(exc)))
+        return "之前的执行结果没有写进历史，暂时判断不出操作结果，请查看服务日志"
+    return None
+
+
 def _run_panel_request(data, *, batch, metadata_extra=None, precheck=None):
-    """唯一执行入口。metadata_extra 写入历史；precheck 在真正执行前返回非空结果时不执行。"""
+    """唯一执行入口。metadata_extra 写入历史；precheck 返回非空结果时不执行，取得案例资源后还会再判断一次。"""
     _validate_panel_execution(data, batch=batch)
     options = _panel_execution_options(data)
     extra = dict(metadata_extra or {})
@@ -1482,6 +1521,12 @@ def _run_panel_request(data, *, batch, metadata_extra=None, precheck=None):
         if jobs.current_job_id() is not None:
             captured_metadata["executionId"] = jobs.current_job_id()
         t0 = time.monotonic()
+        declined = []
+
+        def ready():
+            declined.extend(value for value in [precheck()] if value is not None)
+            return declined[0] if declined else None
+
         if blocked_reason:
             result = _blocked_panel_result(data, blocked_reason, batch=batch)
         else:
@@ -1489,7 +1534,9 @@ def _run_panel_request(data, *, batch, metadata_extra=None, precheck=None):
                 result = (
                     cat.run_all(data.get("mode", "safe"), data.get("suite"), execution_options=options)
                     if batch
-                    else cat.exec_case(data.get("id"), execution_options=options)
+                    else cat.exec_case(
+                        data.get("id"), execution_options=options, **({"ready": ready} if precheck else {})
+                    )
                 )
             except BaseException as exc:
                 # 已开始的案例被取消、超时或中断：先留下未完成记录，再原样抛出信号。
@@ -1498,12 +1545,14 @@ def _run_panel_request(data, *, batch, metadata_extra=None, precheck=None):
                 if isinstance(partial, dict):
                     setattr(exc, name, finish(partial, captured_metadata, t0, stale_reason=stale_reason))
                 raise
+        if declined:
+            return declined[0]
         result = dict(result)
-        if not (result.get("ok") is False or result.get("status") == "failed" or result.get("error")):
-            try:
-                jobs.checkpoint()
-            except (jobs.JobCancelled, jobs.JobTimedOut) as exc:
-                result = jobs.stopped_result(result, exc)
+        try:
+            jobs.checkpoint()
+        except (jobs.JobCancelled, jobs.JobTimedOut) as exc:
+            # 已失败的仍是失败，但要写明期间被停止：案例可能把停止信号当成普通错误处理了。
+            result = jobs.stopped_result(result, exc)
         return finish(result, captured_metadata, t0, stale_reason=stale_reason, blocked_reason=blocked_reason)
 
     def finish(result, captured_metadata, t0, *, stale_reason=None, blocked_reason=None):
@@ -1514,21 +1563,17 @@ def _run_panel_request(data, *, batch, metadata_extra=None, precheck=None):
             result["codeGate"] = blocked_reason
         result["executionMetadata"] = captured_metadata
         try:
-            if batch:
-                result["runId"] = rh.record_run(result, source="panel", duration_ms=int((time.monotonic() - t0) * 1000))
-            else:
+            case_meta = None
+            if not batch:
                 case_meta = cat._CAT.get(data.get("id"))
                 if not case_meta:
                     return result
                 if result.get("error") and not declared_incomplete(result):
                     result["ok"] = False
                 result.setdefault("suite", case_meta.get("suite"))
-                result["runId"] = rh.record_case(
-                    result,
-                    source="panel",
-                    mode=case_meta.get("mode", "safe"),
-                    duration_ms=int((time.monotonic() - t0) * 1000),
-                )
+            result["runId"] = _record_job_result(
+                result, batch=batch, case=case_meta, duration_ms=int((time.monotonic() - t0) * 1000)
+            )
             result["historySaved"] = True
         except Exception as exc:
             result["historySaved"] = False
@@ -1589,6 +1634,7 @@ def _install_flow_steps():
         build_options=_panel_execution_options,
         code_fingerprint=lambda: execution_metadata().get("codeFingerprint"),
         run_case=lambda data, **extra: _run_panel_request(data, batch=False, **extra),
+        unsettled=_unsettled_execution,
         extensions=lambda: PANEL_EXTENSIONS,
         artifact_root=artifact_path,
         redact=redact_secrets,
@@ -1624,6 +1670,10 @@ def main():
         handler.setFormatter(RedactingFormatter("%(asctime)s %(levelname)s %(name)s %(message)s"))
     store = jobs.get_store()
     recovered, pruned = store.recover(_record_interrupted_job), store.prune()
+    try:
+        _save_missing_history()
+    except Exception as exc:
+        logging.getLogger(__name__).error("补写历史失败，重跑写数据案例前会再试：%s", redact_secrets(str(exc)))
     logging.getLogger(__name__).info("任务存储就绪：中断 %d，清理 %d", recovered, pruned)
     _start_catalog_watcher()
     for _pack_id, extension in PANEL_EXTENSIONS:

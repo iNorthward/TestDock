@@ -58,6 +58,8 @@ class Host:
     artifact_root: Callable[[], Optional[Path]]
     redact: Callable[[object], object]
     encode: Callable[[object], bytes]
+    # 案例还有没写进历史的执行时返回原因；平台没有提供时只看历史。
+    unsettled: Callable[[str], Optional[str]] = lambda _case_id: None
 
 
 def writes_data(case):
@@ -212,15 +214,17 @@ def _unknown_text(rows):
     )
 
 
-def _evaluate(host, record, *, accepted=()):
+def _evaluate(host, record, *, accepted=(), received=False):
     """返回 (判断结果, 拒绝或 None, 结果不明的记录编号)。每次都重新读取环境、案例与参数。
 
-    accepted 是使用人已确认查过原单的记录编号；None 表示全部确认。
+    accepted 是使用人已确认核对过的记录编号；None 表示全部确认。received 表示同一请求已经受理过，只会取回原结果。
     """
     metadata = record.get("executionMetadata") or {}
     case = host.find_case(record["caseId"])
     history, current = _environment(metadata), _environment(host.current_environment())
     needs_live = bool(case) and writes_data(case)
+    # 先看有没有没写进历史的执行，再读历史；它可能会顺便补写。
+    unsettled = host.unsettled(record["caseId"]) if needs_live and not received else None
     unknown = _unknown_records(host, record, current) if needs_live else []
     blocking = [] if accepted is None else [item for item in unknown if item[1]["caseResultId"] not in accepted]
     changed = _code_changed(host, metadata)
@@ -253,6 +257,8 @@ def _evaluate(host, record, *, accepted=()):
             % (_environment_text(history), _environment_text(current)),
             ENVIRONMENT_MISMATCH,
         )
+    elif unsettled:
+        rejection = RerunRejected(409, unsettled)
     else:
         try:
             result["options"] = _restore_options(host, metadata)
@@ -294,7 +300,9 @@ def rerun(host, body):
     record = _record(host, identifier)
     # 同一 requestId 已受理过时只会取回原结果，不会再执行；不能让它自己留下的未完成记录挡住查询。
     received = host.has_receipt(body["requestId"])
-    result, rejection, unknown = _evaluate(host, record, accepted=None if acknowledged or received else ())
+    result, rejection, unknown = _evaluate(
+        host, record, accepted=None if acknowledged or received else (), received=received
+    )
     if rejection is not None:
         raise rejection
     # 确认只对当时已有的记录有效；排队期间新出现的不明结果仍要重新确认。

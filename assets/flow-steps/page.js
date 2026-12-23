@@ -21,12 +21,13 @@
     await import('./history-rerun.js');
     const steps = root.StepTimeline;
     const fetcher = (url, init) => root.fetch(url, init);
-    let storage = null, locked = false;
+    let storage = null, locked = false, latest = null;
     try { storage = root.sessionStorage; } catch (_) { /* 只在本页内保留编号 */ }
 
     const rerun = root.HistoryRerun.createRerun({
       fetcher, storage, poll: root.PLATFORMExecution.pollJob, confirm: message => root.confirm(message),
       onState(state) {
+        latest = state;
         view.update(state);
         if (locked !== rerun.isLocked()) { locked = !locked; onLock(locked); }
         sync();
@@ -34,7 +35,12 @@
       onFinished: result => onFinished(JSON.parse(steps.formatExact(result, 0))),
     });
     const view = root.HistoryRerun.createView({
-      onResume: () => rerun.resume(), onForget: () => rerun.forget(), onDismiss: () => rerun.dismiss(),
+      onResume() {
+        // 恢复查询只读任务状态；重试可能真的开始执行，页面正忙时先不发。
+        if (latest.phase === 'lost' || !isBusy()) rerun.resume();
+        else view.update({...latest, notes: [...latest.notes, '页面正在执行其他案例，结束后再重试。']});
+      },
+      onCancel: () => rerun.cancel(), onForget: () => rerun.forget(), onDismiss: () => rerun.dismiss(),
     });
     // 贴住窗口底部，在哪一行点重跑都看得到进度。
     Object.assign(view.node.style, {position: 'sticky', bottom: '12px', zIndex: '30'});
@@ -61,19 +67,22 @@
       return node;
     }
 
-    /* 在 target 里显示一次运行的步骤；给出 caseId 时只显示这一条。后一次调用覆盖前一次。 */
+    /* 在 target 里显示一次运行的步骤；给出 caseId 时只显示这一条。后一次调用覆盖前一次。
+     * 读取失败返回 false，页面可以再次调用。 */
     const turns = new WeakMap();
     async function showRun(target, runId, caseId) {
       const turn = {};
       turns.set(target, turn);
       target.replaceChildren(note('正在读取步骤…'));
-      let content;
+      let content, loaded = false;
       try {
         const run = await steps.getExact(fetcher, '/api/history/steps?id='+encodeURIComponent(String(runId)));
         const cases = caseId === undefined ? run.cases : run.cases.filter(item => item.id === caseId);
         content = cases.length ? steps.renderCases(cases, {fetcher, action: rerunButton}) : note('这次运行没有案例结果');
+        loaded = true;
       } catch (error) { content = note('步骤读取失败：'+error.message); }
       if (turns.get(target) === turn) target.replaceChildren(content);
+      return loaded;
     }
 
     // 刷新页面或从另一页回来时，接着跟踪没有确认的重跑。

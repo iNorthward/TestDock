@@ -64,10 +64,13 @@
   function createRerun({fetcher, poll, confirm, storage, storageKey = 'platform.historyRerun', newId,
                         onState = () => {}, onFinished = () => {}}) {
     const identify = newId || newRequestId;
-    let busy = false, pending = null;
-    const state = {phase: 'idle', caseId: '', message: '', notes: [], result: null};
+    let busy = false, pending = null, cancelling = false;
+    const state = {phase: 'idle', caseId: '', message: '', notes: [], result: null, cancellable: false};
     const emit = () => onState({...state});
-    const set = (phase, message = '', result = null) => { Object.assign(state, {phase, message, result}); emit(); };
+    const set = (phase, message = '', result = null) => {
+      Object.assign(state, {phase, message, result, cancellable: phase === 'running' && !cancelling});
+      emit();
+    };
     const save = () => {
       try {
         if (pending) storage?.setItem(storageKey, steps.formatExact(pending, 0)); else storage?.removeItem(storageKey);
@@ -86,6 +89,7 @@
     }
 
     async function watch() {
+      cancelling = false;
       set('running', '等待执行');
       let job;
       try {
@@ -100,6 +104,23 @@
         (result.historyError ? '。'+result.historyError : '')+
         (!result.runId && result.error && !result.resultExpired ? '。'+result.error : ''), result);
       return result;
+    }
+    /* 只发出取消请求；是否停下、停在哪一步，以任务最后的状态为准。 */
+    async function cancel() {
+      if (state.phase !== 'running' || cancelling) return false;
+      const jobId = pending.jobId;
+      cancelling = true;
+      set('running', '正在取消');
+      let reply;
+      try {
+        reply = await steps.request(fetcher, '/api/execution/cancel', {method: 'POST', headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({id: jobId})});
+      } catch (error) { reply = {ok: false, error: error.message}; }
+      if (!reply.ok && pending?.jobId === jobId) {
+        cancelling = false;
+        if (state.phase === 'running') set('running', '取消没有成功'+(reply.error ? '（'+reply.error+'）' : '')+'，案例仍在执行');
+      }
+      return reply.ok;
     }
     async function submit() {
       set('submitting', '正在提交');
@@ -172,12 +193,12 @@
       state.caseId = pending.caseId; state.notes = pending.notes || [];
       set(pending.jobId ? 'lost' : 'unconfirmed', '上次重跑的结果还没有确认。继续查询不会重复执行。');
     }
-    return {start, resume, forget, restore, dismiss: () => { if (!busy && !pending) set('idle'); },
+    return {start, resume, cancel, forget, restore, dismiss: () => { if (!busy && !pending) set('idle'); },
       isLocked: () => busy || Boolean(pending)};
   }
 
   /* 重跑进度条。返回 {node, update(state)}，页面把 onState 接到 update。 */
-  function createView({onResume, onForget, onDismiss}) {
+  function createView({onResume, onForget, onDismiss, onCancel}) {
     const make = (tag, className, text) => {
       const node = root.document.createElement(tag);
       node.className = className;
@@ -193,17 +214,22 @@
     const node = make('div', 'rerun-view');
     node.setAttribute('role', 'status');
     node.hidden = true;
+    const text = make('div', 'rerun-text'), actions = make('div', 'rerun-actions');
+    node.append(text, actions);
+    let shown = '';
     function update(state) {
       node.hidden = state.phase === 'idle';
       node.className = 'rerun-view is-'+state.phase;
-      const text = make('div', 'rerun-text');
-      text.append(make('strong', '', '重跑 '+state.caseId), make('span', '', state.message));
-      for (const note of state.notes) text.append(make('span', 'step-muted', note));
-      const actions = make('div', 'rerun-actions');
-      if (state.phase === 'unconfirmed' || state.phase === 'lost') {
-        actions.append(button(state.phase === 'lost' ? '恢复查询' : '重试', onResume), button('不再跟踪', onForget));
-      } else if (['done', 'failed', 'cancelled'].includes(state.phase)) actions.append(button('关闭', onDismiss));
-      node.replaceChildren(text, actions);
+      text.replaceChildren(make('strong', '', '重跑 '+state.caseId), make('span', '', state.message),
+        ...state.notes.map(note => make('span', 'step-muted', note)));
+      const wanted = state.phase === 'unconfirmed' || state.phase === 'lost'
+        ? [[state.phase === 'lost' ? '恢复查询' : '重试', onResume], ['不再跟踪', onForget]]
+        : ['done', 'failed', 'cancelled'].includes(state.phase) ? [['关闭', onDismiss]]
+          : state.cancellable && onCancel ? [['取消任务', onCancel]] : [];
+      // 进度每次刷新都会走到这里；按钮没变就不重建，否则会丢焦点、点不中。
+      const key = wanted.map(([label]) => label).join();
+      if (key !== shown) actions.replaceChildren(...wanted.map(([label, action]) => button(label, action)));
+      shown = key;
     }
     return {node, update};
   }

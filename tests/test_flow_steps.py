@@ -282,7 +282,7 @@ class RerunExecutionTests(FlowCase):
         with patch.object(
             server.cat,
             "exec_case",
-            side_effect=lambda case_id, execution_options=None: (
+            side_effect=lambda case_id, execution_options=None, ready=None: (
                 seen.append(execution_options),
                 original(case_id, execution_options),
             )[1],
@@ -545,6 +545,22 @@ class SecretTextTests(unittest.TestCase):
             nested = history.redact_secrets(json.dumps({"raw": json.dumps({name: "HIDDEN", "keep": "K"})}))
             self.assertEqual(json.loads(json.loads(nested)["raw"]), {name: "[redacted]", "keep": "K"})
 
+    def test_values_that_start_with_a_delimiter_are_redacted_when_the_name_is_quoted(self):
+        for first in ",}]&":
+            once = json.dumps({"password": first + "HIDE", "keep": "K"})
+            self.assertEqual(json.loads(history.redact_secrets(once)), {"password": "[redacted]", "keep": "K"})
+            nested = json.loads(history.redact_secrets(json.dumps({"raw": once})))
+            self.assertEqual(json.loads(nested["raw"]), {"password": "[redacted]", "keep": "K"})
+        for value in ('{"url":"http://x?token=","keep":"K"}', '{"token":"","keep":"K"}'):
+            self.assertEqual(json.loads(history.redact_secrets(value))["keep"], "K")
+
+    def test_long_runs_of_backslashes_are_handled_in_linear_time(self):
+        for tail in ('",', "x", "", "'}"):
+            started = time.process_time()
+            safe = history.redact_secrets("token=" + "\\" * 50000 + tail)
+            self.assertLess(time.process_time() - started, 1)
+            self.assertNotIn("x", safe)
+
     def test_public_identifiers_and_coin_fields_are_untouched(self):
         for text in (
             "appKey=PUBLIC",
@@ -675,6 +691,107 @@ class UnknownOutcomeTests(FlowCase):
             if self.check(self.newest(name)["caseResultId"])["needsAcknowledge"]
         ]
         self.assertEqual(asked, ["DEMO-W02"])
+
+
+class LostOutcomeTests(FlowCase):
+    """不能因为历史暂时缺一条，或写成了别的样子，就漏掉重跑前的确认。"""
+
+    def test_failure_before_the_case_starts_does_not_settle_an_earlier_unknown_run(self):
+        good, unknown = self.record(WRITE), self.record(WRITE, None, "incomplete")
+        broken = SimpleNamespace(before_case=lambda *_args: (_ for _ in ()).throw(RuntimeError("登录失败")))
+        with patch.object(server.cat, "CATALOG_EXTENSIONS", [("demo", broken)]):
+            job = self.finish(self.start("hook"))
+        self.assertEqual(job["status"], "failed")
+        self.runner.assert_not_called()
+        result = self.check(good)
+        self.assertEqual(result["code"], "UNKNOWN_OUTCOME")
+        self.assertIn("记录 %d，" % unknown, result["reason"])
+
+    def test_stop_signal_swallowed_by_the_case_still_needs_acknowledgement(self):
+        for index, stopped in enumerate(("cancelled", "timed_out")):
+
+            def swallow(case_id, stopped=stopped):
+                if stopped == "cancelled":
+                    self.store.cancel(jobs.current_job_id())
+                try:
+                    jobs.cooperative_sleep(5)
+                except Exception as exc:
+                    step = {"label": "付款", "ok": False, "status": "failed", "detail": str(exc)}
+                    return {"id": case_id, "ok": False, "status": "failed", "subs": [step]}
+
+            with self.subTest(stopped=stopped):
+                self.runner.side_effect = swallow
+                extra = {"timeoutSeconds": 0.2} if stopped == "timed_out" else {}
+                job = self.finish(self.start("swallow-%d" % index, **extra))
+                self.assertEqual((job["status"], job["result"]["executionStatus"]), ("failed", stopped))
+                self.assertEqual(self.newest()["status"], "failed")
+                self.assertEqual(self.check(self.newest()["caseResultId"])["code"], "UNKNOWN_OUTCOME")
+
+    def test_rerun_waits_for_a_running_execution_of_the_same_case(self):
+        good = self.record(WRITE)
+        entered, release = threading.Event(), threading.Event()
+
+        def slow(case_id):
+            entered.set()
+            release.wait(5)
+            return self.passed(case_id)
+
+        self.runner.side_effect = slow
+        response = self.start("slow")
+        self.assertTrue(entered.wait(5))
+        result = self.check(good)
+        self.assertEqual((result["allowed"], result["code"]), (False, None))
+        self.assertIn("正在执行", result["reason"])
+        self.assertEqual(self.post(good, confirmLive=WRITE)[0], 409)
+        release.set()
+        self.finish(response)
+        self.assertTrue(self.check(good)["allowed"])
+
+    def test_result_that_appears_while_waiting_for_the_resource_stops_the_rerun(self):
+        good = self.record(WRITE)
+        original = server.cat.exec_case
+
+        def late(case_id, execution_options=None, ready=None):
+            # 第一次判断已经通过；取得资源之前，另一次执行留下了不明结果。
+            self.record(WRITE, None, "incomplete")
+            return original(case_id, execution_options, ready=ready)
+
+        before = len(history.recent_runs())
+        with patch.object(server.cat, "exec_case", side_effect=late):
+            job = self.finish(self.post(good, confirmLive=WRITE))
+        self.assertEqual((job["status"], job["result"]["code"]), ("incomplete", "UNKNOWN_OUTCOME"))
+        self.runner.assert_not_called()
+        self.assertEqual(len(history.recent_runs()), before + 1, "没有执行的重跑不写历史")
+
+    def test_history_that_failed_to_save_is_written_before_the_next_decision(self):
+        good = self.record(WRITE)
+        self.runner.side_effect = jobs.JobCancelled("取消")
+        with patch.object(history, "_conn", side_effect=sqlite3.OperationalError("locked")):
+            with self.assertLogs("server", "ERROR"):
+                job = self.finish(self.start("unsaved"))
+        self.assertIs(job["result"]["historySaved"], False)
+        self.assertEqual(self.newest()["caseResultId"], good)
+        with (
+            patch.object(server, "_record_job_result", side_effect=OSError("disk")),
+            self.assertLogs("server", "ERROR"),
+        ):
+            result = self.check(good)
+        self.assertEqual((result["allowed"], result["code"]), (False, None))
+        self.assertIn("没有写进历史", result["reason"])
+        self.assertEqual(self.check(good)["code"], "UNKNOWN_OUTCOME")
+        rows = history.case_history(WRITE)
+        self.assertEqual([row["status"] for row in rows], ["incomplete", "passed"])
+        self.assertEqual(rows[0]["executionMetadata"]["executionId"], job["id"])
+        self.assertIs(self.store.get(job["id"])["result"]["historySaved"], True)
+        self.check(good)
+        self.assertEqual(len(history.case_history(WRITE)), 2, "只补写一次")
+
+    def test_partial_result_with_a_reason_but_no_steps_stays_incomplete(self):
+        signal = jobs.JobCancelled("取消")
+        signal.partial_result = {"ok": None, "status": "incomplete", "error": "付款没有回应"}
+        self.runner.side_effect = signal
+        job = self.finish(self.start("reason"))
+        self.assertEqual((job["status"], self.newest()["status"]), ("cancelled", "incomplete"))
 
 
 class StoreTests(FlowCase):

@@ -58,7 +58,7 @@ test('显示一次运行的步骤，可只看一条；后一次读取覆盖前�
   await slow;
   assert.match(box.textContent, /DEMO-B/);
   assert.doesNotMatch(box.textContent, /DEMO-A/);
-  await flow.showRun(box, 9);
+  assert.equal(await flow.showRun(box, 9), false, '告诉页面读取失败，可以再试');
   assert.match(box.textContent, /步骤读取失败：run 不存在/);
 });
 
@@ -91,6 +91,67 @@ test('重跑期间按钮停用并通知页面，结束后只回调一次；页�
   assert.deepEqual(locks, [true, false]);
   assert.deepEqual(finished, [{ok: true, status: 'passed', runId: 3}]);
   assert.deepEqual(buttons().map(node => node.disabled), [false, false]);
+});
+
+test('页面正忙时不重试没有确认的重跑，恢复查询不受限制', async () => {
+  let busy = true;
+  const {calls} = browser(url => url === '/api/history/rerun' ? [200, {ok: true, data: {executionId: 'job-1'}}]
+    : [200, {ok: true, data: {status: 'done', result: {ok: true, status: 'passed'}}}]);
+  const resume = async saved => {
+    sessionStorage.setItem('platform.historyRerun', JSON.stringify({caseId: 'DEMO-A', body: {caseResultId: 11, requestId: 'r-1'}, ...saved}));
+    const flow = await globalThis.FlowSteps.open({isBusy: () => busy});
+    const press = async () => { flow.node.all(node => node.tagName === 'button')[0].click(); await settle(); };
+    await press();
+    return {flow, press};
+  };
+  const {flow, press} = await resume({});
+  assert.deepEqual(calls, []);
+  assert.match(flow.node.textContent, /页面正在执行其他案例，结束后再重试/);
+  busy = false;
+  await press();
+  assert.equal(calls[0][1], '/api/history/rerun');
+  calls.length = 0;
+  busy = true;
+  await resume({jobId: 'job-2'});
+  assert.deepEqual(calls, [['GET', '/api/execution/job?id=job-2']]);
+});
+
+const panelSlice = (from, to) => slice(read('test-platform/panel.html'), from, to);
+
+test('组件就绪前，没有确认的重跑先锁住执行；项目没启用时不受旧编号影响', () => {
+  const source = panelSlice('function hasPendingRerun(', 'function renderCases(');
+  const state = (globals, saved) => {
+    const nodes = {}, row = {dataset: {runCase: 'allowed'}};
+    const context = vm.createContext({activeRun: null, watching: false, selectedSuite: 's', allCases: [], caseResults: new Map(), flowSteps: null, flowStepsOff: false,
+      sessionStorage: {getItem: () => saved}, $: id => nodes[id] ||= {}, document: {querySelectorAll: () => [row]}, ...globals});
+    vm.runInContext(source, context);
+    context.syncRunButtons();
+    return [row.disabled, nodes['batch-safe'].disabled];
+  };
+  assert.deepEqual(state({}, null), [false, false]);
+  assert.deepEqual(state({}, '{}'), [true, true]);
+  assert.deepEqual(state({flowStepsOff: true}, '{}'), [false, false]);
+  assert.deepEqual(state({flowSteps: {isLocked: () => false, sync() {}}}, '{}'), [false, false]);
+  assert.deepEqual(state({flowSteps: {isLocked: () => true, sync() {}}}, null), [true, true]);
+});
+
+test('目录还没读回来时，组件加载完不重画列表，保存的筛选条件不丢', () => {
+  assert.match(read('test-platform/panel.html'), /if\(loadedSuite!==null\)renderCases\(\);/);
+  assert.match(read('test-platform/panel.html'), /onLock:\(\)=>syncRunButtons\(\)/);
+});
+
+test('工作台的步骤读取失败后，收起再展开会重试，成功后不再重复读取', async () => {
+  const results = [false, true, true];
+  let reads = 0;
+  const context = vm.createContext({document: {createElement: tag => new Node(tag)}, flowSteps: {showRun: async () => results[reads++]}});
+  vm.runInContext(panelSlice('function flowStepDetail(', 'async function openFlowSteps('), context);
+  const detail = context.flowStepDetail(1, 'DEMO-A');
+  for (let i = 0; i < 4; i++) {
+    detail.open = true;
+    for (const listener of detail.listeners.toggle) listener({});
+    await settle();
+  }
+  assert.equal(reads, 2);
 });
 
 test('项目没有启用时，两个页面都不加载组件，读不到开关时历史照常', async () => {

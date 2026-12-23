@@ -408,7 +408,9 @@ def _stopped_case(case_id, exc, started):
     subs = partial.get("subs")
     subs = list(subs) if isinstance(subs, list) else []
     detail = str(exc) or "执行被中断：" + type(exc).__name__
-    if not subs or (declared_incomplete(partial) and partial.pop("error", None)):
+    # 明确未完成的结果附带的 error 只是原因说明，留着会被当成断言失败。
+    reason = partial.pop("error", None) if declared_incomplete(partial) else None
+    if reason or not subs:
         subs.append(
             {
                 "label": "执行停止",
@@ -423,7 +425,8 @@ def _stopped_case(case_id, exc, started):
 
 
 @registry_read
-def exec_case(case_id, execution_options=None):
+def exec_case(case_id, execution_options=None, ready=None):
+    """ready 在取得案例资源之后、任何前置动作之前调用；返回非空结果时不执行，直接返回它。"""
     checkpoint()
     if _RELOAD_FAILED:
         raise RuntimeError("目录重载失败，已停止案例执行；请修复源码并重新加载目录")
@@ -455,6 +458,7 @@ def exec_case(case_id, execution_options=None):
         )
     t0 = time.monotonic()
     entered = False  # 取得资源之前，案例和 Pack 的前置动作都还没有运行
+    called = False  # 案例本身是否已经开始
     try:
         with ExitStack() as contexts:
             policies = [
@@ -470,6 +474,9 @@ def exec_case(case_id, execution_options=None):
                     shared=sorted({key for value in policies for key in value.get("shared", [])}),
                 )
             )
+            declined = ready() if ready else None
+            if declined is not None:
+                return declined
             entered = True
             for _pack_id, extension in CATALOG_EXTENSIONS:
                 context = getattr(extension, "case_context", None)
@@ -484,6 +491,7 @@ def exec_case(case_id, execution_options=None):
                 from identity_pool import ensure_scenario_ready
 
                 ensure_scenario_ready(case["fixture_scenario"])
+            called = True
             result = mod.exec_case(case_id)
     except BaseException as exc:
         from identity_pool import IdentityUnavailable
@@ -517,10 +525,14 @@ def exec_case(case_id, execution_options=None):
                     "durationMs": int((time.monotonic() - t0) * 1000),
                 }
             )
+        error = f"{type(exc).__name__}: {exc}"
+        # 停在前置动作的失败标为准备步骤：它说明不了这个案例更早一次执行的结果。
+        setup = [{"label": "执行异常", "ok": False, "status": "failed", "kind": "setup", "detail": error}]
         return normalize_case_result(
             {
                 "id": case_id,
-                "error": f"{type(exc).__name__}: {exc}",
+                "error": error,
+                **({} if called else {"subs": setup}),
                 "durationMs": int((time.monotonic() - t0) * 1000),
             }
         )

@@ -462,6 +462,7 @@ const PLAN_DEF=[
 const INSPECT_STORE_KEY='platform-last-inspect';
 let lastInspect=null;
 let inspectRunning=false;
+let flowSteps=null; // 可选的流程步骤组件，启用并加载后才有
 let reportIndex=[];
 let reportViewRaw=false;
 let activeReportFile='';
@@ -695,8 +696,9 @@ function setInspectRunning(running){
   const label=running?'生成中…':'生成巡检报告';
   document.querySelectorAll('.ins-actions .btn-sync').forEach(b=>{
     b.textContent=label;
-    b.disabled=running;
+    b.disabled=running||Boolean(flowSteps?.isLocked());
   });
+  flowSteps?.sync();
 }
 
 function loadStoredInspect(){
@@ -1090,7 +1092,7 @@ function renderInspectTab(){
     <div class="ins-actions"><label><input type="checkbox" id="insSkipSafe" checked> 跳过 SAFE（约 1 分钟，仅检测 + 报告）</label></div>`;
   const btn=el('button','btn-sync');
   btn.textContent=inspectRunning?'生成中…':'生成巡检报告';
-  btn.disabled=inspectRunning;
+  btn.disabled=inspectRunning||Boolean(flowSteps?.isLocked());
   btn.onclick=()=>syncApifox({fromTab:true});
   intro.bd.querySelector('.ins-actions').append(btn);
 
@@ -1745,10 +1747,16 @@ function openFlowSteps(){
   flowStepsReady ||= api('/api/platform').then(async data=>{
     if(!data.flowSteps) return null;
     await import('/assets/flow-steps/page.js');
-    return FlowSteps.open({onFinished:async result=>{
-      if(result.runId) openRunId=result.runId;
-      if(activeTab==='history') await loadHistory();
-    }});
+    flowSteps=await FlowSteps.open({
+      isBusy:()=>inspectRunning,
+      onLock:()=>setInspectRunning(inspectRunning),
+      onFinished:async result=>{
+        if(result.runId) openRunId=result.runId;
+        if(activeTab==='history') await loadHistory();
+      },
+    });
+    setInspectRunning(inspectRunning);
+    return flowSteps;
   }).catch(error=>{console.warn('flow steps',error);flowStepsReady=null;return null;});
   return flowStepsReady;
 }

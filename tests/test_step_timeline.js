@@ -313,14 +313,54 @@ test('服务明确拒绝时显示原因并结束，下一次点击是新的请�
 
 test('重跑提示条按阶段给出重试、恢复或关闭', async () => {
   const calls = [];
-  const view = rerunModule.createView({onResume: () => calls.push('resume'), onForget: () => calls.push('forget'), onDismiss: () => calls.push('dismiss')});
-  const show = phase => view.update({phase, caseId: 'DEMO-E01', message: '说明', notes: ['备注']});
+  const view = rerunModule.createView({onResume: () => calls.push('resume'), onForget: () => calls.push('forget'), onDismiss: () => calls.push('dismiss'),
+    onCancel: () => calls.push('cancel')});
+  const show = (phase, extra = {}) => view.update({phase, ...extra, caseId: 'DEMO-E01', message: '说明', notes: ['备注']});
   show('unconfirmed'); await button(view.node, '重试').fire('click');
   show('lost'); await button(view.node, '恢复查询').fire('click'); await button(view.node, '不再跟踪').fire('click');
   show('done'); await button(view.node, '关闭').fire('click');
-  show('running'); assert.equal(view.node.byTag('button').length, 0);
+  show('submitting'); assert.equal(view.node.byTag('button').length, 0);
+  show('running', {cancellable: true});
+  const cancel = button(view.node, '取消任务');
+  show('running', {cancellable: true});
+  assert.equal(button(view.node, '取消任务'), cancel, '进度刷新时按钮不重建，焦点和点击不丢');
+  await cancel.fire('click');
+  show('running', {cancellable: false}); assert.equal(view.node.byTag('button').length, 0);
   show('idle'); assert.equal(view.node.hidden, true);
-  assert.deepEqual(calls, ['resume', 'resume', 'forget', 'dismiss']);
+  assert.deepEqual(calls, ['resume', 'resume', 'forget', 'dismiss', 'cancel']);
+});
+
+test('重跑中可以取消：只发一次请求，失败可再点，结果以任务最后状态为准', async () => {
+  const cancels = [];
+  let finish, refuse = true;
+  const waiting = new Promise(resolve => { finish = resolve; });
+  const fetcher = async (url, init) => {
+    if (url === '/api/execution/cancel') {
+      cancels.push(JSON.parse(init.body));
+      return refuse ? reply({ok: false, error: '服务忙'}, 503) : reply({ok: true, data: {status: 'cancel_requested'}});
+    }
+    if (url.startsWith('/api/history/rerun-check')) return reply({ok: true, data: {allowed: true, caseId: 'DEMO-E01'}});
+    if (url === '/api/history/rerun') return reply({ok: true, data: {executionId: 'job-9'}});
+    return waiting;
+  };
+  const states = [];
+  const active = rerunModule.createRerun({fetcher, poll: execution.pollJob, confirm: () => true, onState: state => states.push(state)});
+  assert.equal(await active.cancel(), false, '没有在执行时不发请求');
+  const done = active.start(7, 'DEMO-E01');
+  await settle();
+  assert.equal(states.at(-1).cancellable, true);
+  assert.equal(await active.cancel(), false);
+  assert.match(states.at(-1).message, /取消没有成功（服务忙），案例仍在执行/);
+  assert.equal(states.at(-1).cancellable, true);
+  refuse = false;
+  assert.deepEqual(await Promise.all([active.cancel(), active.cancel()]), [true, false]);
+  assert.equal(states.at(-1).cancellable, false);
+  assert.equal(active.isLocked(), true, '任务真正停下之前仍锁住');
+  finish(reply({ok: true, data: {status: 'cancelled', result: {ok: null, status: 'incomplete', executionStatus: 'cancelled', runId: 4}}}));
+  await done;
+  assert.equal(states.at(-1).phase, 'done');
+  assert.equal(active.isLocked(), false);
+  assert.deepEqual(cancels, [{id: 'job-9'}, {id: 'job-9'}]);
 });
 
 test('批量重跑先报数量，写数据的单独确认，不同意时只留只读案例', async () => {

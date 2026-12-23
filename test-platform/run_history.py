@@ -286,16 +286,22 @@ def record_case(case_result, source="panel", mode="safe", duration_ms=None, meta
     )
 
 
+def run_of_execution(execution_id):
+    """某个任务已经写入的运行编号；没有则为 None。"""
+    with _conn() as conn:
+        row = conn.execute(
+            "SELECT id FROM runs WHERE json_extract(metadata_json, '$.executionId')=?", (execution_id,)
+        ).fetchone()
+    return row["id"] if row else None
+
+
 def record_interrupted(result, metadata):
     """补写进程退出时正在执行的任务；同一 executionId 已有历史时不重复写。
 
     环境等元数据以任务开始时记下的为准：重启后的面板可能已经连到别的环境。
     """
-    with _conn() as conn:
-        if conn.execute(
-            "SELECT 1 FROM runs WHERE json_extract(metadata_json, '$.executionId')=?", (metadata["executionId"],)
-        ).fetchone():
-            return None
+    if run_of_execution(metadata["executionId"]) is not None:
+        return None
     return record_run({**result, "executionStatus": "interrupted"}, metadata=metadata)
 
 

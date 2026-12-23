@@ -382,6 +382,36 @@ class JobStore:
             row = conn.execute("SELECT status,deadline_at FROM execution_jobs WHERE id=?", (job_id,)).fetchone()
             return dict(row) if row is not None else None
 
+    def executing(self, kinds):
+        """已经开始、还没有结束的任务。"""
+        placeholders = ",".join("?" for _ in kinds)
+        with self.connection() as conn:
+            rows = conn.execute(
+                f"SELECT * FROM execution_jobs WHERE status IN ('running','cancel_requested') AND kind IN ({placeholders})",
+                tuple(kinds),
+            ).fetchall()
+        return [self._row(row) for row in rows]
+
+    def missing_history(self):
+        """已经结束、但结果没有写进运行历史的任务，按结束先后排列。"""
+        with self.connection() as conn:
+            rows = conn.execute(
+                "SELECT * FROM execution_jobs WHERE json_extract(result_json,'$.historySaved')=0 "
+                "AND status NOT IN ('queued','running','cancel_requested') ORDER BY updated_at"
+            ).fetchall()
+        return [self._row(row) for row in rows]
+
+    def history_saved(self, job_id, run_id):
+        """补写历史成功后更新任务结果，避免重复补写。"""
+        with self.connection() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            row = conn.execute("SELECT result_json FROM execution_jobs WHERE id=?", (job_id,)).fetchone()
+            if row is None:
+                return
+            result = {**json.loads(row["result_json"]), "historySaved": True, "runId": run_id}
+            result.pop("historyError", None)
+            conn.execute("UPDATE execution_jobs SET result_json=? WHERE id=?", (_json(result), job_id))
+
     def recover(self, on_interrupted=None):
         """标记所属进程已退出的任务。已开始的任务先交给 on_interrupted 留痕，留痕失败则下次启动再试。
 

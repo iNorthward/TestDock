@@ -46,6 +46,7 @@
 <div class="bar"><button class="safe" id="batch-safe-bar">▶ 运行本组 SAFE</button><button class="live" id="batch-live">▶ 运行本组 LIVE</button><button class="safe" id="rerun-failed">↻ 重跑失败</button><span id="group-status" class="muted"></span></div><div class="case-filter"><div id="series-chips" class="chips"></div><button class="btn small" id="batch-safe" hidden>运行本组 SAFE</button><span id="filter-count" class="muted"></span></div>
 
 <div class="case-filter"><input id="filter" type="search" placeholder="搜索用例 ID / 描述 / 参数" aria-label="筛选用例"><button class="chip" id="only-failed">仅失败</button></div>
+<p id="flow-steps-error" class="muted" role="alert" hidden>流程步骤组件没有加载成功，暂时不能看步骤和重跑。请刷新页面重试。</p>
 <div class="tw"><table class="case-table"><thead><tr><th>用例</th><th>子类</th><th>描述</th><th>参数</th><th>预期</th><th>执行</th><th>结果</th></tr></thead><tbody id="cases" aria-live="polite"></tbody></table></div>
 <section class="panel result-panel" aria-labelledby="result-title"><div class="panel-header"><div class="panel-title" id="result-title">执行结果</div><div><button id="job-resume" class="btn small" type="button" hidden>恢复查询</button> <button id="job-release" class="btn small" type="button" hidden>已核验，解除等待</button> <button id="job-cancel" class="btn small" type="button" hidden>取消任务</button> <span id="result-status" class="tag">等待执行</span></div></div><div id="result-summary" class="result-summary"></div><pre class="result-content" id="result" tabindex="0" aria-live="polite">选择一个 SAFE 用例，执行结果将在这里显示。</pre></section>
 </section>
@@ -57,7 +58,7 @@
 const $ = id => document.getElementById(id);
 let allCases = [], resourceDefinition = {enabled:false}, currentView = 'home', activeRun=null, packId='', watching=false;
 let suites=[],selectedSuite='',selectedSeries='all',onlyFailed=false,loadedSuite=null;const caseResults=new Map();
-let catalogRevision=null,revisionChecking=false,flowSteps=null,flowStepsReady=null;
+let catalogRevision=null,revisionChecking=false,flowSteps=null,flowStepsReady=null,flowStepsOff=false;
 const setText = (id, value) => { $(id).textContent = value; };
 async function api(path, options) {
  const reply=await fetch(path, options), payload=await reply.json();
@@ -104,18 +105,23 @@ function renderResult(data){
 }
 function flowStepDetail(runId,caseId){
  const detail=document.createElement('details'),summary=document.createElement('summary'),box=document.createElement('div');summary.textContent='查看步骤';detail.append(summary,box);
- detail.addEventListener('toggle',()=>{if(detail.open&&!box.children.length)flowSteps.showRun(box,runId,caseId);});return detail;
+ let state='';detail.addEventListener('toggle',async()=>{if(!detail.open||state)return;state='loading';state=await flowSteps.showRun(box,runId,caseId)?'done':'';});return detail;
 }
 async function openFlowSteps(){
  await import('/assets/flow-steps/page.js');
- const opened=await FlowSteps.open({isBusy:()=>Boolean(activeRun)||watching,onLock:()=>renderCases(),onFinished:data=>{
+ const opened=await FlowSteps.open({isBusy:()=>Boolean(activeRun)||watching,onLock:()=>syncRunButtons(),onFinished:data=>{
   setText('result-status',data.status==='passed'?'通过':data.executionStatus||data.status);setText('result',JSON.stringify(data,null,2));renderResult(data);renderCases();
  }});
- flowSteps=opened;$('case-view').append(flowSteps.node);renderCases();
+ flowSteps=opened;$('case-view').append(flowSteps.node);$('flow-steps-error').hidden=true;if(loadedSuite!==null)renderCases();
+}
+/* 组件就绪前，只要存着没有确认结果的重跑，就先不让执行，避免同一操作做两次。 */
+function hasPendingRerun(){if(flowSteps||flowStepsOff)return false;try{return Boolean(sessionStorage.getItem('platform.historyRerun'));}catch(_){return false;}}
+function syncRunButtons(){
+ const busy=Boolean(activeRun)||watching||Boolean(flowSteps?.isLocked())||hasPendingRerun();flowSteps?.sync();
+ $('batch-safe').disabled=busy||!selectedSuite;$('batch-safe-bar').disabled=$('batch-safe').disabled;$('batch-live').disabled=busy||!selectedSuite||!allCases.some(c=>c.suite===selectedSuite&&c.mode==='live');$('rerun-failed').disabled=busy||!allCases.some(c=>(!selectedSuite||c.suite===selectedSuite)&&caseResults.get(c.id)?.ok===false);
+ document.querySelectorAll('[data-run-case]').forEach(node=>{node.disabled=busy||node.dataset.runCase==='excluded';});
 }
 function renderCases(){
- const busy=Boolean(activeRun)||watching||Boolean(flowSteps?.isLocked());flowSteps?.sync();
- $('batch-safe').disabled=busy||!selectedSuite;$('batch-safe-bar').disabled=$('batch-safe').disabled;$('batch-live').disabled=busy||!selectedSuite||!allCases.some(c=>c.suite===selectedSuite&&c.mode==='live');$('rerun-failed').disabled=busy||!allCases.some(c=>(!selectedSuite||c.suite===selectedSuite)&&caseResults.get(c.id)?.ok===false);
  try{sessionStorage.setItem('testdock.filters.'+packId+'.'+selectedSuite,JSON.stringify({series:selectedSeries,onlyFailed,search:$('filter').value}));}catch(_){}
  const root=$('cases'),needle=$('filter').value.trim().toLowerCase();root.replaceChildren();
  const inSuite=allCases.filter(c=>!selectedSuite||c.suite===selectedSuite);
@@ -126,12 +132,13 @@ function renderCases(){
   const cell=(value,className='')=>{const td=document.createElement('td');td.className=className;td.textContent=value||'—';return td;};
   const id=cell(item.id,'case-id'),group=cell(item.group),info=cell(item.desc),params=cell(JSON.stringify(item.params||{})),expected=cell(item.expected),action=cell(''),status=cell(result?(result.status||(result.ok===true?'通过':result.ok===false?'失败':'未完成')):'未执行');
   const detail=document.createElement('details');detail.className='case-detail';const summary=document.createElement('summary');summary.textContent='接口与详情';const pre=document.createElement('pre');pre.textContent=JSON.stringify(item,null,2);detail.append(summary,pre);info.append(detail);
-  const run=document.createElement('button');run.className='btn small';run.textContent=item.regressionExcluded?'本轮排除':'执行';run.disabled=busy||Boolean(item.regressionExcluded);run.onclick=()=>runCase(item,run);action.replaceChildren(run);const tag=document.createElement('span');tag.className='tag '+(item.mode==='live'?'live':'safe');tag.textContent=(item.mode||'safe').toUpperCase();id.append(document.createElement('br'),tag);
+  const run=document.createElement('button');run.className='btn small';run.textContent=item.regressionExcluded?'本轮排除':'执行';run.dataset.runCase=item.regressionExcluded?'excluded':'allowed';run.onclick=()=>runCase(item,run);action.replaceChildren(run);const tag=document.createElement('span');tag.className='tag '+(item.mode==='live'?'live':'safe');tag.textContent=(item.mode||'safe').toUpperCase();id.append(document.createElement('br'),tag);
   if(result&&flowSteps&&result.runId)status.append(flowStepDetail(result.runId,item.id));
   else if(result){const detail=document.createElement('details');const summary=document.createElement('summary');summary.textContent='查看结果';const pre=document.createElement('pre');pre.textContent=JSON.stringify(result,null,2);detail.append(summary,pre);status.append(detail);}
   row.append(id,group,info,params,expected,action,status);root.append(row);
  }
  if(!visible.length){const row=document.createElement('tr'),cell=document.createElement('td');cell.colSpan=7;cell.className='empty-state';cell.textContent=inSuite.length?'没有符合当前筛选条件的用例。':'当前分组没有用例。';row.append(cell);root.append(row);}
+ syncRunButtons();
 }
 async function loadCatalog(){
  try{const data=await api('/api/catalog?lite=1',{cache:'no-store'});allCases=data.cases||[];suites=data.suites||[];packId=data.packs?.[0]?.id||packId;restoreActiveJob();try{for(const [id,result] of JSON.parse(sessionStorage.getItem('testdock.results.'+packId)||'[]'))caseResults.set(id,result);}catch(_){}renderNavigation();readRoute();
@@ -147,7 +154,7 @@ async function pollCatalogRevision(){
  finally{revisionChecking=false;}
 }
 async function loadCapabilities(){
- try{const data=await api('/api/platform');packId=data.pack;renderAdoption(data.capabilityAdoption,data.runtimeSource);document.querySelectorAll('[data-diagnostic]').forEach(node=>{node.hidden=!(data.diagnostics||[]).includes(node.dataset.diagnostic);node.style.display=node.hidden?'none':'';});restoreActiveJob();if(data.flowSteps)flowStepsReady||=openFlowSteps().catch(error=>{flowStepsReady=null;showStatus('流程步骤加载失败：'+error.message,true);});resourceDefinition=data.resourcePool||{enabled:false};$('nav-resources').hidden=!resourceDefinition.enabled;setText('resource-nav-label',resourceDefinition.title||'项目资源');setText('resource-title',resourceDefinition.title||'项目资源');setText('resource-description',resourceDefinition.description||'');if(!resourceDefinition.enabled&&currentView==='resources')location.hash='/home';}
+ try{const data=await api('/api/platform');packId=data.pack;renderAdoption(data.capabilityAdoption,data.runtimeSource);document.querySelectorAll('[data-diagnostic]').forEach(node=>{node.hidden=!(data.diagnostics||[]).includes(node.dataset.diagnostic);node.style.display=node.hidden?'none':'';});restoreActiveJob();flowStepsOff=!data.flowSteps;if(data.flowSteps)flowStepsReady||=openFlowSteps().catch(error=>{flowStepsReady=null;$('flow-steps-error').hidden=false;console.warn('flow steps',error);});else syncRunButtons();resourceDefinition=data.resourcePool||{enabled:false};$('nav-resources').hidden=!resourceDefinition.enabled;setText('resource-nav-label',resourceDefinition.title||'项目资源');setText('resource-title',resourceDefinition.title||'项目资源');setText('resource-description',resourceDefinition.description||'');if(!resourceDefinition.enabled&&currentView==='resources')location.hash='/home';}
  catch(e){showStatus('项目能力读取失败：'+e.message,true);}
 }
 function renderAdoption(report,runtime){
