@@ -184,7 +184,8 @@
         "assets/security-client.js",
         "assets/workspace-shell.js",
         "assets/reference-workspace.css",
-        "assets/insights.js"
+        "assets/insights.js",
+        "assets/flow-steps/*"
       ],
       "python": [
         "test_panel_pack_labels"
@@ -195,7 +196,9 @@
         "tests/test_theme_contract.js",
         "tests/test_security_client.js",
         "tests/test_insights_script.js",
-        "tests/test_document_reader.js"
+        "tests/test_document_reader.js",
+        "tests/test_step_timeline.js",
+        "tests/test_flow_steps_page.js"
       ]
     },
     "ui-scenes": {

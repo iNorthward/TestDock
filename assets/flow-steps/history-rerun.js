@@ -14,7 +14,7 @@
     return job.result || {ok: null, status: job.status, error: job.error};
   }
 
-  const FORGET_PROMPT = '这次重跑可能已经执行。停止跟踪后请到运行历史和原订单核实。确认不再跟踪？';
+  const FORGET_PROMPT = '这次重跑可能已经执行。停止跟踪后请到运行历史和业务系统核实。确认不再跟踪？';
   const newRequestId = () => root.crypto?.randomUUID?.() || Date.now().toString(36)+'-'+Math.random().toString(36).slice(2);
 
   /* 提交一次重跑。返回 {executionId}、{rejected: 原因}（服务明确拒绝，没有执行）
@@ -29,7 +29,7 @@
     if (reply.ok && typeof reply.data?.executionId === 'string' && reply.data.executionId) return {executionId: reply.data.executionId};
     if (!reply.ok && reply.status >= 400 && reply.status < 500) {
       const reason = reply.error || 'HTTP '+reply.status;
-      return retry ? {unconfirmed: '无法确认上次是否已执行，请刷新页面后重试，或到运行历史和原订单核实（服务返回：'+reason+'）'} : {rejected: reason};
+      return retry ? {unconfirmed: '无法确认上次是否已执行，请刷新页面后重试，或到运行历史和业务系统核实（服务返回：'+reason+'）'} : {rejected: reason};
     }
     return {unconfirmed: '没有确认是否提交成功'+(reply.error ? '（'+reply.error+'）' : '')};
   }
@@ -137,13 +137,13 @@
         const extra = state.notes.map(note => '\n'+note).join('');
         if (check.needsAcknowledge) {
           const accepted = await confirm((check.reason || '上次没有跑完，操作结果不明。')+
-            '\n\n请先去查原订单，确认上次的操作有没有生效。\n已经查过原订单，仍要重跑 '+state.caseId+'？'+extra);
-          if (!accepted) { set('cancelled', '已取消。请先查原订单，再决定是否重跑。'); return null; }
+            '\n\n请先去业务系统核对原操作，确认上次有没有生效。\n已经核对过原操作，仍要重跑 '+state.caseId+'？'+extra);
+          if (!accepted) { set('cancelled', '已取消。请先核对原操作，再决定是否重跑。'); return null; }
           body.acknowledgeUnknown = true;
         }
         if (check.requiresLive) {
           const options = check.options && Object.keys(check.options).length ? '\n沿用当时的参数：'+steps.formatExact(check.options, 0) : '';
-          if (!await confirm('重跑会写入数据，并生成新的订单。确认重跑 '+state.caseId+'？\n当前环境：'+(check.environment || '没有说明')+options+extra)) {
+          if (!await confirm('重跑会写入数据，并产生新的业务记录。确认重跑 '+state.caseId+'？\n当前环境：'+(check.environment || '没有说明')+options+extra)) {
             set('cancelled', '已取消，没有执行。');
             return null;
           }
@@ -213,7 +213,7 @@
     if (!items.length) return [];
     const writing = items.filter(writes), reading = items.filter(item => !writes(item));
     const where = '\n当前环境：'+(environment || '没有说明');
-    if (!await confirm('将重跑 '+items.length+' 个失败案例：只读 '+reading.length+' 个，写数据 '+writing.length+' 个。\n沿用每个案例上次的参数，生成新的订单。继续？'+where)) return [];
+    if (!await confirm('将重跑 '+items.length+' 个失败案例：只读 '+reading.length+' 个，写数据 '+writing.length+' 个。\n沿用每个案例上次的参数，会产生新的业务记录。继续？'+where)) return [];
     if (!writing.length) return items;
     const accepted = await confirm('以下 '+writing.length+' 个案例会写入数据：\n'+writing.map(item => item.id).join('\n')+
       where+'\n\n确认执行？'+(reading.length ? '取消则只重跑 '+reading.length+' 个只读案例。' : ''));

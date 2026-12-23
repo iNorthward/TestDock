@@ -9,7 +9,7 @@ from flow_steps import recorder
 from project_paths import artifact_path
 
 PLAN = ["创建订单", "支付订单", "核对订单与账本"]
-SUITES = [{"id": "order-flow", "name": "订单流程", "parent": "flow"}]
+SUITES = [{"id": "order-flow", "name": "订单流程", "parent": "流程"}]
 CATALOG = [
     {"id": "FLOW-R01", "suite": "order-flow", "mode": "safe", "desc": "读一笔已完成的订单并核对账本",
      "expected": "两步都通过", "plan": ["查询订单", "核对订单与账本"]},

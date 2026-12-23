@@ -261,7 +261,7 @@ def _evaluate(host, record, *, accepted=()):
     if rejection is None and blocking:
         rejection = RerunRejected(
             409,
-            "这个写数据的案例有运行没有跑完，操作结果不明：%s。请先查清原订单，确认后再重跑" % _unknown_text(blocking),
+            "这个写数据的案例有运行没有跑完，操作结果不明：%s。请先核对原操作，确认后再重跑" % _unknown_text(blocking),
             UNKNOWN_OUTCOME,
         )
     return result, rejection, {item[1]["caseResultId"] for item in unknown}

@@ -5,7 +5,7 @@
   "platform_api": {"min": "1.1", "max_exclusive": "2.0", "features": ["flow_steps"]},
   "flow_steps": {"enabled": true},
   "case_dirs": ["packs/flow_demo/cases"],
-  "navigation": [{"id": "flow", "name": "流程", "parents": ["flow"]}],
+  "navigation": [{"id": "flow", "name": "流程", "parents": ["流程"]}],
   "panel_extension": "packs.flow_demo.extension:panel",
   "catalog_extension": "packs.flow_demo.extension:catalog",
   "config_defaults": {

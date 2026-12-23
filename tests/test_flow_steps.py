@@ -144,8 +144,10 @@ class RerunCheckTests(FlowCase):
             (result["allowed"], result["code"], result["needsAcknowledge"], result["requiresLive"]),
             (False, "UNKNOWN_OUTCOME", True, True),
         )
-        self.rejected(self.post(incomplete, confirmLive=WRITE), "UNKNOWN_OUTCOME", "查清原订单")
-        self.rejected(self.post(incomplete, confirmLive=WRITE, acknowledgeUnknown=False), "UNKNOWN_OUTCOME", "查清")
+        self.rejected(self.post(incomplete, confirmLive=WRITE), "UNKNOWN_OUTCOME", "核对原操作")
+        self.rejected(
+            self.post(incomplete, confirmLive=WRITE, acknowledgeUnknown=False), "UNKNOWN_OUTCOME", "核对原操作"
+        )
         for stopped in ("cancelled", "timed_out", "interrupted"):
             identifier = self.record(WRITE, False, "failed", executionStatus=stopped)
             self.assertEqual(self.check(identifier)["code"], "UNKNOWN_OUTCOME", stopped)

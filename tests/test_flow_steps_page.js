@@ -1,0 +1,125 @@
+// 流程步骤接到两个平台页面：只在启用时加载，关闭时页面不变。
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+
+const read = name => fs.readFileSync(path.join(__dirname, '..', name), 'utf8');
+const slice = (text, from, to) => text.slice(text.indexOf(from), text.indexOf(to));
+const settle = async () => { for (let i = 0; i < 30; i++) await new Promise(resolve => setImmediate(resolve)); };
+
+class Node {
+  constructor(tag) { this.tagName = tag; this.children = []; this.listeners = {}; this.dataset = {}; this.style = {}; this.text = ''; this.className = ''; }
+  set textContent(value) { this.children = []; this.text = String(value); }
+  get textContent() { return this.text + this.children.map(child => child.textContent).join(''); }
+  append(...nodes) { this.children.push(...nodes); }
+  replaceChildren(...nodes) { this.text = ''; this.children = nodes; }
+  setAttribute() {}
+  addEventListener(type, listener) { (this.listeners[type] ||= []).push(listener); }
+  click() { for (const listener of this.listeners.click || []) listener({}); }
+  all(match, found = []) { for (const child of this.children) { if (match(child)) found.push(child); child.all(match, found); } return found; }
+}
+
+function browser(routes) {
+  const body = new Node('body'), calls = [];
+  const values = new Map();
+  Object.assign(globalThis, {
+    document: {head: new Node('head'), createElement: tag => new Node(tag), querySelectorAll: () => body.all(node => node.dataset.rerun)},
+    confirm: () => true,
+    fetch: async (url, init = {}) => {
+      calls.push([init.method || 'GET', url]);
+      const [status, payload] = await routes(url, init);
+      const text = JSON.stringify(payload);
+      return {ok: status < 400, status, text: async () => text, json: async () => JSON.parse(text)};
+    },
+  });
+  Object.defineProperty(globalThis, 'sessionStorage', {configurable: true, value: {
+    getItem: key => values.get(key) ?? null, setItem: (key, value) => values.set(key, value), removeItem: key => values.delete(key)}});
+  return {body, calls, fetch: globalThis.fetch};
+}
+const run = id => ({id, cases: [
+  {id: 'DEMO-A', caseResultId: 11, ok: true, status: 'passed', hasEvidence: true, subs: [{label: '下单', ok: true, status: 'passed', stepId: 'S01', kind: 'step'}]},
+  {id: 'DEMO-B', caseResultId: 12, ok: false, status: 'failed', hasEvidence: true, subs: [{label: '付款', ok: false, status: 'failed', stepId: 'S01', kind: 'step'}]},
+]});
+
+test('显示一次运行的步骤，可只看一条；后一次读取覆盖前一次；失败写明原因', async () => {
+  const waiting = [];
+  const {body, fetch} = browser(url => url.endsWith('id=9') ? [404, {ok: false, error: 'run 不存在'}]
+    : url.endsWith('id=1') ? new Promise(resolve => waiting.push(() => resolve([200, {ok: true, data: run(1)}]))) : [200, {ok: true, data: run(2)}]);
+  const flow = await require('../assets/flow-steps/page.js').open();
+  assert.equal(globalThis.fetch, fetch, '加载组件后不改变页面原来的请求方式');
+  const box = new Node('div');
+  body.append(box);
+  const slow = flow.showRun(box, 1);
+  await flow.showRun(box, 2, 'DEMO-B');
+  await settle();
+  waiting[0]();
+  await slow;
+  assert.match(box.textContent, /DEMO-B/);
+  assert.doesNotMatch(box.textContent, /DEMO-A/);
+  await flow.showRun(box, 9);
+  assert.match(box.textContent, /步骤读取失败：run 不存在/);
+});
+
+test('重跑期间按钮停用并通知页面，结束后只回调一次；页面忙时点了也不提交', async () => {
+  const {body, calls} = browser(url => {
+    if (url.startsWith('/api/history/steps')) return [200, {ok: true, data: run(2)}];
+    if (url.startsWith('/api/history/rerun-check')) return [200, {ok: true, data: {allowed: true, caseId: 'DEMO-A', options: {}}}];
+    if (url === '/api/history/rerun') return [200, {ok: true, data: {executionId: 'job-1'}}];
+    return [200, {ok: true, data: {status: 'done', result: {ok: true, status: 'passed', runId: 3}}}];
+  });
+  const locks = [], finished = [];
+  let busy = true;
+  const flow = await globalThis.FlowSteps.open({isBusy: () => busy, onLock: locked => locks.push(locked), onFinished: result => finished.push(result)});
+  const box = new Node('div');
+  body.append(box);
+  await flow.showRun(box, 2);
+  const buttons = () => body.all(node => node.dataset.rerun);
+  assert.deepEqual(buttons().map(node => node.disabled), [true, true]);
+  buttons()[0].click();
+  await settle();
+  assert.equal(calls.length, 1);
+  busy = false;
+  flow.sync();
+  assert.deepEqual(buttons().map(node => node.disabled), [false, false]);
+  buttons()[0].click();
+  buttons()[1].click();
+  assert.deepEqual(buttons().map(node => node.disabled), [true, true]);
+  await settle();
+  assert.equal(calls.filter(([method]) => method === 'POST').length, 1);
+  assert.deepEqual(locks, [true, false]);
+  assert.deepEqual(finished, [{ok: true, status: 'passed', runId: 3}]);
+  assert.deepEqual(buttons().map(node => node.disabled), [false, false]);
+});
+
+test('项目没有启用时，两个页面都不加载组件，读不到开关时历史照常', async () => {
+  for (const name of ['test-platform/panel.html', 'test-platform/insights.html']) assert.doesNotMatch(read(name), /<(script|link)[^>]*flow-steps/);
+  assert.match(read('test-platform/panel.html'), /if\(data\.flowSteps\)flowStepsReady\|\|=openFlowSteps\(\)/);
+  const source = slice(read('assets/insights.js'), 'let flowStepsReady=null', 'function attachFlowSteps(');
+  for (const reply of [async () => ({flowSteps: false}), async () => ({}), async () => { throw new Error('断网'); }]) {
+    // 沙箱里没有动态加载能力，一旦尝试加载就会报错并打印警告。
+    const warnings = [];
+    const context = vm.createContext({api: reply, console: {warn: (_label, error) => warnings.push(error.message)}});
+    vm.runInContext(source, context);
+    assert.equal(await context.openFlowSteps(), null);
+    assert.deepEqual(warnings.filter(text => text !== '断网'), []);
+  }
+});
+
+test('关闭时工作台按原样显示结果，启用后改为读取步骤', () => {
+  const source = slice(read('test-platform/panel.html'), 'function renderResult(', 'function flowStepDetail(');
+  const render = flowSteps => {
+    const root = new Node('div'), shown = [], caseResults = new Map();
+    const context = vm.createContext({flowSteps, caseResults, packId: 'p', sessionStorage: {setItem() {}}, $: () => root,
+      document: {createElement: tag => new Node(tag)}});
+    vm.runInContext(source, context);
+    context.renderResult({id: 'DEMO-A', ok: true, status: 'passed', runId: 4});
+    return {root, shown, stored: caseResults.get('DEMO-A')};
+  };
+  assert.match(render(null).root.textContent, /DEMO-A · passed/);
+  const calls = [];
+  const enabled = render({showRun: (_target, id) => calls.push(id)});
+  assert.deepEqual(calls, [4]);
+  assert.equal(enabled.stored.runId, 4);
+});

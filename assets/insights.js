@@ -1739,8 +1739,44 @@ async function loadEnvPreflight(){
   }
 }
 
+// 流程步骤是可选模块：项目没有启用时不加载任何组件，历史页保持原样。
+let flowStepsReady=null,openRunId=null;
+function openFlowSteps(){
+  flowStepsReady ||= api('/api/platform').then(async data=>{
+    if(!data.flowSteps) return null;
+    await import('/assets/flow-steps/page.js');
+    return FlowSteps.open({onFinished:async result=>{
+      if(result.runId) openRunId=result.runId;
+      if(activeTab==='history') await loadHistory();
+    }});
+  }).catch(error=>{console.warn('flow steps',error);flowStepsReady=null;return null;});
+  return flowStepsReady;
+}
+function attachFlowSteps(flow,stack,listMod,table,runs){
+  const box=el('div');box.style.scrollMarginTop='110px';
+  listMod.mod.before(box);
+  const show=(id,focus)=>{
+    openRunId=id;box.replaceChildren();
+    const mod=appendInsMod(box,{title:'运行详情 #'+id,desc:'展开案例看步骤，点开步骤看请求和响应',badge:'详情',variant:'readonly'});
+    const content=el('div'),close=el('button','btn-ghost');close.type='button';close.textContent='收起详情';close.style.marginTop='12px';
+    close.onclick=()=>{openRunId=null;box.replaceChildren();$('[data-run="'+id+'"]',table)?.focus();};
+    mod.bd.append(content,close);
+    if(focus){const heading=$('h2',mod.mod);heading.tabIndex=-1;box.scrollIntoView({block:'start'});heading.focus({preventScroll:true});}
+    flow.showRun(content,id);
+  };
+  $('thead tr',table).append(Object.assign(el('th'),{textContent:'步骤'}));
+  table.querySelectorAll('tbody tr').forEach((row,index)=>{
+    const id=runs[index].id,cell=el('td'),button=el('button','btn small');
+    button.type='button';button.textContent='详情';button.dataset.run=id;button.setAttribute('aria-label','查看运行 #'+id+' 的详情');
+    button.onclick=()=>show(id,true);cell.append(button);row.append(cell);
+  });
+  stack.append(flow.node);
+  if(openRunId) show(openRunId,false);
+}
+
 async function loadHistory(){
   const box=$('#tab-history');box.innerHTML='<div class="empty">加载中…</div>';
+  const flow=await openFlowSteps();
   let runs,sum;
   try{runs=await api('/api/history?limit=50');sum=await api('/api/history/summary?days=30');}
   catch(e){box.innerHTML=`<div class="empty">${esc(e.message)}</div>`;return;}
@@ -1774,6 +1810,7 @@ async function loadHistory(){
     button.onclick=async()=>{button.disabled=true;try{const diff=await api('/api/history/compare?before='+encodeURIComponent(before.value)+'&after='+encodeURIComponent(after.value));output.textContent=JSON.stringify(diff,null,2);}catch(error){output.textContent=error.message;}finally{button.disabled=false;}};
     mod.bd.append(before,after,button,output);
   }
+  if(flow) attachFlowSteps(flow,stack,listMod,t,runs);
 }
 
 async function loadFlaky(){
