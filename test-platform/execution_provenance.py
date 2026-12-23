@@ -241,6 +241,13 @@ def stale_code_reason(metadata, *, limit=5):
     return "运行源码版本未知（目录未完成初始化或跨进程），需重启面板后重新执行；本次结果不计为通过"
 
 
+def _options_metadata(options):
+    """Redaction deletes sensitive keys without a trace, so record whether the stored options are complete."""
+    plain = json.loads(json.dumps(options or {}, ensure_ascii=False, default=str))
+    stored = redact_secrets(plain)
+    return {"executionOptions": stored, **({} if stored == plain else {"executionOptionsRedacted": True})}
+
+
 def execution_metadata(options=None):
     pack = load_packs()[0]
     disk = capture_code_snapshot()
@@ -285,6 +292,6 @@ def execution_metadata(options=None):
             "consumedSnapshotVerified": False,
             "note": "Disk fingerprints do not prove which contract snapshot the runner consumed.",
         },
-        "executionOptions": redact_secrets(options or {}),
+        **_options_metadata(options),
         **environment_fields(),
     }

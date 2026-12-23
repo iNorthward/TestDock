@@ -1,0 +1,71 @@
+/* 案例步骤视图与重跑进度条。颜色全部取自主题变量。 */
+.step-timeline { display:grid; gap:10px; min-width:0; color:var(--txt); font-size:13px; line-height:1.55; text-align:left; }
+.step-timeline p { margin:0; overflow-wrap:anywhere; }
+.step-timeline .step-head { display:flex; flex-wrap:wrap; align-items:center; gap:6px 12px; }
+.step-title { font-family:var(--font-mono); font-size:13px; font-weight:600; overflow-wrap:anywhere; }
+.step-muted,.step-time { color:var(--mut); font-size:12px; font-weight:400; }
+.step-timeline .step-list { display:grid; gap:6px; margin:0; padding:0; list-style:none; }
+.step-timeline .step-row { min-width:0; margin:0; }
+.step-timeline details,.step-cases details { margin:0; padding:0; border:0; border-radius:8px; background:none; }
+.step-timeline summary,.step-cases summary { cursor:pointer; margin:0; color:var(--txt); font-size:13px; font-weight:400; border-radius:8px; }
+.step-timeline summary:focus-visible,.step-cases summary:focus-visible,.step-timeline pre:focus-visible { outline:2px solid var(--acc); outline-offset:1px; }
+
+.step-timeline .step-item { border:1px solid var(--line); background:var(--panel); }
+.step-timeline .step-item>summary,.step-timeline .step-group>summary,.step-cases .step-case>details>summary { display:flex; align-items:center; gap:10px; min-height:38px; padding:7px 12px; list-style:none; }
+.step-timeline .step-item>summary::-webkit-details-marker,.step-timeline .step-group>summary::-webkit-details-marker,.step-cases .step-case>details>summary::-webkit-details-marker { display:none; }
+.step-timeline .step-item>summary::before,.step-timeline .step-group>summary::before,.step-cases .step-case>details>summary::before { content:"▸"; flex:0 0 auto; width:10px; color:var(--mut); }
+.step-timeline .step-item[open]>summary::before,.step-timeline .step-group[open]>summary::before,.step-cases .step-case>details[open]>summary::before { content:"▾"; }
+.step-timeline .step-item>summary:hover,.step-timeline .step-group>summary:hover,.step-cases .step-case>details>summary:hover { background:var(--panel2); }
+.step-timeline .step-group { border:1px dashed var(--line); }
+.step-timeline .step-group>.step-list { padding:0 8px 8px; }
+.step-timeline .step-number { flex:0 0 auto; min-width:30px; color:var(--mut); font:12px var(--font-mono); }
+.step-timeline .step-label { flex:1 1 auto; min-width:0; overflow-wrap:anywhere; }
+.step-timeline .step-time,.step-cases .step-time { flex:0 0 auto; min-width:62px; text-align:right; font-variant-numeric:tabular-nums; }
+.step-timeline .is-notrun>summary .step-label { color:var(--mut); }
+.step-timeline .step-item.is-first-problem { border-color:var(--red); box-shadow:inset 3px 0 0 var(--red); }
+.step-timeline .step-item.is-first-problem.is-incomplete { border-color:var(--warn); box-shadow:inset 3px 0 0 var(--warn); }
+.step-timeline .is-first-problem>summary .step-label { font-weight:600; }
+
+.step-badge { display:inline-flex; flex:0 0 auto; align-items:center; gap:5px; padding:1px 8px; border:1px solid var(--line); border-radius:20px; color:var(--mut); font-size:12px; font-weight:600; white-space:nowrap; }
+.step-badge.is-passed { color:var(--green); border-color:var(--green); }
+.step-badge.is-failed { color:var(--red); border-color:var(--red); }
+.step-badge.is-incomplete { color:var(--warn); border-color:var(--warn); }
+.step-badge.is-notrun { border-style:dashed; }
+
+.step-timeline .step-body { display:grid; gap:10px; min-width:0; padding:4px 12px 12px 32px; }
+.step-timeline .step-detail { white-space:pre-wrap; }
+.step-timeline .step-note { color:var(--mut); font-size:12px; }
+.step-timeline .step-note.is-bad,.step-timeline .step-http.is-bad { color:var(--red); }
+.step-timeline .step-note.is-warn { color:var(--warn); }
+.step-timeline .step-evidence { display:grid; grid-template-columns:minmax(0,1fr); gap:10px; justify-items:start; min-width:0; }
+.step-timeline .step-exchange { display:grid; grid-template-columns:minmax(0,1fr); gap:8px; width:100%; min-width:0; padding:10px 12px; border:1px solid var(--line); border-radius:8px; background:var(--bg); }
+.step-timeline .step-exchange-head { display:flex; flex-wrap:wrap; align-items:baseline; gap:4px 10px; }
+.step-timeline .step-exchange-head code { overflow-wrap:anywhere; }
+.step-timeline .step-http { font-size:12px; font-weight:600; }
+.step-timeline .step-block { min-width:0; }
+.step-timeline .step-block-title { color:var(--mut); font-size:12px; }
+.step-timeline pre { max-width:none; max-height:320px; margin:4px 0 0; padding:8px 10px; overflow:auto; border:1px solid var(--line); border-radius:6px; background:var(--panel2); color:var(--txt); font:12px/1.55 var(--font-mono); white-space:pre-wrap; overflow-wrap:anywhere; }
+.step-timeline .step-raw>summary { display:inline-block; padding:2px 4px; color:var(--acc); font-size:12px; }
+
+.step-cases { display:grid; grid-template-columns:minmax(0,1fr); gap:8px; min-width:0; }
+.step-cases .step-case { display:flex; align-items:flex-start; gap:10px; min-width:0; }
+.step-cases .step-case>details { flex:1 1 auto; min-width:0; border:1px solid var(--line); background:var(--surface); }
+.step-cases .step-case>details>summary .step-title { flex:1 1 auto; min-width:0; }
+.step-cases .step-case>details>.step-timeline { padding:4px 12px 12px; }
+.step-cases .step-case>button { flex:0 0 auto; margin-top:4px; }
+
+.rerun-view { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px 16px; padding:10px 14px; border:1px solid var(--line); border-radius:8px; background:var(--panel2); color:var(--txt); font-size:13px; }
+.rerun-view.is-failed { border-color:var(--red); }
+.rerun-view.is-unconfirmed,.rerun-view.is-lost { border-color:var(--warn); }
+.rerun-view .rerun-text { display:flex; flex:1 1 260px; flex-wrap:wrap; gap:2px 12px; min-width:0; overflow-wrap:anywhere; }
+.rerun-view .rerun-actions { display:flex; gap:8px; }
+
+@media (max-width:720px) {
+  .step-timeline .step-item>summary,.step-timeline .step-group>summary,.step-cases .step-case>details>summary { flex-wrap:wrap; gap:4px 8px; }
+  .step-timeline .step-label,.step-cases .step-case>details>summary .step-title { flex:1 1 60%; }
+  .step-timeline .step-time,.step-cases .step-time { min-width:0; }
+  .step-timeline .step-body { padding-left:12px; }
+  .step-cases .step-case { flex-direction:column; align-items:stretch; }
+  .step-cases .step-case>details { flex:0 0 auto; }
+  .step-cases .step-case>button { align-self:flex-end; margin-top:0; }
+}

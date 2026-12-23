@@ -106,5 +106,10 @@
   "test-platform/manifest_schema.py",
   "scripts/gen_pack_manifest_reference.py",
   "test-platform/common/error_contract.py",
-  "scripts/error_contract_profile.py"
+  "scripts/error_contract_profile.py",
+  "test-platform/flow_steps/__init__.py",
+  "test-platform/flow_steps/recorder.py",
+  "test-platform/flow_steps/rerun.py",
+  "test-platform/flow_steps/routes.py",
+  "test-platform/flow_steps/store.py"
 ]

@@ -57,7 +57,7 @@ PLATFORM_ENV_FILE 选择环境文件，PLATFORM_PACKS 选择单个 Pack，可选
 
 字段的类型与约束以 `resources/pack.schema.json` 为机器可读描述，完整列表见[Pack 清单字段参考](../guides/Pack清单字段参考.md)；装载时仍由注册表校验。
 
-当前平台 API 1.1 声明 request_id、request_receipt_lookup、resource_pool、diagnostics、response_decoder、bounded_queue、history_compare、isolated_readonly、prepared_requests、bounded_attachment_response、capability_adoption、workbench_components。GET /api/platform 返回版本、平台支持能力、当前 Pack 兼容结果和独立的 capabilityAdoption。未声明 platform_api 的旧 Pack 暂按现有协议兼容，体检提示补显式范围；兼容和采用声明均不证明运行或业务正确。
+当前平台 API 1.1 声明 request_id、request_receipt_lookup、resource_pool、diagnostics、response_decoder、bounded_queue、history_compare、isolated_readonly、prepared_requests、bounded_attachment_response、capability_adoption、workbench_components、flow_steps。GET /api/platform 返回版本、平台支持能力、当前 Pack 兼容结果和独立的 capabilityAdoption。未声明 platform_api 的旧 Pack 暂按现有协议兼容，体检提示补显式范围；兼容和采用声明均不证明运行或业务正确。
 
 资源池没有必选用户、代理、管理用户、场景或夹具模型。接入者可以定义适合自身项目的分类，也可以完全关闭资源能力。分类标签不能替代业务角色授权，维护建议不能代替真实账号有效性测试。
 
@@ -89,6 +89,8 @@ API 1.1 增加可选请求准备路径：Adapter 编码 → 冻结目标与 byte
 capability_adoption 显式记录 Core 复用、Pack 实现、主动关闭、未配置或不可用，独立保留验证状态和范围。doctor、任务状态、API 和默认页面复用同一投影。能力报告绑定当前声明、平台版本和相关 Adapter 源码，报告或输入改变后失效；旧 Pack 未声明可继续装载，必需能力缺证据为 incomplete。详见[能力采用清单](../guides/能力采用清单.md)。
 
 自定义工作台可组合使用局部反馈、任务恢复、详情弹框、白名单表单、只读列表与精确文本展示组件，沿用现有安全与执行客户端。Pack 保留业务状态解释、作用域、字段投影及排序分页策略。两个不同页面仅为合成示例，见[组件指南](../guides/工作台交互组件.md)。
+
+流程步骤与重跑是可选模块，由 `flow_steps.enabled` 启用，默认关闭；接入方式与边界见[流程步骤与重跑](../guides/流程步骤与重跑.md)。
 
 ## 7. 执行容量、去重与停止
 

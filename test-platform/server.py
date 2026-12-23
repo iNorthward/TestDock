@@ -37,12 +37,13 @@ configure_timezone()
 import catalog as cat  # noqa: E402
 from pack_registry import (  # noqa: E402
     dispatch_panel_extensions,
+    flow_steps_enabled,
     load_panel_extensions,
     load_panel_services,
     panel_html_path,
     panel_pack_summaries,
 )
-from project_paths import business_knowledge_subpath, pack_data_path  # noqa: E402
+from project_paths import artifact_path, business_knowledge_subpath, pack_data_path  # noqa: E402
 
 PACK_SERVICES = load_panel_services(cat.PACKS)
 PANEL_EXTENSIONS = ()
@@ -607,6 +608,7 @@ def _get_platform(handler, p, qs):
                 "compatibility": compatibility(cat.PACKS[0]),
                 "resourcePool": selected_definition(),
                 "diagnostics": diagnostic_capabilities(cat.PACKS[0]),
+                "flowSteps": flow_steps_enabled(cat.PACKS[0]),
                 "runtimeSource": runtime_source_status(),
                 "capabilityAdoption": adoption_report(
                     json.loads(cat.PACKS[0]["manifest_path"].read_text(encoding="utf-8")),
@@ -1439,11 +1441,14 @@ def _record_interrupted_job(job):
         )
 
 
-def _run_panel_request(data, *, batch):
+def _run_panel_request(data, *, batch, metadata_extra=None, precheck=None):
+    """唯一执行入口。metadata_extra 写入历史；precheck 在真正执行前返回非空结果时不执行。"""
     _validate_panel_execution(data, batch=batch)
     options = _panel_execution_options(data)
+    extra = dict(metadata_extra or {})
+    payload = {**{key: value for key, value in data.items() if key != "requestId"}, **extra}
     with cat.REGISTRY_LOCK.read():
-        metadata = {**execution_metadata(options), "executionTarget": _execution_target(data, batch=batch)}
+        metadata = {**execution_metadata(options), **extra, "executionTarget": _execution_target(data, batch=batch)}
 
     def execute():
         reloaded = set()
@@ -1463,8 +1468,11 @@ def _run_panel_request(data, *, batch):
             return execute_locked(sorted(reloaded), blocked_reason=reason)
 
     def execute_locked(reloaded, blocked_reason=None):
+        stopped = precheck() if precheck else None
+        if stopped is not None:
+            return stopped
         _validate_panel_execution(data, batch=batch)
-        captured_metadata = dict(execution_metadata(options))
+        captured_metadata = {**execution_metadata(options), **extra}
         stale_reason = None if blocked_reason else stale_code_reason(captured_metadata)
         captured_metadata["codeGate"] = {
             "outcome": "blocked" if blocked_reason else "downgraded" if stale_reason else "current",
@@ -1534,7 +1542,7 @@ def _run_panel_request(data, *, batch):
         identifier = jobs.start_background_job(
             kind="catalog-batch" if batch else "catalog-case",
             request_id=data.get("requestId"),
-            payload={key: value for key, value in data.items() if key != "requestId"},
+            payload=payload,
             operation=lambda _id, _store: execute(),
             metadata=metadata,
             timeout_seconds=data.get("timeoutSeconds", 1200),
@@ -1551,11 +1559,52 @@ def _run_panel_request(data, *, batch):
     return jobs.run_idempotent(
         kind="catalog-batch" if batch else "catalog-case",
         request_id=data.get("requestId"),
-        payload={key: value for key, value in data.items() if key != "requestId"},
+        payload=payload,
         operation=execute,
         metadata=metadata,
         timeout_seconds=data.get("timeoutSeconds", 1200),
     )
+
+
+@cat.registry_view
+def _find_case(case_id):
+    return cat._CAT.get(case_id)
+
+
+def _install_flow_steps():
+    """把平台能力交给可选的流程步骤模块；模块本身不导入 server。"""
+    from execution_provenance import environment_fields
+    from flow_steps import rerun, routes
+    from flow_steps.store import EvidenceStore
+
+    store = EvidenceStore(rh.connection, redact_secrets)
+    host = rerun.Host(
+        read_case_result=store.case_result,
+        read_latest_result=store.latest_case_result,
+        has_receipt=lambda request_id: jobs.get_store().request_receipt(request_id, kind="catalog-case") is not None,
+        current_environment=environment_fields,
+        is_readonly=lambda: False,
+        live_enabled=lambda: os.environ.get("PLATFORM_ALLOW_LIVE") == "1",
+        find_case=_find_case,
+        build_options=_panel_execution_options,
+        code_fingerprint=lambda: execution_metadata().get("codeFingerprint"),
+        run_case=lambda data, **extra: _run_panel_request(data, batch=False, **extra),
+        extensions=lambda: PANEL_EXTENSIONS,
+        artifact_root=artifact_path,
+        redact=redact_secrets,
+        encode=jdump,
+    )
+    routes.install(
+        lambda path: _route(_GET_CORE_ROUTES, path),
+        lambda path: _route(_POST_ROUTES, path),
+        host,
+        rh.run_detail,
+        store.with_evidence,
+    )
+
+
+if flow_steps_enabled(cat.PACKS[0]):
+    _install_flow_steps()
 
 
 class RedactingFormatter(logging.Formatter):

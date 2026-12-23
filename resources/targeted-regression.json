@@ -8,6 +8,10 @@
         "test-platform/server.py",
         "test-platform/run_history.py",
         "test-platform/history_compare.py",
+        "test-platform/flow_steps/*.py",
+        "examples/flow_steps/packs/flow_demo/*.py",
+        "examples/flow_steps/packs/flow_demo/cases/*.py",
+        "examples/flow_steps/packs/flow_demo/pack.json",
         "scripts/isolated_case_worker.py",
         "test-platform/isolated_runner.py",
         "test-platform/http_security.py",
@@ -37,7 +41,9 @@
         "test_execution_shutdown",
         "test_task_evidence_recipe",
         "test_panel_routes",
-        "test_interrupted_history"
+        "test_interrupted_history",
+        "test_flow_steps",
+        "test_flow_step_recorder"
       ],
       "javascript": []
     },
@@ -441,6 +447,10 @@
     "packs/*/**/*.json"
   ],
   "loopback_tests": [
+    {
+      "id": "test_flow_steps.HttpProtectionTests",
+      "reason": "真实回环 HTTP 复核流程步骤接口的请求保护"
+    },
     {
       "id": "test_audit_fixes.RealPanelHTTPTests",
       "reason": "真实回环 HTTP 复核面板请求保护"

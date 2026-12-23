@@ -591,6 +591,34 @@ def _safe_identity(row: dict, identities: list[dict] | None = None) -> dict:
     return safe
 
 
+def text_redactor(names, mask="[redacted]"):
+    """返回遮盖文本中“字段名=值”的函数。names 是字段名正则；值可带引号，也可在多层转义的 JSON 里。"""
+    pattern = re.compile(
+        r"""(?ix)
+        ( (?: """
+        + names
+        + r""" ) \\*["']? \s*[:=]\s* )
+        (?: (?P<open>(?P<esc>\\+)(?P<inner>["'])) (?!\s*[,}\]&]) .*? (?: (?<!\\)(?P=esc)(?P=inner) | \Z )
+          | (?P<quote>["']) (?!\s*[,}\]&]) (?:(?!(?P=quote))[^\\]|\\.)* (?: (?P=quote) | \Z )
+          | (?P<bare>\\*["']?) (?: [^\s,;"'&}\\] | \\+(?!["'\\]) )+ )""",
+        re.S,
+    )
+
+    def replace(match):
+        # 转义过的 JSON 里，值的起止引号前有同样多的反斜杠；两端原样保留，外层结构不变。
+        quote = match["open"] or match["quote"]
+        return match[1] + (quote + mask + quote if quote else match["bare"] + mask)
+
+    return lambda value: pattern.sub(replace, value)
+
+
+_redact_secret_text = text_redactor(
+    r"""\b(?:password|passwd|token|secret)\b
+        | access[_-]?token | refresh[_-]?token | (?:app|api|client|mfa|otp|totp)[_-]?secret
+        | api[_-]?key | access[_-]?key(?:[_-]?id)? | secret[_-]?(?:access[_-]?)?key | private[_-]?key"""
+)
+
+
 def redact_secrets(value):
     """Remove credential fields from values returned to user-facing surfaces."""
     if isinstance(value, dict):
@@ -615,6 +643,7 @@ def redact_secrets(value):
                 "accesskeyid",
                 "secretaccesskey",
                 "clientsecret",
+                "appsecret",
                 "accesstoken",
                 "refreshtoken",
                 "authorization",
@@ -628,12 +657,7 @@ def redact_secrets(value):
         return [redact_secrets(item) for item in value]
     if isinstance(value, str):
         value = re.sub(r"(?i)\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]+", r"\1 [redacted]", value)
-        value = re.sub(
-            r"(?i)(\b(?:password|passwd|token|access_token|refresh_token|api_key|client_secret|secret)\b"
-            r"[\"']?\s*[:=]\s*[\"']?)([^\s,;\"'&}]+)",
-            r"\1[redacted]",
-            value,
-        )
+        value = _redact_secret_text(value)
         return re.sub(r"\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b", "[redacted]", value)
     return value
 

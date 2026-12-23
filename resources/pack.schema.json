@@ -302,6 +302,17 @@
         "pattern": "^[A-Za-z_]\\w*(?:\\.[A-Za-z_]\\w*)*$"
       }
     },
+    "flow_steps": {
+      "description": "可选的流程步骤模块：看步骤与报文、从历史重跑；缺省关闭。",
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "description": "是否启用。",
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false
+    },
     "diagnostic_capabilities": {
       "description": "启用的可选诊断入口。",
       "type": "array",

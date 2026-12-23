@@ -443,6 +443,13 @@ def _validate_manifest(manifest, manifest_path):
         resource_pool_definition(pack)
     except ValueError as exc:
         raise RuntimeError(f"pack {pack_id}: {exc}") from exc
+    flow_steps = pack.get("flow_steps", {})
+    if (
+        not isinstance(flow_steps, dict)
+        or set(flow_steps) - {"enabled"}
+        or type(flow_steps.get("enabled", False)) is not bool
+    ):
+        raise RuntimeError(f"pack {pack_id} flow_steps 只支持布尔字段 enabled")
     pattern = pack.get("identity_requirements", {}).get("notes", {}).get("fixture_name_pattern")
     if pattern is not None:
         if not isinstance(pattern, str):
@@ -654,6 +661,12 @@ def load_packs():
     finally:
         _INITIALIZING = False
     return tuple(_PACKS)
+
+
+def flow_steps_enabled(pack=None):
+    """Whether the selected Pack turned on the optional ``flow_steps`` module."""
+    pack = pack if pack is not None else load_packs()[0]
+    return pack.get("flow_steps", {}).get("enabled", False)
 
 
 def load_panel_services(packs=None):

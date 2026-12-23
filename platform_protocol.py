@@ -17,6 +17,7 @@ FEATURES = frozenset(
         "bounded_attachment_response",
         "capability_adoption",
         "workbench_components",
+        "flow_steps",
     }
 )
 

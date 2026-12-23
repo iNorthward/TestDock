@@ -13,6 +13,7 @@
 """
 
 import json
+import logging
 import re
 import sqlite3
 import threading
@@ -21,6 +22,7 @@ from contextlib import closing, contextmanager
 
 import _platform_paths
 from case_result_status import declared_incomplete, normalize_case_result, summarize_cases
+from pack_registry import flow_steps_enabled
 from project_paths import runtime_data_path
 from identity_pool import redact_secrets
 
@@ -144,6 +146,23 @@ def _conn():
         conn.close()
 
 
+connection = _conn  # 可选模块在同一个库里读写自己的表
+
+
+def _notify_saved(run_id, cases):
+    """历史保存后通知可选模块。历史此时已经写好，模块出错只记日志。"""
+    if not flow_steps_enabled():
+        return
+    try:
+        from flow_steps.store import EvidenceStore
+
+        with _conn() as conn:
+            rows = conn.execute("SELECT id FROM case_results WHERE run_id=? ORDER BY id", (run_id,)).fetchall()
+        EvidenceStore(connection, redact_secrets).save([(row["id"], case) for row, case in zip(rows, cases)])
+    except Exception as exc:
+        logging.getLogger(__name__).error("运行 %s 的步骤报文位置保存失败：%s", run_id, redact_secrets(str(exc)))
+
+
 def validate_history_parameter(value, *, name, maximum):
     """Validate bounded positive history query parameters before constructing SQL."""
     if type(value) is int:
@@ -244,6 +263,7 @@ def record_run(result, source="panel", duration_ms=None, metadata=None):
                 for c in cases
             ],
         )
+    _notify_saved(run_id, cases)
     return run_id
 
 
