@@ -14,11 +14,12 @@ import unittest
 from contextlib import closing
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import _platform_paths
 import execution_guard
 import execution_jobs as jobs
+import execution_provenance as provenance
 import run_history as history
 import server
 from flow_steps import rerun
@@ -880,6 +881,20 @@ class LostOutcomeTests(FlowCase):
             for worker in workers:
                 worker.join()
         self.assertEqual([row["status"] for row in history.case_history(WRITE)], ["incomplete"])
+
+    def test_late_history_never_claims_a_source_version(self):
+        bound = {"sourceCommit": "a" * 40, "sourceCommitFrom": "demo"}
+        hook = Mock(return_value=tuple(bound.values()))
+        with (
+            patch.object(provenance.hooks, "load", return_value=hook),
+            patch.object(server, "execution_metadata", side_effect=lambda options: {**self.metadata(options), **bound}),
+        ):
+            job = self.unsaved()
+            server._save_missing_history()
+        self.assertEqual(self.store.get(job["id"])["meta"]["sourceCommit"], bound["sourceCommit"])
+        metadata = history.case_history(WRITE)[0]["executionMetadata"]
+        self.assertIs(metadata["recordedLate"], True)
+        self.assertEqual((metadata["sourceCommit"], metadata["sourceCommitFrom"]), (None, None))
 
     def test_startup_writes_late_history_before_cleaning_old_jobs(self):
         job = self.unsaved()

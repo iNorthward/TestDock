@@ -147,6 +147,7 @@ def main(measure, argv=None, parser=None):
         print("没有生成报告：%s" % error, file=sys.stderr)
         return UNUSABLE
     folder = Path(folder)
+    folder.mkdir(parents=True, exist_ok=True)
     write(folder / "report.json", json.dumps(report, ensure_ascii=False, indent=2) + "\n")
     write(folder / "report.md", markdown(report))
     print("改动行：" + "，".join("%s %d" % (label, report["summary"][key]) for key, label in KINDS)

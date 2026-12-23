@@ -21,12 +21,11 @@ class Host:
     def case_code(self):
         folder = Path(__file__).resolve().parents[1]
         try:
-            commit, changed = (
-                subprocess.run(["git", "-C", str(folder), *args], capture_output=True, text=True, check=True).stdout
-                for args in (("rev-parse", "HEAD"), ("status", "--porcelain", "--", ".")))
-        except (OSError, subprocess.CalledProcessError):
+            commit = git("rev-parse", "HEAD", folder=folder)
+            changed = git("status", "--porcelain", "--", ".", folder=folder)
+        except (OSError, subprocess.SubprocessError):
             return {"commit": "不明", "changed": []}
-        return {"commit": commit.strip(), "changed": [line[3:] for line in changed.splitlines()]}
+        return {"commit": commit, "changed": [line.split(maxsplit=1)[1] for line in changed.splitlines()]}
 
     def export(self, commit, folder):
         folder.mkdir(parents=True)

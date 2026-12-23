@@ -90,7 +90,7 @@
 | `legacy_environment` | 返回一个环境名（文字）：门禁只认这个环境的运行记录，没写环境的旧记录也归它。不登记就不按环境名筛选。 |
 | `source_version` | current(case_ids) 返回 (40 位提交号, 来源名)，证明不了返回 None；写进每条运行记录，门禁据此核对被测版本。 |
 | `preflight` | 返回 trust_kit.preflight.Plan：跑前要检查什么、冒烟跑哪些案例。 |
-| `proof` | 返回改错验证的宿主：导出源码副本、启动、跑案例、停止，需要的方法见 trust_kit/proof.py。 |
+| `proof` | 返回改错验证宿主的类或工厂函数，由项目的命令入口调用。宿主负责导出源码副本、启动、跑案例、停止，需要的方法见 trust_kit/proof.py。 |
 | `coverage` | 返回 trust_kit.coverage.Measurement 和报告目录，用来列出改了但没执行到的代码行。 |
 
 ## `resource_pool` 的字段

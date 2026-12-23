@@ -167,7 +167,7 @@ class PickTests(unittest.TestCase):
             ]
             asked = []
 
-            def send(method, path, identity, params, body):
+            def send(method, path, identity, params, body, name=name, asked=asked):
                 asked.append(params)
                 return Reply(200, 200, "", {name: [{"id": "7"}], "count": 1} if path == "/books" else {"id": "7"})
 
@@ -281,7 +281,7 @@ class UnexpectedWriteTests(unittest.TestCase):
                 rows = [remove(), remove(path="/books/enable"), remove(path="/books/save", kind=ANONYMOUS), books()]
                 asked = []
 
-                def send(method, path, *rest):
+                def send(method, path, *rest, asked=asked, doubtful=doubtful):
                     asked.append(path)
                     if path != "/books/enable":
                         return Reply(200, 200, "", []) if path == "/books" else Reply(400, 400, "缺少参数 ids")

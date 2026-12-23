@@ -334,7 +334,7 @@
           "pattern": "^packs\\.[A-Za-z0-9_-]+(?:\\.[A-Za-z_]\\w*)*:[A-Za-z_]\\w*$"
         },
         "proof": {
-          "description": "返回改错验证的宿主：导出源码副本、启动、跑案例、停止，需要的方法见 trust_kit/proof.py。",
+          "description": "返回改错验证宿主的类或工厂函数，由项目的命令入口调用。宿主负责导出源码副本、启动、跑案例、停止，需要的方法见 trust_kit/proof.py。",
           "type": "string",
           "pattern": "^packs\\.[A-Za-z0-9_-]+(?:\\.[A-Za-z_]\\w*)*:[A-Za-z_]\\w*$"
         },

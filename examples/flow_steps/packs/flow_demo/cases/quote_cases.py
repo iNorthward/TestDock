@@ -18,7 +18,7 @@ QUOTE = {"id": table.Pick(GOODS, "id"), "count": "2"}  # 商品编号取自上�
 ROWS = [
     GOODS,
     table.Row("GET", "/quote", table.DETAIL, identity="clerk", params=QUOTE,
-              expect=table.Expect(200, 200, data={"id": table.Sent("id"), "total": int})),
+              expect=table.Expect(200, 200, data={"id": table.Sent("id"), "price": 3, "total": 6})),  # 铅笔单价 3
     table.Row("GET", "/quote", table.ABSENT, identity="clerk", params={"id": "none", "count": "2"},
               expect=table.Expect(200, 200, data=None)),
     table.Row("GET", "/quote", table.INVALID, identity="clerk", params={"id": "G1", "count": "x"},
@@ -31,7 +31,9 @@ ROWS = [
 def _total():
     label = "总价等于单价乘数量"
     try:
-        actual = send("GET", "/quote", "clerk", {"id": "G2", "count": "2"}).data["total"]
+        reply = send("GET", "/quote", "clerk", {"id": "G2", "count": "2"})
+        assert (reply.status, reply.code) == (200, 200), "实际 HTTP %s、业务码 %s，预期都是 200" % (reply.status, reply.code)
+        actual = reply.data["total"]
         assert actual == 36, "实际 %s，预期 36" % actual
     except table.NoReply as error:
         return [{"label": label, "ok": None, "status": "incomplete", "detail": str(error)}]

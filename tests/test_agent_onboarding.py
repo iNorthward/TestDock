@@ -78,6 +78,16 @@ class AgentOnboardingTests(unittest.TestCase):
             (p / ("m" + "lt_hidden.py")).write_text("")
             self.assertEqual(neutral.findings(p)[0]["kind"], "legacy_filename")
 
+    def test_personal_path_is_detected_in_any_letter_case(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "notes.md"
+            for home in ("/Users/", "/users/"):
+                with self.subTest(home=home):
+                    path.write_text("first\ncd " + home + "remain" + "der/work\n")
+                    self.assertEqual(
+                        neutral.findings(Path(temp)), [{"file": "notes.md", "line": 2, "kind": "legacy_identity"}]
+                    )
+
     def test_pack_regression_accepts_owned_tests_and_rejects_foreign_source(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)

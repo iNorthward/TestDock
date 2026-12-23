@@ -150,6 +150,12 @@ class CommandTests(unittest.TestCase):
             self.assertIn("没有数据 4", out)
             self.assertTrue((Path(folder) / "report.md").is_file())
 
+    def test_missing_report_folder_is_created(self):
+        with tempfile.TemporaryDirectory() as folder:
+            target = Path(folder) / "new" / "reports"
+            code, _, _ = self.run_main(lambda *_: (measurement({}), target))
+            self.assertEqual((code, sorted(path.name for path in target.iterdir())), (0, ["report.json", "report.md"]))
+
     def test_unusable_data_leaves_no_report(self):
         with tempfile.TemporaryDirectory() as folder:
             code, _, err = self.run_main(lambda *_: (measurement({}, tested=A), folder))

@@ -183,38 +183,43 @@ def _nothing(value, shape):
     return value is None or value in ({}, [])
 
 
+def _problem(row, earlier, success):
+    """这一行写得不对的地方，没有问题返回空串。earlier 是表里更靠前的行。"""
+    expect = row.expect
+    if row.kind not in LABELS:
+        return "检查类型 %r 不认识" % (row.kind,)
+    if not isinstance(expect, Expect) or type(expect.status) is not int:
+        return "缺少预期"
+    if expect.code is None and expect.data is ANY:
+        return "缺少预期：业务码和返回内容至少要写一项"
+    if row.kind in (QUERY, DETAIL) and expect.data is ANY:
+        return "缺少预期：查询要写返回结构"
+    if row.kind in REFUSALS and (expect.code is None or expect.code == success):
+        return "拒绝类检查的预期不能是成功"
+    if row.writes and row.kind not in REFUSALS:
+        return "写接口只能做拒绝类检查"
+    for value in row.params.values():
+        if not isinstance(value, Pick):
+            continue
+        if not any(value.source is other for other in earlier):
+            return "参数来源必须是表里更靠前的一行"
+        if not isinstance(value.source.expect.data, (Rows, Page)):
+            return "认不出 %s 的列表在哪里，它的返回结构要写成 Rows 或 Page" % value.source.operation
+    return ""
+
+
 def validate(rows, success=200):
     if not rows:
         raise ValueError("参数表是空的")
     seen = set()
     for index, row in enumerate(rows):
-        def bad(reason):
-            raise ValueError("第 %d 行 %s %s：%s" % (index + 1, row.method, row.path, reason))
-
-        expect = row.expect
-        if row.kind not in LABELS:
-            bad("检查类型 %r 不认识" % (row.kind,))
-        if not isinstance(expect, Expect) or type(expect.status) is not int:
-            bad("缺少预期")
-        if expect.code is None and expect.data is ANY:
-            bad("缺少预期：业务码和返回内容至少要写一项")
-        if row.kind in (QUERY, DETAIL) and expect.data is ANY:
-            bad("缺少预期：查询要写返回结构")
-        if row.kind in REFUSALS and (expect.code is None or expect.code == success):
-            bad("拒绝类检查的预期不能是成功")
-        if row.writes and row.kind not in REFUSALS:
-            bad("写接口只能做拒绝类检查")
-        for value in row.params.values():
-            if not isinstance(value, Pick):
-                continue
-            if not any(value.source is earlier for earlier in rows[:index]):
-                bad("参数来源必须是表里更靠前的一行")
-            if not isinstance(value.source.expect.data, (Rows, Page)):
-                bad("认不出 %s 的列表在哪里，它的返回结构要写成 Rows 或 Page" % value.source.operation)
-        key = (row.method, row.path, row.identity, repr(sorted(row.params.items())), repr(row.body))
-        if key in seen:
-            bad("重复的请求")
-        seen.add(key)
+        problem = _problem(row, rows[:index], success)
+        if not problem:
+            key = (row.method, row.path, row.identity, repr(sorted(row.params.items())), repr(row.body))
+            problem = "重复的请求" if key in seen else ""
+            seen.add(key)
+        if problem:
+            raise ValueError("第 %d 行 %s %s：%s" % (index + 1, row.method, row.path, problem))
 
 
 def judge(row, reply, sent):

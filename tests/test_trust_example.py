@@ -87,6 +87,32 @@ class CommandTests(ExampleCase):
         self.assertEqual((code, report["notRun"]), (4, ["FLOW-R03"]), self.output)
         self.assertEqual(report["smoke"][0]["reason"], "总价等于单价乘数量：AssertionError: 实际 16，预期 36")
 
+    def test_wrong_status_and_wrong_price_are_found(self):
+        for old, new, case_id, text in (
+            (
+                'return 200, {"code": 200, "msg": "", "data": data}',
+                'return 500, {"code": 500, "msg": "", "data": data}',
+                "FLOW-R02",
+                "实际 HTTP 500、业务码 500",
+            ),
+            ('"price": 3}', '"price": 30}', "FLOW-R03", "price 不是预期值"),
+        ):
+            with self.subTest(case_id=case_id):
+                self.rewrite(old, new)
+                code, report = self.demo("preflight", "--smoke")
+                self.assertEqual((code, report["smoke"][-1]["id"]), (4, case_id), self.output)
+                self.assertIn(text, report["smoke"][-1]["reason"])
+                self.rewrite(new, old)
+
+    def test_source_index_is_not_rewritten(self):
+        index = self.source / ".git/index"
+        before = index.read_bytes()
+        os.utime(self.source / "quote.py", (1, 1))
+        for command in (("preflight",), ("proof",)):
+            code, _ = self.demo(*command)
+            self.assertEqual(code, 0, self.output)
+        self.assertEqual(index.read_bytes(), before)
+
     def test_broken_copy_is_detected_and_the_original_passes(self):
         before = (self.source / "quote.py").read_bytes()
         code, report = self.demo("proof")

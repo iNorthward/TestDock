@@ -17,11 +17,6 @@ select = ["E", "F", "W", "B"]
 # E501: line length is the formatter's job; long strings and comments stay readable as written.
 ignore = ["E501"]
 
-[tool.ruff.lint.per-file-ignores]
-# 循环里定义的函数都在当次循环内调用；前一个文件与接入它的项目逐字节共用，不能单独改写。
-"test-platform/trust_kit/table_cases.py" = ["B023"]
-"tests/test_trust_table_cases.py" = ["B023"]
-
 [tool.ruff.lint.pyflakes]
 # Imported for its effect: installs the platform import paths (see platform_paths.py).
 allowed-unused-imports = ["_platform_paths"]

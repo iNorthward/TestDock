@@ -6,12 +6,14 @@ pack.json 写法（每一项都可以不写）::
       "legacy_environment": "packs.sample.trust.legacy_environment:name",
       "source_version": "packs.sample.trust.source_version:current",
       "preflight":      "packs.sample.trust.preflight:plan",
-      "proof":          "packs.sample.trust.proof:host",
-      "coverage":       "packs.sample.trust.coverage:host"
+      "proof":          "packs.sample.trust.proof:Host",
+      "coverage":       "packs.sample.trust.coverage:measure"
     }
 
 legacy_environment() 返回一个环境名：只有这个环境的运行记录能当验收证据，没写环境的旧记录也归它。
 不登记就不按环境名筛选。
+
+proof 登记返回宿主的类或工厂函数，不是现成的对象；由项目自己的命令入口调用，要什么参数由项目定。
 
 值必须指向 Pack 自己的包，格式是 ``模块:名称``。
 """
