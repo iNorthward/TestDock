@@ -208,6 +208,8 @@ UI 验收：所选 Pack 名称正确、case 列表正确、未声明资源入口
 
 案例包含多个业务步骤时，可启用[流程步骤与重跑](../guides/流程步骤与重跑.md)，在历史里查看每步的请求和响应并重跑。需要让使用人选测试对象、一键准备数据、逐步执行时，再按[通用流程接入](../guides/通用流程接入.md)登记。
 
+要让运行记录写明被测提交、跑前先查环境、验证断言能抓到错，或用参数表批量写只读检查时，按[结果可信接入](../guides/结果可信接入.md)在 `trust_kit` 登记钩子；不登记时行为不变。
+
 设计新页面时，优先按用户任务选择平台的默认 UI 场景。每项列出可复用行为、Pack 可定制的部分和定向验收样例。 [统一 UI 场景规范](../guides/统一UI场景规范.md)
 
 ## 14. 逐条执行与写开关
@@ -257,7 +259,7 @@ python3 agent-gate/agent_gate.py doctor --report /tmp/my-app-gate.json
 python3 scripts/project_tasks.py --pack my_app record --task source_gate --evidence /tmp/my-app-gate.json
 ```
 
-doctor 核对源项目可读、Claude Code / grok、Codex、Cursor 的停止钩子已写入、状态目录被 Git 忽略；ready 才能登记 source_gate。它只证明配置到位，各工具是否真的执行钩子，须在用到的工具里各跑一次 `python3 agent-gate/agent_gate.py selftest` 实测（Codex 首次要信任项目钩子）。用法与限制见 `agent-gate/README.md`。
+doctor 核对源项目可读、Claude Code / grok、Codex、Cursor 的停止钩子已写入、状态目录被 Git 忽略；ready 才能登记 source_gate。它只证明配置到位，各工具是否真的执行钩子，须在用到的工具里各跑一次 `python3 agent-gate/agent_gate.py selftest` 实测（Codex 首次要信任项目钩子）。用法与限制见 `agent-gate/README.md`。门禁要核对被测版本时，再登记 `trust_kit.source_version`，见[结果可信接入](../guides/结果可信接入.md)。
 
 推荐把已经审阅的测试契约放 packs/<id>/contracts，使发行可复现；仓外契约路径可显式配置，但报告必须注明外部输入可能漂移。PLATFORM_BIZ_KNOWLEDGE_ROOT 指知识目录根，PLATFORM_PACK_DATA_DIR 指本项目池/历史，PLATFORM_ARTIFACT_ROOT 指证据根。所有子路径不得逃出配置根。业务 API、认证、数据库与私密键只由本 Pack 读取当前配置。
 

@@ -95,11 +95,13 @@ def main():
 
     import catalog as cat
     import run_history as rh
+    from execution_provenance import metadata_before_run
 
     if args.suite and args.suite not in {s["id"] for s in cat.SUITES}:
         print(f"未知 suite：{args.suite}", file=sys.stderr)
         sys.exit(2)
 
+    metadata = metadata_before_run({"mode": "safe", "suite": args.suite, "source": "nightly"})
     t0 = time.monotonic()
     result = cat.run_all(mode="safe", suite=args.suite)
     dur_ms = int((time.monotonic() - t0) * 1000)
@@ -111,7 +113,7 @@ def main():
         scope = f"suite {args.suite}" if args.suite else "全量回归"
         print(f"{scope} 没有 SAFE 用例，未写入运行历史。", file=sys.stderr)
         sys.exit(2)
-    run_id = rh.record_run(result, source="nightly", duration_ms=dur_ms)
+    run_id = rh.record_run(result, source="nightly", duration_ms=dur_ms, metadata=metadata)
 
     total = counts["total"]
     failed = [c.get("id", "?") for c in cases if c.get("status") == "failed"]

@@ -13,6 +13,7 @@ import sys
 import tempfile
 import time
 import unittest
+import unittest.mock
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -394,10 +395,98 @@ class GateTest(GateCase):
         self.assertIn("✅ 完成", summary)
         self.assertIn("必测案例未跑（1 个）：C2。理由：LIVE 案例需要用户批准写数据", summary)
         self.assertIn("必测案例 2 个：已跑 1，说明不跑 1，缺 0", summary)
+        self.assertIn("- 没有案例在管的改动 1 处、大范围改动 1 处，明细见“测试缺口”", summary.split("**已完成**")[0])
         self.assertIn("src/Gap.java：没有案例在管", summary)
         self.assertIn("pom.xml：构建文件", summary)
         ledger = json.loads((self.root / "agent-gate/ledger.jsonl").read_text().splitlines()[-1])
         self.assertEqual(ledger["required_cases"], {"ran": 1, "skipped": 1})
+
+    def gap_outputs(self, **extra):
+        """用给定的影响分析输出走完一次任务，返回 (pending, status, 总结, 存档, 存档路径)。"""
+        self.use_affected()
+        self.ok("accept", "--to", self.c0, "--note", "起点")
+        c1 = commit(self.src, "a.txt", "1", "改动", at=int(time.time()) - 1000)
+        self.use_affected(report=dict({"must_run": [{"id": "C1", "commits": [c1]}]}, **extra))
+        pending = self.ok("pending")
+        self.gaps_json = json.loads(self.ok("pending", "--json"))[0]["gaps"]
+        self.ok("start", "--goal", "验收", "--range", "%s..%s" % (self.c0, c1))
+        run_id = self.record_run("passed", cases=("C1",))
+        conn = sqlite3.connect(str(self.db))  # 绑定版本，让总结里没有别的提醒
+        if "metadata_json" not in [r[1] for r in conn.execute("PRAGMA table_info(runs)")]:
+            conn.execute("ALTER TABLE runs ADD COLUMN metadata_json TEXT")
+        conn.execute("UPDATE runs SET metadata_json=? WHERE id=?", (json.dumps({"sourceCommit": c1}), run_id))
+        conn.commit()
+        conn.close()
+        self.ok("add", "A", "跑案例", "--covers", c1)
+        self.ok("done", "A", "--result", "pass", "--evidence", "run:%d" % run_id)
+        status = self.ok("status")
+        summary = self.ok("finish")
+        path = next((self.root / ".run/agent-gate/history").glob("*.json"))
+        return pending, status, summary, json.loads(path.read_text()), path
+
+    @staticmethod
+    def attention(summary):
+        return summary.split("**需关注**")[1].split("**已完成**")[0]
+
+    def test_gap_counts_from_plain_fields(self):
+        limited = [{"path": "POST /a%d" % n, "reason": "x"} for n in range(3)]
+        exempted = [{"path": "POST /b", "reason": "y"}]
+        pending, status, summary, archive, path = self.gap_outputs(limited=limited, exempted=exempted)
+        line = "没验全：只验了一部分 3 个；其他：批准不测 1 个；明细见 "
+        for text in (pending, status, self.attention(summary)):
+            self.assertEqual(text.count(line), 1, text)
+        self.assertIn("✅ 完成", summary)
+        self.assertEqual(self.attention(summary).strip().count("\n"), 0)  # 只有这一行，没有“无”
+        self.assertIn(path.name, self.attention(summary))
+        self.assertEqual([g["items"] for g in archive["affected"]["gaps"]], [limited, exempted])
+        self.assertEqual(self.gaps_json, archive["affected"]["gaps"])
+
+    def test_gap_counts_follow_declared_kinds(self):
+        row = {"path": "GET /a", "reason": "x"}
+        pending, status, summary, archive, _ = self.gap_outputs(
+            gap_kinds=[
+                {"key": "limited", "name": "只验了被拒", "incomplete": True},
+                {"key": "not_found_only", "name": "只验了查不到", "incomplete": True},
+                {"key": "empty_kind", "name": "空类别", "incomplete": True},
+                {"key": "uncovered", "name": "没人管", "incomplete": False},
+            ],
+            limited=[row],
+            not_found_only=[row, row],
+            empty_kind=[],
+            uncovered=[row],
+            exempted=[row],
+        )
+        line = "没验全：只验了被拒 1 个、只验了查不到 2 个；其他：批准不测 1 个；"
+        for text in (pending, status, self.attention(summary)):
+            self.assertIn(line, text)
+            self.assertNotIn("空类别", text)
+            self.assertNotIn("没人管", text)
+        self.assertIn("✅ 完成", summary)
+        self.assertEqual([g["key"] for g in archive["affected"]["gaps"]], ["limited", "not_found_only", "exempted"])
+
+    def test_no_gap_line_without_gap_fields(self):
+        pending, status, summary, archive, _ = self.gap_outputs()
+        for text in (pending, status, summary):
+            self.assertNotIn("影响分析列出的缺口", text)
+        self.assertEqual(self.attention(summary).strip(), "- 无")
+        self.assertEqual(archive["affected"]["gaps"], [])
+
+    def test_bad_gap_kinds_are_reported(self):
+        c1 = commit(self.src, "a.txt", "1", "改动")
+        good = {"key": "k", "name": "名", "incomplete": True}
+        for extra, message in (
+            ({"gap_kinds": [good]}, "却没有这个字段"),
+            ({"emptyOnly": [{"path": "GET /a", "reason": "x"}]}, "emptyOnly 像是一类缺口"),
+            ({"gap_kinds": [dict(good, incomplete="yes")], "k": []}, "incomplete"),
+            ({"gap_kinds": [{"key": "k", "incomplete": True}], "k": []}, "key 和 name"),
+            ({"gap_kinds": [good, good], "k": []}, "重复"),
+            ({"gap_kinds": {"k": "名"}}, "gap_kinds 必须是列表"),
+            ({"limited": 3}, "limited 必须是列表"),
+        ):
+            self.use_affected(report=dict({"must_run": []}, **extra))
+            code, _, err = self.run_cli("start", "--goal", "验收", "--range", "%s..%s" % (self.c0, c1))
+            self.assertEqual(code, 1)
+            self.assertIn(message, err)
 
     def test_affected_failure_blocks_start_unless_skipped(self):
         c1 = commit(self.src, "a.txt", "1", "改动")
@@ -441,11 +530,13 @@ class GateTest(GateCase):
         self.ok("skip-commit", c1, "--reason", "案例已覆盖")
         self.ok("add", "A", "说明", "--covers", c1)
         self.ok("done", "A", "--result", "pass", "--evidence", self.evidence_file())
+        self.assertIn("先失败后通过、还没写原因：C1", self.run_cli("finish")[2])
+        self.ok("explain-retry", "C1", "--cause", "env", "--note", "服务当时在重启")
         summary = self.ok("finish")
         self.assertIn("必测案例 2 个：已跑 2，说明不跑 0，缺 0", summary)
         self.assertIn("其中 2 个按平台运行记录自动计入", summary)
         self.assertIn("C1：run %d" % manual, summary)
-        self.assertIn("1 个必测案例按门禁开始前的平台运行计入（C2）", summary)
+        self.assertIn("没绑定提交 2 个：C1、C2；确认当时服务已经是新代码，否则重跑", summary)
         ledger = json.loads((self.root / "agent-gate/ledger.jsonl").read_text().splitlines()[-1])
         self.assertEqual((ledger["kind"], ledger["required_cases"]), ("gate", {"ran": 2}))
 
@@ -490,6 +581,111 @@ class GateTest(GateCase):
         self.use_affected(exit_code=3)
         self.assertEqual(self.run_cli("remind"), (0, "", ""))
         self.assertIn("remind", (self.root / ".run/agent-gate/hook-errors.log").read_text())
+
+    def test_history_passes_ignore_records_that_cannot_accept_the_source(self):
+        now = int(time.time())
+        conn = sqlite3.connect(str(self.db))
+
+        def add(metadata, case_id, ts):
+            cur = conn.execute(
+                "INSERT INTO runs(ts,mode,source,passed,total,status,metadata_json) VALUES (?,?,?,?,?,?,?)",
+                (ts, "safe", "panel", 1, 1, "passed", metadata),
+            )
+            conn.execute(
+                "INSERT INTO case_results(run_id,case_id,ok,status,ts) VALUES (?,?,?,?,?)",
+                (cur.lastrowid, case_id, 1, "passed", ts),
+            )
+            return cur.lastrowid
+
+        legacy = add(None, "OLD", now)
+        dev = add(json.dumps({"environment": "dev", "environmentSourceAcceptance": True}), "DEV", now)
+        add(json.dumps({"environment": "test", "environmentSourceAcceptance": False}), "TEST", now)
+        add(json.dumps({"environment": "test", "environmentSourceAcceptance": False}), "OLD", now + 10)
+        conn.commit()
+        conn.close()
+        scope = {"after": 1, "commits": []}
+        found, _ = gate.judge_cases(gate.load_config(), None, {"OLD": scope, "DEV": scope, "TEST": scope})
+        self.assertEqual(found["OLD"]["run"]["id"], legacy)
+        self.assertEqual(found["DEV"]["run"]["id"], dev)
+        self.assertEqual(found["TEST"]["state"], "missing")
+
+    def test_run_evidence_rejects_a_non_acceptance_environment(self):
+        self.ok("start", "--goal", "测试")
+        self.ok("add", "A", "项")
+        now = int(time.time())
+        conn = sqlite3.connect(str(self.db))
+        rejected = conn.execute(
+            "INSERT INTO runs(ts,mode,source,passed,total,status,metadata_json) VALUES (?,?,?,?,?,?,?)",
+            (
+                now,
+                "safe",
+                "panel",
+                1,
+                1,
+                "passed",
+                json.dumps({"environment": "test", "environmentSourceAcceptance": False}),
+            ),
+        )
+        rejected_id = rejected.lastrowid
+        conn.execute(
+            "INSERT INTO case_results(run_id,case_id,ok,status,ts) VALUES (?,?,?,?,?)",
+            (rejected_id, "C1", 1, "passed", now),
+        )
+        accepted = conn.execute(
+            "INSERT INTO runs(ts,mode,source,passed,total,status,metadata_json) VALUES (?,?,?,?,?,?,?)",
+            (now, "safe", "panel", 1, 1, "passed", None),
+        )
+        accepted_id = accepted.lastrowid
+        conn.execute(
+            "INSERT INTO case_results(run_id,case_id,ok,status,ts) VALUES (?,?,?,?,?)",
+            (accepted_id, "C1", 1, "passed", now),
+        )
+        conn.commit()
+        conn.close()
+        code, _, err = self.run_cli("done", "A", "--result", "pass", "--evidence", "run:%d" % rejected_id)
+        self.assertEqual(code, 1)
+        self.assertIn("运行 %d 来自环境 test，不能作为源项目验收证据" % rejected_id, err)
+        self.assertIn("已登记", self.ok("done", "A", "--result", "pass", "--evidence", "run:%d" % accepted_id))
+
+    def test_run_evidence_rejects_test_environment_without_an_acceptance_flag(self):
+        self.assertFalse(gate.history_source_acceptable(json.dumps({"environment": "test"}), "dev"))
+        self.assertFalse(
+            gate.history_source_acceptable(
+                json.dumps(
+                    {
+                        "environment": "test",
+                        "environmentSourceAcceptance": True,
+                    }
+                ),
+                "dev",
+            )
+        )
+        self.assertTrue(gate.history_source_acceptable(json.dumps({"environment": "dev"}), "dev"))
+        self.assertTrue(gate.history_source_acceptable(json.dumps({"environment": "demo"})))  # 没登记就不看环境名
+        self.assertFalse(gate.history_source_acceptable(json.dumps({"environmentSourceAcceptance": False})))
+        patcher = unittest.mock.patch.object(gate, "legacy_environment", return_value="dev")
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.assertTrue(gate.history_source_acceptable(""))
+        self.assertTrue(gate.history_source_acceptable(None))
+        self.ok("start", "--goal", "测试")
+        self.ok("add", "A", "项")
+        now = int(time.time())
+        conn = sqlite3.connect(str(self.db))
+        rejected = conn.execute(
+            "INSERT INTO runs(ts,mode,source,passed,total,status,metadata_json) VALUES (?,?,?,?,?,?,?)",
+            (now, "safe", "panel", 1, 1, "passed", json.dumps({"environment": "test"})),
+        )
+        rejected_id = rejected.lastrowid
+        conn.execute(
+            "INSERT INTO case_results(run_id,case_id,ok,status,ts) VALUES (?,?,?,?,?)",
+            (rejected_id, "C1", 1, "passed", now),
+        )
+        conn.commit()
+        conn.close()
+        code, _, err = self.run_cli("done", "A", "--result", "pass", "--evidence", "run:%d" % rejected_id)
+        self.assertEqual(code, 1)
+        self.assertIn("运行 %d 来自环境 test，不能作为源项目验收证据" % rejected_id, err)
 
     def test_hook_unexpected_errors_fail_open(self):
         self.ok("start", "--goal", "测试")

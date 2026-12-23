@@ -92,6 +92,8 @@ capability_adoption 显式记录 Core 复用、Pack 实现、主动关闭、未�
 
 流程步骤与重跑是可选模块，由 `flow_steps.enabled` 启用，默认关闭；接入方式与边界见[流程步骤与重跑](../guides/流程步骤与重跑.md)。启用后，Pack 还可以登记流程、数据准备项和测试环境，得到同一套流程页，见[通用流程接入](../guides/通用流程接入.md)。
 
+结果可信（`test-platform/trust_kit/`）只用标准库，不导入平台其他模块：门禁判定、被测版本、不稳定案例统计、跑前检查、改错验证、代码行对照和参数表案例。项目差异由 Pack 在 `trust_kit` 登记钩子提供，不登记时行为不变，见[结果可信接入](../guides/结果可信接入.md)。
+
 ## 7. 执行容量、去重与停止
 
 进程默认最多同时执行 2 项，后台排队容量 32。PLATFORM_EXECUTION_WORKERS 可配置 1–16，PLATFORM_EXECUTION_QUEUE_LIMIT 可配置 1–1000；修改后重启。后台 FIFO，同步兼容入口共享执行上限，满额时返回 incomplete 且操作未开始。此限制是进程内的，不是跨进程或跨主机全局调度。

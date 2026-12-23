@@ -204,6 +204,42 @@ class ExternalPackTests(unittest.TestCase):
             self.assertNotIn(KEY, os.environ)
         self.assertEqual(report["status"], "ready", report["checks"])
 
+    def check_hook(self, declared):
+        """登记一次，返回 (接入检查的报错, 体检结论)。"""
+        manifest = json.loads((self.pack / "pack.json").read_text())
+        manifest["trust_kit"] = declared
+        (self.pack / "pack.json").write_text(json.dumps(manifest))
+        error = ""
+        with patch.dict(os.environ, {KEY: str(self.outside)}):
+            try:
+                verify_project_pack.verify("field_app", root=self.root)
+            except RuntimeError as raised:
+                error = str(raised)
+            report = project_doctor.diagnose("field_app", root=self.root, mock_case="FIELD_APP-R01")
+        return error, report["status"]
+
+    def test_wrong_trust_hooks_are_found_by_verifier_and_doctor(self):
+        (self.pack / "hooks.py").write_text("READY = {}\n\n\ndef current(cases):\n    return None\n")
+        (self.pack / "broken.py").write_text("import no_such_module\n")
+        for declared, text in (
+            ({"source_version": "packs.field_app.hooks:curent"}, "trust_kit.source_version 加载不了"),
+            ({"source_version": "packs.other.hooks:current"}, "trust_kit.source_version 必须写成"),
+            ({"sorce_version": "packs.field_app.hooks:current"}, "trust_kit 只能登记"),
+            ({"coverage": "packs.field_app.missing:measure"}, "trust_kit.coverage 加载不了"),
+            ({"preflight": "packs.field_app.broken:plan"}, "no_such_module"),
+            ({"proof": "packs.field_app.hooks:READY"}, "trust_kit.proof 登记的不是函数或类"),
+        ):
+            with self.subTest(declared=declared):
+                error, status = self.check_hook(declared)
+                self.assertIn(text, error)
+                self.assertEqual(status, "failed")
+
+    def test_correct_trust_hooks_are_loaded_but_not_called(self):
+        (self.pack / "hooks.py").write_text("def hook(*args):\n    raise SystemExit('called')\n")
+        names = ("legacy_environment", "source_version", "preflight", "proof", "coverage")
+        declared = {name: "packs.field_app.hooks:hook" for name in names}
+        self.assertEqual(self.check_hook(declared), ("", "ready"))
+
     def test_regression_manifest_and_tests_resolve_in_the_external_pack(self):
         with patch.dict(os.environ, {KEY: str(self.outside)}):
             groups = targeted_regression.read_groups(self.pack / "regression.json", self.root, pack_id="field_app")

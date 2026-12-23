@@ -36,6 +36,12 @@ snapshot=catalog.catalog()
 from validate_catalog import check_structure
 errors,warnings,stats=check_structure()
 if errors:raise RuntimeError('Catalog validation failed: '+str(errors))
+if 'trust_kit' in pack:
+    from trust_kit import hooks
+    for name in hooks.NAMES:
+        try:hook=hooks.load(pack,name)
+        except Exception as error:raise RuntimeError('trust_kit.%s 加载不了：%s: %s'%(name,type(error).__name__,error)) from None
+        if hook is not None and not callable(hook):raise RuntimeError('trust_kit.%s 登记的不是函数或类'%name)
 result={'pack':pack['id'],'cases':len(snapshot.get('cases',[])),'scope':'offline validation only','warnings':warnings}
 if len(sys.argv)>2:
     identifier=sys.argv[2]

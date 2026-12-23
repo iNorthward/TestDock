@@ -36,6 +36,8 @@ KIT_DIR = Path(__file__).resolve().parent
 ROOT = KIT_DIR.parent
 CONFIG_PATH = KIT_DIR / "project.json"
 SCRIPT_REL = "agent-gate/agent_gate.py"
+sys.path.append(str(ROOT / "test-platform"))
+from trust_kit import hooks, verdict  # noqa: E402  判定规则和 Pack 钩子，只依赖标准库
 
 DEFAULT_CONFIG = {
     "state_dir": ".agent-gate",
@@ -53,6 +55,7 @@ DEFAULT_CONFIG = {
 
 RESULTS = ("pass", "fail", "incomplete")
 CMD = "python3 " + SCRIPT_REL
+HISTORY_TIMEOUT = 5  # 运行历史库被锁时最多等几秒
 MIN_TEXT = 4  # block 的 --detail、fail/incomplete 的 --note、--user-quote 的最小字数
 STATE_ALERT_LIMIT = 3  # 状态文件缺失或损坏时，钩子最多拦几次（之后放行，但留痕并在 remind 里提醒）
 # 源项目里被 Git 忽略、但经常被工具自动改写的文件：不当成越权改动
@@ -465,6 +468,87 @@ def rel_to_root(path: Path) -> str:
     return str(path.relative_to(ROOT)) if path.is_relative_to(ROOT) else str(path)
 
 
+def platform_setting(key: str) -> str:
+    """平台启动时用的设置：进程环境优先，其次环境文件（PLATFORM_ENV_FILE，默认 .env.local）。只读，不改进程环境。"""
+    if os.environ.get(key, "").strip():
+        return os.environ[key].strip()
+    path = ROOT / Path(os.environ.get("PLATFORM_ENV_FILE", "").strip() or ".env.local").expanduser()
+    if not path.is_file():
+        return ""
+    for line in path.read_text(encoding="utf-8").splitlines():
+        name, sep, value = line.partition("=")
+        if sep and name.strip() == key:
+            value = value.strip()
+            quoted = len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'"
+            return value[1:-1] if quoted else value
+    return ""
+
+
+def legacy_environment():
+    """当前 Pack 登记的、能当验收证据的环境名；没有 Pack 登记时返回 None，表示不按环境名筛选。
+
+    自己读 pack.json，不依赖平台内部函数，换个平台版本也能用。选 Pack 的规则和平台一致：PLATFORM_PACKS，
+    否则唯一的 default，否则唯一的一个。读不了，或有登记却说不清选哪个时，抛 GateError。
+    """
+    try:
+        moved, chosen = platform_setting("PLATFORM_PACKS_ROOT"), platform_setting("PLATFORM_PACKS")
+        folder = ROOT / Path(moved or "packs").expanduser()
+        if not moved and not folder.is_dir():
+            return None
+        paths = [folder / chosen / "pack.json"] if chosen else sorted(folder.glob("*/pack.json"))
+        packs = [json.loads(path.read_text(encoding="utf-8")) for path in paths]
+        if moved and not packs:
+            raise ValueError("PLATFORM_PACKS_ROOT 下没有 Pack：%s" % moved)
+        packs = [pack for pack in packs if isinstance(pack, dict)]
+        if not any("legacy_environment" in (pack.get("trust_kit") or {}) for pack in packs):
+            return None
+        picked = [pack for pack in packs if pack.get("default") is True] if len(packs) > 1 else packs
+        if len(picked) != 1:
+            raise ValueError("说不清用哪个 Pack，用 PLATFORM_PACKS 指定")
+        for entry in (str(ROOT), str(folder.resolve().parent)):
+            if entry not in sys.path:
+                sys.path.append(entry)
+        hook = hooks.load(picked[0], "legacy_environment")
+        name = hook() if hook else None
+        if hook and not (isinstance(name, str) and name):
+            raise ValueError("legacy_environment 没有返回环境名")
+        return name
+    except Exception as error:  # noqa: BLE001 - Pack 的代码可能抛任何错误
+        raise GateError("Pack 的环境声明读不了（%s）" % error) from error
+
+
+def history_source_acceptable(metadata_json, environment=None) -> bool:
+    """这条记录能不能当验收证据。验收标记为 false 的不能；给了 environment 时，写着别的环境名的也不能。"""
+    if not isinstance(metadata_json, str) or not metadata_json.strip():
+        return True
+    try:
+        data = json.loads(metadata_json)
+    except (TypeError, ValueError):
+        return True
+    if not isinstance(data, dict):
+        return True
+    if data.get("environmentSourceAcceptance") is False:
+        return False
+    return environment is None or data.get("environment") is None or data["environment"] == environment
+
+
+def history_rejection_message(run_id, metadata_json) -> str:
+    name = "未知"
+    try:
+        data = json.loads(metadata_json or "")
+    except (TypeError, ValueError):
+        data = None
+    if isinstance(data, dict):
+        env_name = data.get("environment")
+        if isinstance(env_name, str) and env_name.strip():
+            name = env_name.strip()
+    return "运行 %s 来自环境 %s，不能作为源项目验收证据" % (run_id, name)
+
+
+def _history_metadata(row):
+    return row["metadata_json"] if "metadata_json" in row.keys() else None
+
+
 def read_history_run(config: dict, value: str) -> dict:
     """value 为 `<id>` 或 `<库路径>#<id>`。只读打开平台的运行历史库；库必须是配置登记的平台库。"""
     allowed = run_history_dbs(config)
@@ -479,33 +563,49 @@ def read_history_run(config: dict, value: str) -> dict:
             )
     else:
         run_id, dbs = value, allowed
+    environment = legacy_environment()
     if not run_id.isdigit():
         raise GateError("运行编号必须是数字：%s" % value)
     hits = []
+    rejected = None
+    broken = []
     for db in dbs:
         if not db.is_file():
             continue
-        conn = sqlite3.connect("file:%s?mode=ro" % db, uri=True)
-        conn.row_factory = sqlite3.Row
+        conn = None
         try:
+            conn = sqlite3.connect("file:%s?mode=ro" % db, uri=True, timeout=HISTORY_TIMEOUT)
+            conn.row_factory = sqlite3.Row
             row = conn.execute("SELECT * FROM runs WHERE id=?", (int(run_id),)).fetchone()
-            if row:
-                cases = conn.execute(
-                    "SELECT case_id, status FROM case_results WHERE run_id=? ORDER BY id", (int(run_id),)
-                ).fetchall()
-                hits.append(
-                    {
-                        "db": rel_to_root(db),
-                        "id": int(run_id),
-                        "ts": row["ts"],
-                        "status": row["status"],
-                        "total": row["total"],
-                        "cases": [dict(c) for c in cases],
-                    }
-                )
+            if not row:
+                continue
+            metadata = _history_metadata(row)
+            if not history_source_acceptable(metadata, environment):
+                rejected = history_rejection_message(run_id, metadata)
+                continue
+            cases = conn.execute(
+                "SELECT case_id, status FROM case_results WHERE run_id=? ORDER BY id", (int(run_id),)
+            ).fetchall()
+            hits.append(
+                {
+                    "db": rel_to_root(db),
+                    "id": int(run_id),
+                    "ts": row["ts"],
+                    "status": row["status"],
+                    "total": row["total"],
+                    "cases": [dict(c) for c in cases],
+                }
+            )
+        except sqlite3.Error as error:
+            broken.append("%s（%s）" % (rel_to_root(db), error))
         finally:
-            conn.close()
+            if conn:
+                conn.close()
     if not hits:
+        if rejected:
+            raise GateError(rejected)
+        if broken:
+            raise GateError("核对不了运行 %s，运行历史库读不了：%s" % (value, "、".join(broken)))
         raise GateError("运行历史里找不到运行 %s（查找范围：%s）" % (value, ", ".join(str(d) for d in dbs) or "未配置"))
     if len(hits) > 1:
         raise GateError("运行 %s 在多个库里都有，请写成 `run:<库路径>#<编号>`" % value)
@@ -604,8 +704,11 @@ def item_cases(run: dict, item: dict) -> list:
     return cases
 
 
-def item_evidence_problems(config: dict, run: dict, item: dict, detail: dict = None) -> list:
-    """证据要和这一项有关：运行里得有这一项的案例；报通过时，这些案例得真的通过。"""
+def item_evidence_problems(run: dict, item: dict) -> list:
+    """证据要和这一项有关：运行里得有这一项的案例；报通过时，这些案例在证据里得是通过的。
+
+    只看证据本身。登记之后有没有再失败、版本对不对，由 item_verdict_problems 按全部运行记录判断。
+    """
     cases = item_cases(run, item)
     if not cases:
         return []
@@ -626,14 +729,196 @@ def item_evidence_problems(config: dict, run: dict, item: dict, detail: dict = N
     for case_id, status in sorted(seen_bad.items()):
         if case_id not in passed:
             problems.append("%s 报为通过，但证据里案例 %s 的状态是 %s" % (label, case_id, status))
-    required = run.get("required_cases") or {}
-    declared = [c for c in cases if c not in required and c not in passed and c not in seen_bad]
-    if declared:
-        found = history_passes(config, {c: int(run["started_at"]) for c in declared})
-        for case_id in declared:
-            if case_id not in found:
-                problems.append("%s 报为通过，但声明的案例 %s 在本次开始后没有通过记录" % (label, case_id))
     return problems
+
+
+def passed_in_evidence(item: dict) -> set:
+    return {c for e in item["evidence"] for c, status in evidence_cases(e).items() if status == "passed"}
+
+
+def claimed_cases(run: dict, item: dict) -> list:
+    """这一项报通过时要站得住的案例。没有声明也关联不到案例时，就是证据运行里通过的那些。"""
+    return item_cases(run, item) or sorted(passed_in_evidence(item))
+
+
+def related_commits(commits, end) -> list:
+    """案例的相关提交；关联不到具体提交时，要求版本包含整个验收范围的终点。没有范围时不限。"""
+    return sorted(commits or []) or ([end] if end else [])
+
+
+def case_scopes(run: dict) -> dict:
+    """{案例: {"after", "commits"}}：本任务要判定的全部案例，以及从什么时候、哪些提交之后的记录算数。"""
+    started, end = int(run["started_at"]), (run.get("range") or {}).get("to")
+    required = run.get("required_cases") or {}
+    scopes = {
+        c: {"after": (v or {}).get("after", started), "commits": related_commits((v or {}).get("commits"), end)}
+        for c, v in required.items()
+    }
+    covers = {}
+    for item in run["items"].values():
+        for case_id in claimed_cases(run, item):
+            if case_id not in required:
+                covers.setdefault(case_id, set()).update(item.get("covers") or [])
+    scopes.update({c: {"after": started, "commits": related_commits(v, end)} for c, v in covers.items()})
+    return scopes
+
+
+def case_verdicts(config: dict, run: dict) -> tuple:
+    """({案例: 判定结果}, 读不全的原因)。必测案例、清单声明的案例、登记的运行证据都以这一份为准。
+
+    没有源项目范围的专项任务不针对某个版本，版本不明的通过也算，另外标出。
+    """
+    return judge_cases(
+        run_config(config, run),
+        run.get("source"),
+        case_scopes(run),
+        run.get("retry_reasons"),
+        require_version=bool(run.get("range")),
+    )
+
+
+def item_verdict_problems(run: dict, item: dict, verdicts: dict) -> list:
+    """报为通过的项，它的案例按全部运行记录判定也要通过。必测案例由 check_required_cases 统一报。"""
+    if item["result"] != "pass":
+        return []
+    label = "[%s] %s" % (item["id"], item["title"])
+    required, skipped = run.get("required_cases") or {}, run.get("skipped_cases") or {}
+    evidenced = passed_in_evidence(item)
+    bad = [
+        c
+        for c in claimed_cases(run, item)
+        if verdicts[c]["state"] not in verdict.ACCEPTED + (verdict.UNKNOWN_CAUSE,)
+        and (c not in required or (c in skipped and c in evidenced))
+    ]
+    missing = [c for c in bad if verdicts[c]["state"] == verdict.MISSING]
+    others = [c for c in bad if c not in missing]
+    problems = []
+    if missing:
+        problems.append("%s 报为通过，但声明的案例 %s 在本次开始后没有通过记录" % (label, name_cases(missing)))
+    if others:
+        problems.append("%s 还不能算通过：%s%s" % (label, name_cases(others, verdicts), explain_hint(others, verdicts)))
+    return problems
+
+
+def name_cases(cases: list, verdicts: dict = None) -> str:
+    """最多列 10 个案例；给了判定结果时附上每个案例的理由。"""
+    shown = [
+        "%s（%s）" % (c, verdicts[c]["reason"])
+        if verdicts and verdicts[c]["reason"] != verdict.LABELS[verdict.MISSING]
+        else c
+        for c in cases[:10]
+    ]
+    return "、".join(shown) + ("等 %d 个" % len(cases) if len(cases) > 10 else "")
+
+
+def name_runs(cases: list, verdicts: dict, field: str) -> str:
+    """案例和对应的最近几次运行编号。"""
+    shown = ["%s（run %s）" % (c, "、".join(verdict.name(r) for r in verdicts[c][field][-3:])) for c in cases[:10]]
+    return "、".join(shown) + ("等 %d 个" % len(cases) if len(cases) > 10 else "")
+
+
+def explain_hint(cases: list, verdicts: dict) -> str:
+    if not any(verdicts[c]["state"] == verdict.NEEDS_REASON for c in cases):
+        return ""
+    return "。先失败后通过的，查清后用 `explain-retry <案例...> --cause %s --note ...` 写原因" % "|".join(
+        verdict.CAUSES
+    )
+
+
+def unknown_causes(verdicts: dict) -> list:
+    return sorted(c for c, v in verdicts.items() if v["state"] == verdict.UNKNOWN_CAUSE)
+
+
+def abandoned_cases(run: dict, verdicts: dict) -> list:
+    """失败过（包括在旧版本上）、之后没有算数的通过，又用 skip-case 说明不再跑的必测案例。和没跑过的不同：任务不能得到 ✅。"""
+    skipped = run.get("skipped_cases") or {}
+    return sorted(
+        c for c in run.get("required_cases") or {} if c in skipped and verdict.unresolved_failure(verdicts[c])
+    )
+
+
+def broken_lines(broken: list) -> list:
+    return ["%s。里面可能有失败，不能得到 ✅" % "；".join(broken)] if broken else []
+
+
+def overlooked_lines(config: dict) -> list:
+    """任务开始后才出现的历史库不能当证据，但里面可能有失败，要让用户知道。"""
+    known = set(config.get("_history_dbs") or [])
+    current = {rel_to_root(db) for db in run_history_dbs({"evidence": config["evidence"]})}
+    late = sorted(current - known) if "_history_dbs" in config else []
+    return ["任务开始后新出现的运行历史库没有计入：%s" % "、".join(late)] if late else []
+
+
+def verdict_lines(verdicts: dict) -> list:
+    """每种要留意的判定一行：数量和案例。没有记录的由“还差几个”体现，不在这里重复。"""
+    lines = []
+    for state in (
+        verdict.FAILED,
+        verdict.NEEDS_REASON,
+        verdict.UNKNOWN_CAUSE,
+        verdict.VERSION_UNKNOWN,
+        verdict.VERSION_OLD,
+        verdict.PASSED_UNBOUND,
+        verdict.PASSED_UNKNOWN,
+    ):
+        cases = sorted(c for c, v in verdicts.items() if v["state"] == state)
+        if cases:
+            tail = {
+                verdict.UNKNOWN_CAUSE: "；不能得到 ✅",
+                verdict.PASSED_UNBOUND: "；确认当时服务已经是新代码，否则重跑",
+            }.get(state, "")
+            detail = name_cases(cases, None if state in verdict.ACCEPTED else verdicts)
+            lines.append("%s %d 个：%s%s" % (verdict.LABELS[state], len(cases), detail, tail))
+    ignored = sorted(c for c, v in verdicts.items() if v["ignored"])
+    if ignored:
+        lines.append(
+            "在不含相关改动的版本上失败过、没有计入 %d 个：%s" % (len(ignored), name_runs(ignored, verdicts, "ignored"))
+        )
+    # 版本不明的排前面：它可能就是新代码上的失败，不能被一堆旧版本的失败挤掉
+    earlier = sorted(
+        ((not r["commit"], r["ts"], c, verdict.name(r)) for c, v in verdicts.items() for r in v["earlier"]),
+        reverse=True,
+    )
+    if earlier:
+        lines.append(
+            "更早失败过、不在判定范围 %d 个（共 %d 条），版本不明的先列：%s"
+            % (
+                len({c for _, _, c, _ in earlier}),
+                len(earlier),
+                "、".join("%s（run %s）" % (c, n) for _, _, c, n in earlier[:5]),
+            )
+        )
+    excluded = sorted(c for c, v in verdicts.items() if v["excluded"])
+    if excluded:
+        records = [r for c in excluded for r in verdicts[c]["excluded"]]
+        lines.append(
+            "运行环境不能当验收证据、没有计入 %d 条（其中失败 %d 条）：%s"
+            % (len(records), sum(r["status"] == "failed" for r in records), name_runs(excluded, verdicts, "excluded"))
+        )
+    unfinished = sorted(c for c, v in verdicts.items() if v["incomplete"])
+    if unfinished:
+        lines.append("最近有没跑完的 %d 个（不改变结论）：%s" % (len(unfinished), name_cases(unfinished)))
+    return lines
+
+
+def reason_lines(verdicts: dict) -> list:
+    """已写的失败原因。"""
+    lines = []
+    for case_id, judged in sorted(verdicts.items()):
+        names = {verdict.key(r): verdict.name(r) for r in judged["failures"]}
+        for reason in judged["reasons"]:
+            lines.append(
+                "%s：run %s 失败%s。原因：%s，%s%s"
+                % (
+                    case_id,
+                    "、".join(names[k] for k in reason["failures"] if k in names),
+                    "，run %s 通过" % verdict.name(judged["run"]) if judged["run"] else "",
+                    verdict.CAUSES[reason["cause"]],
+                    reason["note"],
+                    "（见 %s）" % reason["ref"] if reason.get("ref") else "",
+                )
+            )
+    return lines
 
 
 def item_attempts(item: dict) -> list:
@@ -718,11 +1003,13 @@ def render_details(details, indent: str = "  ") -> list:
     return lines
 
 
-def check_run(config: dict, run: dict) -> list:
+def check_run(config: dict, run: dict, verdicts: dict = None) -> list:
     """返回所有未满足的条件。空列表表示可以 finish。"""
     config = run_config(config, run)
     problems = []
     items = run["items"]
+    if verdicts is None:
+        verdicts, _ = case_verdicts(config, run)
     if not items:
         problems.append("清单是空的：先用 `add` 登记要做的每一项")
     for item in items.values():
@@ -750,7 +1037,7 @@ def check_run(config: dict, run: dict) -> list:
                     problems.append(
                         "%s 报为通过，但运行 %s 的平台记录是 %s" % (label, evidence["value"], evidence["status"])
                     )
-            problems += item_evidence_problems(config, run, item)
+            problems += item_evidence_problems(run, item) + item_verdict_problems(run, item, verdicts)
     covered = {sha for item in items.values() for sha in item.get("covers", [])}
     for commit in run.get("commits", []):
         if commit["sha"] not in covered and commit["sha"] not in run["skipped_commits"]:
@@ -758,62 +1045,142 @@ def check_run(config: dict, run: dict) -> list:
                 "提交 %s %s 既没有被任何清单项覆盖，也没有用 skip-commit 说明为什么不测"
                 % (commit["sha"][:10], commit["subject"])
             )
-    problems += check_required_cases(config, run)
+    problems += check_required_cases(run, verdicts)
     problems += check_sources(config, run)
     return problems
 
 
-def required_case_detail(config: dict, run: dict) -> dict:
-    """{案例编号: {"state": "ran" | "skipped" | "missing", "via": "evidence" | "history" | None, "run": ...}}。
+def required_case_detail(run: dict, verdicts: dict) -> dict:
+    """{案例编号: {"state": ..., "via": "evidence" | "history" | None, "run": ...}}。
 
-    跑过有两种来源：在某个报为通过的清单项的平台运行证据里、且这个案例自己是 passed；或者平台运行记录里有它
-    在相关提交之后的通过记录（面板手动、批量或别的会话跑的都算，不要求在门禁开始之后）。
+    state：ran 通过；unknown 失败原因不明；abandoned 失败了、说明不再跑；skipped 没跑、说明不跑；missing 还差。
+
+    算不算跑过只看判定结果；via 说明依据的通过记录是登记过的清单证据，还是平台运行记录里自动计入的
+    （面板手动、批量或别的会话跑的都算，不要求在门禁开始之后）。
     """
-    config = run_config(config, run)
-    ran = {}
-    for item in run["items"].values():
-        if item["status"] != "done" or item["result"] != "pass":
-            continue
-        for evidence in item["evidence"]:
-            for case_id, status in evidence_cases(evidence).items():
-                if status == "passed":
-                    ran.setdefault(case_id, evidence["value"])
-    required = run.get("required_cases", {})
+    evidence = {
+        "%s#%s" % (e.get("db"), e["value"].rsplit("#", 1)[-1])
+        for item in run["items"].values()
+        if item["status"] == "done" and item["result"] == "pass"
+        for e in item["evidence"]
+        if e["type"] == "run"
+    }
     skipped = run.get("skipped_cases", {})
-    rest = {c: (v or {}).get("after", int(run["started_at"])) for c, v in required.items() if c not in ran}
-    passes = history_passes(config, rest) if rest else {}
+    abandoned = abandoned_cases(run, verdicts)
     detail = {}
-    for case_id in required:
-        if case_id in ran:
-            detail[case_id] = {"state": "ran", "via": "evidence", "run": ran[case_id]}
-        elif case_id in passes:
-            detail[case_id] = {"state": "ran", "via": "history", "run": passes[case_id]}
-        elif case_id in skipped:
-            detail[case_id] = {"state": "skipped", "via": None, "run": None}
+    for case_id in run.get("required_cases", {}):
+        judged = verdicts[case_id]
+        if judged["state"] in verdict.ACCEPTED:
+            registered = any(verdict.key(r) in evidence for r in judged["passes"])
+            detail[case_id] = {"state": "ran", "via": "evidence" if registered else "history", "run": judged["run"]}
+            continue
+        if judged["state"] == verdict.UNKNOWN_CAUSE:
+            state = "unknown"
+        elif case_id in abandoned:
+            state = "abandoned"
+        elif case_id in skipped and judged["state"] != verdict.NEEDS_REASON:  # 已经跑过，不能再说“不跑”来免写原因
+            state = "skipped"
         else:
-            detail[case_id] = {"state": "missing", "via": None, "run": None}
+            state = "missing"
+        detail[case_id] = {"state": state, "via": None, "run": None}
     return detail
 
 
 def required_case_status(config: dict, run: dict) -> dict:
-    """{案例编号: "ran" | "skipped" | "missing"}。"""
-    return {c: d["state"] for c, d in required_case_detail(config, run).items()}
+    """{案例编号: 状态}，状态见 required_case_detail。"""
+    return {c: d["state"] for c, d in required_case_detail(run, case_verdicts(config, run)[0]).items()}
 
 
-def check_required_cases(config: dict, run: dict) -> list:
-    missing = [c for c, state in required_case_status(config, run).items() if state == "missing"]
-    if not missing:
-        return []
-    shown = "、".join(missing[:10]) + ("等 %d 个" % len(missing) if len(missing) > 10 else "")
-    return [
-        "影响分析算出的必测案例还有 %d 个没有通过记录：%s。在平台上跑它们（面板、批量或登记 `run:<编号>` 都行，"
-        "相关提交之后有通过记录就自动计入），或用 `skip-case <编号...> --reason ...` 说明为什么不跑"
-        % (len(missing), shown)
+def count_states(states: list, left: str) -> str:
+    extra = [
+        "，%s %d" % (label, states.count(state))
+        for state, label in (("abandoned", "失败后说明不再跑"), ("unknown", "失败原因不明"))
+        if state in states
     ]
+    return "已跑 %d，说明不跑 %d，%s %d%s" % (
+        states.count("ran"),
+        states.count("skipped"),
+        left,
+        states.count("missing"),
+        "".join(extra),
+    )
+
+
+def check_required_cases(run: dict, verdicts: dict) -> list:
+    left = [c for c, d in required_case_detail(run, verdicts).items() if d["state"] == "missing"]
+    unexplained = [c for c in left if verdicts[c]["state"] == verdict.NEEDS_REASON]
+    missing = [c for c in left if c not in unexplained]
+    problems = []
+    if missing:
+        problems.append(
+            "影响分析算出的必测案例还有 %d 个没有通过记录：%s。在平台上跑它们（面板、批量或登记 `run:<编号>` 都行，"
+            "相关提交之后有通过记录就自动计入），或用 `skip-case <编号...> --reason ...` 说明为什么不跑"
+            % (len(missing), name_cases(missing, verdicts))
+        )
+    if unexplained:
+        problems.append(
+            "必测案例有 %d 个先失败后通过、还没写原因：%s%s（skip-case 不能代替）"
+            % (len(unexplained), name_cases(unexplained, verdicts), explain_hint(unexplained, verdicts))
+        )
+    return problems
+
+
+# 影响分析没有用 gap_kinds 说明时，这两个字段按这里的名称显示
+DEFAULT_GAP_KINDS = (
+    {"key": "limited", "name": "只验了一部分", "incomplete": True},
+    {"key": "exempted", "name": "批准不测", "incomplete": False},
+)
+
+
+def affected_gaps(report: dict) -> list:
+    """影响分析列出的其他缺口：[{key, name, incomplete, items}]，没有内容的类别不列。格式见 README「影响分析的输出」。"""
+    declared = report.get("gap_kinds", [])
+    if not isinstance(declared, list):
+        raise TypeError("gap_kinds 必须是列表")
+    kinds = {}
+    for kind in declared:
+        if not isinstance(kind, dict) or not all(
+            isinstance(kind.get(k), str) and kind[k].strip() for k in ("key", "name")
+        ):
+            raise TypeError("gap_kinds 每一项都要有 key 和 name")
+        if not isinstance(kind.get("incomplete"), bool):
+            raise TypeError("gap_kinds 的 %s 要用 true/false 写明 incomplete" % kind["key"])
+        if kind["key"] in kinds:
+            raise TypeError("gap_kinds 的 %s 重复了" % kind["key"])
+        if kind["key"] not in report:
+            raise TypeError("gap_kinds 写了 %s，输出里却没有这个字段" % kind["key"])
+        kinds[kind["key"]] = kind
+    for kind in DEFAULT_GAP_KINDS:
+        kinds.setdefault(kind["key"], kind)
+    for key, rows in report.items():  # 没声明的缺口不能悄悄漏掉
+        if (
+            key not in (*kinds, "uncovered", "broad", "must_run")
+            and isinstance(rows, list)
+            and any(isinstance(row, dict) and {"path", "reason"} <= set(row) for row in rows)
+        ):
+            raise TypeError("%s 像是一类缺口，但没有写进 gap_kinds" % key)
+    gaps = []
+    for key, kind in kinds.items():
+        items = report.get(key, [])
+        if not isinstance(items, list):
+            raise TypeError("%s 必须是列表" % key)
+        if items and key not in ("uncovered", "broad"):  # 这两类另有固定的显示位置
+            gaps.append({"key": key, "name": kind["name"], "incomplete": kind["incomplete"], "items": items})
+    return gaps
+
+
+def gap_count_lines(gaps: list, where: str) -> list:
+    """缺口数量，最多一行；只提醒，不影响判定。"""
+    parts = []
+    for incomplete, label in ((True, "没验全"), (False, "其他")):
+        counts = ["%s %d 个" % (g["name"], len(g["items"])) for g in gaps or [] if g["incomplete"] is incomplete]
+        if counts:
+            parts.append("%s：%s" % (label, "、".join(counts)))
+    return ["影响分析列出的缺口（不影响判定）：%s；明细见 %s" % ("；".join(parts), where)] if parts else []
 
 
 def run_affected(config: dict, name: str, begin: str, end: str) -> dict:
-    """调用源项目登记的影响分析命令，读它输出的 JSON（must_run / uncovered / broad）。"""
+    """调用源项目登记的影响分析命令，读它输出的 JSON（格式见 README「影响分析的输出」）。"""
     spec = config["sources"][name]
     values = {"source": str(project_path(spec["path"])), "from": begin, "to": end, "root": str(ROOT)}
     argv = [part.format(**values) for part in spec["affected"]]
@@ -832,6 +1199,7 @@ def run_affected(config: dict, name: str, begin: str, end: str) -> dict:
             isinstance(c.get("id"), str) for c in report["must_run"]
         ):
             raise TypeError("must_run 必须是带 id 的对象列表")
+        affected_gaps(report)
     except (ValueError, KeyError, TypeError, AttributeError) as error:
         raise GateError("影响分析输出不是约定的 JSON（需要 must_run 字段）：%s" % error) from error
     return report
@@ -840,35 +1208,115 @@ def run_affected(config: dict, name: str, begin: str, end: str) -> dict:
 # ---------------------------------------------------------------- 待验收
 
 
-def history_passes(config: dict, after_by_case: dict) -> dict:
-    """{案例编号: {"value", "db", "id", "ts"}}：平台运行记录里该案例在 after 之后最近一次通过。只读，读不到当作没有。"""
-    found = {}
-    ids = list(after_by_case)
+def record_version(metadata_json):
+    """(有没有版本字段, 提交号)。没有字段是旧记录；内容读不懂按版本不明处理。"""
+    if not metadata_json or not str(metadata_json).strip():
+        return False, None
+    try:
+        data = json.loads(metadata_json)
+    except (TypeError, ValueError):
+        return True, None
+    if not isinstance(data, dict):
+        return True, None
+    return "sourceCommit" in data, data.get("sourceCommit")
+
+
+def first_versioned_run(conn):
+    """这个库里第一条带版本字段的运行编号；从它以后，没有字段的不再是“改造前的旧记录”。"""
+    rows = conn.execute(
+        "SELECT id, metadata_json FROM runs WHERE instr(metadata_json, '\"sourceCommit\"') > 0 ORDER BY id"
+    )
+    for run_id, metadata in rows:
+        with contextlib.suppress(ValueError):
+            if "sourceCommit" in json.loads(metadata):
+                return run_id
+    return None
+
+
+def history_records(config: dict, ids: list) -> tuple:
+    """({案例编号: [运行记录]}, 读不全的原因, {库: 第一条带版本字段的记录编号})，记录格式见 trust_kit/verdict.py。
+
+    只读。库文件不存在当作没有记录；存在但读不了（损坏、被锁、缺表），或任务开始时还在、现在不见了，
+    要报出来，里面可能有失败。环境不能当验收证据的记录标成 excluded，不丢掉。
+    """
+    found = {case_id: {} for case_id in ids}
+    broken, versioned_since = [], {}
+    several = sum(db.is_file() for db in run_history_dbs(config)) > 1  # 编号会重复，提示里要写明是哪个库
+    try:
+        environment = legacy_environment()
+    except GateError as error:
+        broken.append(str(error))
+        environment = ""  # 说不清哪个环境算数：写了环境名的都先排除
     for db in run_history_dbs(config):
-        try:
-            conn = sqlite3.connect("file:%s?mode=ro" % db, uri=True)
-        except sqlite3.Error:
+        source = rel_to_root(db)
+        if not db.is_file():
+            if "_history_dbs" in config:
+                broken.append("运行历史库读不了：%s（任务开始时还在，现在不见了）" % source)
             continue
+        conn = None
         try:
-            for start in range(0, len(ids), 500):
+            conn = sqlite3.connect("file:%s?mode=ro" % db, uri=True, timeout=HISTORY_TIMEOUT)
+            columns = {info[1] for info in conn.execute("PRAGMA table_info(runs)")}
+            metadata = "NULL"
+            if "metadata_json" in columns:
+                metadata = "r.metadata_json"
+                since = first_versioned_run(conn)
+                if since is not None:
+                    versioned_since[source] = since
+            for start in range(0, max(len(ids), 1), 500):  # 没有案例也查一次，确认库读得了
                 chunk = ids[start : start + 500]
                 rows = conn.execute(
-                    "SELECT c.case_id, r.id, r.ts FROM case_results c JOIN runs r ON r.id = c.run_id "
-                    "WHERE c.status = 'passed' AND c.case_id IN (%s) ORDER BY r.ts" % ",".join("?" * len(chunk)),
+                    "SELECT c.case_id, r.id, r.ts, c.status, %s FROM case_results c JOIN runs r ON r.id = c.run_id "
+                    "WHERE r.ts IS NOT NULL AND c.case_id IN (%s) ORDER BY r.id, c.id"
+                    % (metadata, ",".join("?" * len(chunk))),
                     chunk,
-                ).fetchall()
-                for case_id, run_id, ts in rows:
-                    if ts is None or ts < after_by_case[case_id] - 1:
-                        continue
-                    previous = found.get(case_id)
-                    if previous is None or ts >= previous["ts"]:
-                        rel = str(db.relative_to(ROOT) if db.is_relative_to(ROOT) else db)
-                        found[case_id] = {"value": str(run_id), "db": rel, "id": run_id, "ts": ts}
-        except sqlite3.Error:
-            pass
+                )
+                for case_id, run_id, ts, status, meta in rows:
+                    versioned, commit = record_version(meta)
+                    record = found[case_id].setdefault(
+                        (source, run_id),
+                        {
+                            "source": source,
+                            "id": run_id,
+                            "ts": ts,
+                            "status": status,
+                            "label": "%s#%s" % (source, run_id) if several else str(run_id),
+                            "versioned": versioned,
+                            "commit": commit,
+                            "excluded": not history_source_acceptable(meta, environment),
+                        },
+                    )
+                    # 同一次运行里出现多次：有失败就算失败，否则有没通过的就算没通过
+                    if status == "failed" or record["status"] == "passed":
+                        record["status"] = status
+        except sqlite3.Error as error:
+            broken.append("运行历史库读不了：%s（%s）" % (source, error))
         finally:
-            conn.close()
-    return found
+            if conn:
+                conn.close()
+    return {case_id: list(records.values()) for case_id, records in found.items()}, broken, versioned_since
+
+
+def judge_cases(config: dict, source, scopes: dict, reasons: dict = None, require_version: bool = True) -> tuple:
+    """({案例编号: 判定结果}, 读不全的原因)。source 是源项目名，用来核对版本；没有源项目时 scopes 里也没有相关提交。"""
+    records, broken, versioned_since = history_records(config, list(scopes))
+    contains = None
+    if source:
+        versions = {r["commit"] for rows in records.values() for r in rows if verdict.valid_commit(r)}
+        contains = version_contains(project_path(config["sources"][source]["path"]), versions)
+    verdicts = {
+        case_id: verdict.judge(
+            records[case_id],
+            scope["after"] - 1,
+            scope["commits"],
+            contains,
+            (reasons or {}).get(case_id) or [],
+            require_version,
+            versioned_since,
+        )
+        for case_id, scope in scopes.items()
+    }
+    return verdicts, broken
 
 
 def case_report(config: dict, name: str, begin: str, end: str) -> dict:
@@ -932,6 +1380,9 @@ def render_gap(entry: dict) -> str:
     bits = []
     for key, label in (
         ("missing_cases", "必测案例没通过"),
+        ("abandoned_cases", "必测案例失败后说明不再跑"),
+        ("unknown_cases", "失败原因不明"),
+        ("unreadable_history", "运行记录读不全"),
         ("skipped_cases", "必测案例说明不跑"),
         ("blocked", "清单项需用户处理"),
         ("failed", "清单项失败/未完成"),
@@ -959,13 +1410,25 @@ def pick_source(config: dict, name) -> str:
     return name
 
 
-def pending_report(config: dict, name: str, to: str = None) -> dict:
-    """上次验收到的提交 → 源项目 HEAD（或 to）之间：新提交、必测案例和它们的通过记录。"""
+def pending_report(config: dict, name: str, to: str = None, reasons: dict = None) -> dict:
+    """上次验收到的提交 → 源项目 HEAD（或 to）之间：新提交、必测案例和它们的通过记录。
+
+    reasons 是进行中的门禁任务里已写的失败原因；没有任务时，先失败后通过的案例一律列为待写原因。
+    """
     spec = config["sources"][name]
     repo = project_path(spec["path"])
     last = last_ledger_entry(config, name)
     head = git(repo, "rev-parse", to or "HEAD").strip()
-    data = {"source": name, "last": last, "head": head, "commits": [], "cases": {}, "uncovered": [], "broad": []}
+    data = {
+        "source": name,
+        "last": last,
+        "head": head,
+        "commits": [],
+        "cases": {},
+        "uncovered": [],
+        "broad": [],
+        "gaps": [],
+    }
     data["dirty"] = len(git_dirty(repo))
     data["open_gaps"] = open_gaps(config, name)
     if not last:
@@ -977,12 +1440,17 @@ def pending_report(config: dict, name: str, to: str = None) -> dict:
     ]
     if data["commits"] and spec.get("affected"):
         result = case_report(config, name, begin, head)
-        passes = history_passes(config, {c: v["after"] for c, v in result["cases"].items()})
+        scopes = {
+            c: {"after": v["after"], "commits": related_commits(v["commits"], head)} for c, v in result["cases"].items()
+        }
+        verdicts, data["broken"] = judge_cases(config, name, scopes, reasons)
         for case_id, case in result["cases"].items():
-            case["run"] = passes.get(case_id)
+            judged = case["verdict"] = verdicts[case_id]
+            case["run"] = judged["run"] if judged["state"] in verdict.ACCEPTED else None
         data["cases"] = result["cases"]
         data["uncovered"] = result["report"].get("uncovered", [])
         data["broad"] = result["report"].get("broad", [])
+        data["gaps"] = affected_gaps(result["report"])
         data["affected"] = True
     return data
 
@@ -1016,12 +1484,25 @@ def render_pending(data: dict, brief: bool = False) -> str:
     ]
     lines += gap_lines
     cases = data["cases"]
-    todo = [(c, v) for c, v in cases.items() if not v.get("run")]
+    verdicts = {c: v["verdict"] for c, v in cases.items()}
+    done = [(c, v) for c, v in cases.items() if v.get("run")]
+    unsettled = [c for c, v in verdicts.items() if v["state"] in (verdict.NEEDS_REASON, verdict.UNKNOWN_CAUSE)]
+    todo = [(c, v) for c, v in cases.items() if not v.get("run") and c not in unsettled]
     if data.get("affected"):
         lines.append(
-            "必测案例 %d 个：已有通过记录 %d 个，待跑 %d 个；没有案例在管的改动 %d 处，大范围改动 %d 处"
-            % (len(cases), len(cases) - len(todo), len(todo), len(data["uncovered"]), len(data["broad"]))
+            "必测案例 %d 个：已有通过记录 %d 个，待跑 %d 个%s；没有案例在管的改动 %d 处，大范围改动 %d 处"
+            % (
+                len(cases),
+                len(done),
+                len(todo),
+                "，失败原因没说清 %d 个" % len(unsettled) if unsettled else "",
+                len(data["uncovered"]),
+                len(data["broad"]),
+            )
         )
+        lines += gap_count_lines(data["gaps"], "`%s pending %s --json` 的 gaps" % (CMD, name))
+        lines += ["  - " + line for line in broken_lines(data["broken"]) + verdict_lines(verdicts)]
+        lines += ["  - 已写原因 " + line for line in reason_lines(verdicts)]
     else:
         lines.append("这个源项目没有登记影响分析命令，算不出必测案例")
     limit = 5 if brief else len(todo)
@@ -1029,10 +1510,9 @@ def render_pending(data: dict, brief: bool = False) -> str:
         lines.append("待跑%s：" % ("（前 %d 个）" % limit if len(todo) > limit else ""))
         lines += ["  - %s [%s] %s" % (c, v.get("mode") or "?", v.get("desc") or "") for c, v in todo[:limit]]
     if not brief:
-        done = [(c, v) for c, v in cases.items() if v.get("run")]
         if done:
             lines.append("已有通过记录：")
-            lines += ["  - %s run %s（%s）" % (c, v["run"]["value"], fmt_time(v["run"]["ts"])) for c, v in done]
+            lines += ["  - %s run %s（%s）" % (c, verdict.name(v["run"]), fmt_time(v["run"]["ts"])) for c, v in done]
         lines.append("提交：")
         lines += ["  - %s %s" % (c["sha"][:10], c["subject"]) for c in data["commits"]]
         if data["uncovered"]:
@@ -1058,7 +1538,11 @@ def cmd_pending(config: dict, args) -> str:
     names = (
         [pick_source(config, args.source)] if args.source or len(config["sources"]) <= 1 else list(config["sources"])
     )
-    reports = [pending_report(config, name) for name in names]
+    run = None
+    with contextlib.suppress(StateCorrupt):
+        run = read_run(config)
+    reasons = (run or {}).get("retry_reasons")
+    reports = [pending_report(config, name, reasons=reasons) for name in names]
     if args.json:
         return json.dumps(reports, ensure_ascii=False, indent=1)
     text = "\n\n".join(t for t in (render_pending(r, args.brief) for r in reports) if t)
@@ -1085,10 +1569,11 @@ def cmd_accept(config: dict, args) -> str:
     if begin:
         if begin == to:
             raise GateError("已经验收到 %s 了" % to[:10])
-        if subprocess.run(["git", "-C", str(repo), "merge-base", "--is-ancestor", begin, to]).returncode != 0:
+        if not is_ancestor(repo, begin, to):
             raise GateError("%s 不在上次验收的 %s 之后，不能往回记" % (to[:10], begin[:10]))
     data = pending_report(config, name, to) if begin else {"cases": {}}
     missing = sorted(c for c, v in data["cases"].items() if not v.get("run"))
+    failed = [c for c in missing if verdict.unresolved_failure(data["cases"][c]["verdict"])]
     ran = len(data["cases"]) - len(missing)
     entry = {
         "run": "manual-" + time.strftime("%Y%m%d-%H%M%S"),
@@ -1102,6 +1587,10 @@ def cmd_accept(config: dict, args) -> str:
         "missing_cases": missing[:100],
         "accepted_to": to,
     }
+    if failed:
+        entry["failed_cases"] = failed[:100]
+    if data.get("broken"):
+        entry["unreadable_history"] = data["broken"]
     if gaps:
         entry["over_gaps"] = [g.get("run") for g in gaps]
         entry["user_quote"] = quote
@@ -1115,6 +1604,9 @@ def cmd_accept(config: dict, args) -> str:
             len(missing),
             "、".join(missing[:10]) + ("等" if len(missing) > 10 else ""),
         )
+    if failed:
+        message += "；其中失败过的 %d 个：%s" % (len(failed), name_cases(failed))
+    message += "".join("；" + line for line in broken_lines(data.get("broken")))
     return message
 
 
@@ -1356,6 +1848,7 @@ def cmd_start(config: dict, args) -> str:
             "source_acks": {},
             "required_cases": {},
             "skipped_cases": {},
+            "retry_reasons": {},
             "affected": None,
             "auth_quote": args.auth_quote,
             "forced_stop": None,
@@ -1413,6 +1906,7 @@ def cmd_start(config: dict, args) -> str:
                         "summary": report.get("summary"),
                         "uncovered": report.get("uncovered", []),
                         "broad": report.get("broad", []),
+                        "gaps": affected_gaps(report),
                         "note": report.get("routesNote"),
                     }
         if args.allow_source_write is not None:
@@ -1444,12 +1938,43 @@ def last_ledger_head(config: dict, source: str):
 
 
 def is_ancestor(repo: Path, older: str, newer: str) -> bool:
-    return (
+    return git_try(repo, "merge-base", "--is-ancestor", older, newer) is not None
+
+
+def version_contains(repo: Path, versions: set):
+    """返回 contains(提交, 版本)：版本包含该提交为 True，不包含为 False，版本查不到或 git 出错为 None。
+
+    不管有多少个版本，只调用一次 git，读出它们的提交关系后在内存里判断。
+    """
+    done = (
         subprocess.run(
-            ["git", "-C", str(repo), "merge-base", "--is-ancestor", older, newer], capture_output=True
-        ).returncode
-        == 0
+            ["git", "-C", str(repo), "rev-list", "--parents", "--ignore-missing", "--stdin"],
+            input="".join(v + "\n" for v in sorted(versions)),
+            capture_output=True,
+            text=True,
+            env=dict(os.environ, GIT_OPTIONAL_LOCKS="0"),
+        )
+        if versions
+        else None
     )
+    lines = done.stdout.splitlines() if done and done.returncode == 0 else []
+    parents = {commit: rest for commit, *rest in (line.split() for line in lines)}
+    history = {}
+
+    def contains(older, newer):
+        if newer not in parents:
+            return None
+        if newer not in history:
+            seen, todo = set(), [newer]
+            while todo:
+                commit = todo.pop()
+                if commit not in seen:
+                    seen.add(commit)
+                    todo += parents.get(commit, [])
+            history[newer] = seen
+        return older in history[newer]
+
+    return contains
 
 
 def range_notes(config: dict, run: dict, repo: Path, name: str, begin, end: str) -> None:
@@ -1574,6 +2099,60 @@ def cmd_skip_case(config: dict, args) -> str:
     return "已记录：%d 个必测案例不跑，理由：%s。总结里会列给用户确认。" % (len(args.ids), args.reason)
 
 
+def check_ref(config: dict, ref: str, cases: list) -> str:
+    """缺陷依据：报告目录里存在的文件，或运行记录里有过的另一个案例。"""
+    ref = ref.strip()
+    path = project_path(ref)
+    if ref and path.is_file():
+        full, root = path.resolve(), ROOT.resolve()
+        rel = str(full.relative_to(root)) if full.is_relative_to(root) else str(full)
+        roots = config["evidence"].get("file_roots") or []
+        if roots and not any(rel.startswith(r.rstrip("/") + "/") for r in roots):
+            raise GateError("--ref 的报告文件必须放在这些目录下：%s；收到 %s" % (", ".join(roots), rel))
+        return rel
+    if ref in cases:
+        raise GateError("--ref 不能是案例自己；写缺陷报告文件，或另一个能稳定复现的回归案例")
+    if not history_records(config, [ref])[0][ref]:
+        raise GateError("--ref 要写存在的报告文件，或跑过的回归案例编号；找不到：%s" % ref)
+    return ref
+
+
+def cmd_explain_retry(config: dict, args) -> str:
+    """写明案例为什么先失败后通过。只对写的时候已有的失败有效，之后又失败要重新写。"""
+
+    def change(run):
+        note = require_text(args.note, "--note", "失败原因")
+        if args.cause == "source" and not args.ref:
+            raise GateError("原因是被测代码缺陷时，用 --ref 附上缺陷报告文件或回归案例编号")
+        rc = run_config(config, run)
+        ref = check_ref(rc, args.ref, args.ids) if args.ref else None
+        verdicts, _ = case_verdicts(config, run)
+        unknown = [c for c in args.ids if c not in verdicts]
+        if unknown:
+            raise GateError("不在本次要判定的案例里：%s" % "、".join(unknown))
+        clean = [c for c in args.ids if not verdicts[c]["failures"]]
+        if clean:
+            raise GateError("没有算数的失败记录，不用写原因：%s" % "、".join(clean))
+        for case_id in args.ids:
+            run.setdefault("retry_reasons", {}).setdefault(case_id, []).append(
+                {
+                    "cause": args.cause,
+                    "note": note,
+                    "ref": ref,
+                    "at": now(),
+                    "failures": [verdict.key(r) for r in verdicts[case_id]["failures"]],
+                }
+            )
+
+    mutate(config, change)
+    return "已记录 %d 个案例的失败原因：%s，%s。%s" % (
+        len(args.ids),
+        verdict.CAUSES[args.cause],
+        args.note,
+        "原因不明不能得到 ✅，查清后再写一次。" if args.cause == "unknown" else "之后又失败的话要重新写。",
+    )
+
+
 def cmd_done(config: dict, args) -> str:
     def change(run):
         item = run["items"].get(args.id)
@@ -1585,7 +2164,7 @@ def cmd_done(config: dict, args) -> str:
         rc = run_config(config, run)
         evidence = [parse_evidence(rc, raw, run["started_at"], bool(run.get("selftest"))) for raw in args.evidence]
         trial = dict(item, status="done", result=args.result, evidence=evidence)
-        bad = [p for p in item_evidence_problems(rc, run, trial) if "没有通过记录" not in p]
+        bad = item_evidence_problems(run, trial)
         if bad:
             raise GateError("证据和这一项对不上，没有登记：\n" + "\n".join("- " + p for p in bad))
         details = load_details(args.detail_json, args.kv)
@@ -1716,14 +2295,15 @@ def render_status(config: dict, run: dict, header: str = None, verbose: bool = F
             "源项目 %s：%s..%s，共 %d 个提交"
             % (run["source"], (run["range"]["from"] or "")[:10], run["range"]["to"][:10], len(run["commits"]))
         )
+    verdicts, broken = case_verdicts(config, run)
     if run.get("required_cases"):
-        states = list(required_case_status(config, run).values())
-        lines.append(
-            "必测案例（影响分析）：共 %d 个，已跑 %d，说明不跑 %d，还差 %d"
-            % (len(states), states.count("ran"), states.count("skipped"), states.count("missing"))
-        )
+        states = [d["state"] for d in required_case_detail(run, verdicts).values()]
+        lines.append("必测案例（影响分析）：共 %d 个，%s" % (len(states), count_states(states, "还差")))
     elif (run.get("affected") or {}).get("skipped"):
         lines.append("影响分析已跳过：%s" % run["affected"]["skipped"])
+    lines += gap_count_lines((run.get("affected") or {}).get("gaps"), "`%s` 的 affected.gaps" % current_path(outer))
+    lines += ["  - " + line for line in broken_lines(broken) + overlooked_lines(config) + verdict_lines(verdicts)]
+    lines += ["  - 已写原因 " + line for line in reason_lines(verdicts)]
     for name, paths in run["source_write"].items():
         lines.append("写源码授权 %s：%s（用户原话：%s）" % (name, ", ".join(paths) or "不限路径", run["auth_quote"]))
     for item in run["items"].values():
@@ -1738,7 +2318,7 @@ def render_status(config: dict, run: dict, header: str = None, verbose: bool = F
         lines.append("%s %s %s %s" % (mark, item["id"], item["title"], ("（%s）" % extra) if extra else ""))
         if verbose and item.get("details"):
             lines += render_details(item["details"], "    ")
-    problems = check_run(config, run)
+    problems = check_run(config, run, verdicts)
     lines.append("")
     lines.append("尚未满足：" if problems else "全部条件已满足，可以运行 `%s finish`。" % CMD)
     lines += ["- " + p for p in problems]
@@ -1761,13 +2341,14 @@ def cmd_check(config: dict, args) -> str:
     return "门禁检查通过。"
 
 
-def summary_state(run: dict, problems: list) -> str:
+def summary_state(run: dict, problems: list, verdicts: dict, broken: list) -> str:
     items = list(run["items"].values())
     blocked = [i for i in items if i["status"] == "blocked"]
     failed = [i for i in items if i["status"] == "done" and i["result"] != "pass"]
     if problems or run.get("forced_stop") or run.get("forced"):
         return "❌ 未完成"
-    if blocked or failed:
+    unsure = unknown_causes(verdicts) or abandoned_cases(run, verdicts) or (broken and not run.get("selftest"))
+    if blocked or failed or unsure:
         return "⚠️ 部分完成"
     return "✅ 完成"
 
@@ -1780,13 +2361,14 @@ def head_commits(config: dict, name: str, old: str, new: str) -> list:
     return out.splitlines()[:20]
 
 
-def summary_markdown(config: dict, run: dict, problems: list) -> str:
+def summary_markdown(config: dict, run: dict, problems: list, verdicts: dict, broken: list) -> str:
     outer = config
     config = run_config(config, run)
     items = list(run["items"].values())
     blocked = [i for i in items if i["status"] == "blocked"]
     failed = [i for i in items if i["status"] == "done" and i["result"] != "pass"]
-    state = summary_state(run, problems)
+    detail = required_case_detail(run, verdicts)
+    state = summary_state(run, problems, verdicts, broken)
     out = [
         "## %s：%s" % (state, run["goal"]),
         "",
@@ -1851,28 +2433,30 @@ def summary_markdown(config: dict, run: dict, problems: list) -> str:
     if skipped_cases:
         by_reason = {}
         for case_id, reason in skipped_cases.items():
-            by_reason.setdefault(reason, []).append(case_id)
-        attention += [
-            "必测案例未跑（%d 个）：%s。理由：%s"
-            % (len(ids), "、".join(ids[:8]) + ("等" if len(ids) > 8 else ""), reason)
-            for reason, ids in by_reason.items()
-        ]
-    early = sorted(
-        c
-        for c, d in required_case_detail(config, run).items()
-        if d["via"] == "history" and d["run"]["ts"] < int(run["started_at"])
-    )
-    if early:
-        attention.append(
-            "%d 个必测案例按门禁开始前的平台运行计入（%s）：确认当时服务已经是新代码，否则重跑"
-            % (len(early), "、".join(early[:8]) + ("等" if len(early) > 8 else ""))
-        )
+            by_reason.setdefault((detail[case_id]["state"], reason), []).append(case_id)
+        for wanted, label in (
+            ("abandoned", "必测案例失败了、说明不再跑（%d 个，不能得到 ✅）"),
+            ("skipped", "必测案例未跑（%d 个）"),
+        ):
+            attention += [
+                "%s：%s。理由：%s" % (label % len(ids), name_cases(ids, verdicts), reason)
+                for (state_, reason), ids in by_reason.items()
+                if state_ == wanted
+            ]
+    attention += broken_lines(broken) + overlooked_lines(config) + verdict_lines(verdicts)
     affected = run.get("affected") or {}
     if affected.get("skipped"):
         attention.append(
             "影响分析被跳过：%s%s"
             % (affected["skipped"], "（当时的报错：%s）" % affected["error"][-300:] if affected.get("error") else "")
         )
+    archive = state_dir(outer) / "history" / ("%s.json" % run["id"])
+    unmanaged = [("没有案例在管的改动", affected.get("uncovered")), ("大范围改动", affected.get("broad"))]
+    if any(rows for _, rows in unmanaged):
+        attention.append(
+            "、".join("%s %d 处" % (label, len(rows)) for label, rows in unmanaged if rows) + "，明细见“测试缺口”"
+        )
+    attention += gap_count_lines(affected.get("gaps"), "`%s` 的 affected.gaps" % archive)
     attention += problems
     out.append("**需关注**")
     out += ["- " + a for a in attention] or ["- 无"]
@@ -1904,6 +2488,10 @@ def summary_markdown(config: dict, run: dict, problems: list) -> str:
         elif attempts[-1].get("details"):
             done_lines += render_details(attempts[-1]["details"], "  ")
     out += done_lines or ["- 无"]
+    reasons = reason_lines(verdicts)
+    if reasons:
+        out += ["", "**失败过的案例和原因**（Agent 填写，需你复核）"]
+        out += ["- " + line for line in reasons]
     if run["commits"]:
         out += ["", "**源项目提交**（%s）" % run["source"]]
         for commit in run["commits"]:
@@ -1918,17 +2506,13 @@ def summary_markdown(config: dict, run: dict, problems: list) -> str:
                 )
             )
     if affected.get("summary") or affected.get("uncovered") or affected.get("broad"):
-        detail = required_case_detail(config, run)
         states = [d["state"] for d in detail.values()]
         out += ["", "**影响分析与测试缺口**"]
-        out.append(
-            "- 必测案例 %d 个：已跑 %d，说明不跑 %d，缺 %d"
-            % (len(states), states.count("ran"), states.count("skipped"), states.count("missing"))
-        )
-        outside = sorted((c, d["run"]) for c, d in detail.items() if d["via"] == "history")
+        out.append("- 必测案例 %d 个：%s" % (len(states), count_states(states, "缺")))
+        outside = [(c, d["run"]) for c, d in sorted(detail.items()) if d["via"] == "history"]
         if outside:
             out.append("- 其中 %d 个按平台运行记录自动计入（没有登记成清单证据）：" % len(outside))
-            out += ["  - %s：run %s（%s）" % (c, r["value"], fmt_time(r["ts"])) for c, r in outside[:20]]
+            out += ["  - %s：run %s（%s）" % (c, verdict.name(r), fmt_time(r["ts"])) for c, r in outside[:20]]
             if len(outside) > 20:
                 out.append("  - …… 其余 %d 个" % (len(outside) - 20))
         if affected.get("note"):
@@ -1970,20 +2554,21 @@ def cmd_finish(config: dict, args) -> str:
     with locked(config):
         run = require_run(config)
         rc = run_config(config, run)
-        problems = check_run(config, run)
+        verdicts, broken = case_verdicts(config, run)
+        problems = check_run(config, run, verdicts)
         if problems and not args.force:
             raise GateError("还不能结束：\n" + "\n".join("- " + p for p in problems))
         if args.force:
             quote = require_quote(args.user_quote, "带着未满足的条件强制结束门禁任务")
             run["forced"] = {"at": now(), "user_quote": quote, "problems": problems}
-        summary = summary_markdown(config, run, problems)
-        state = summary_state(run, problems)
+        summary = summary_markdown(config, run, problems, verdicts, broken)
+        state = summary_state(run, problems, verdicts, broken)
         run["finished_at"] = now()
         run["summary"] = summary
         archive = state_dir(config) / "history" / ("%s.json" % run["id"])
         write_json(archive, run)
         if not run.get("selftest"):
-            detail = required_case_status(config, run)
+            detail = {c: d["state"] for c, d in required_case_detail(run, verdicts).items()}
             entry = {
                 "run": run["id"],
                 "kind": "gate" if run["source"] else "finish",
@@ -1994,7 +2579,12 @@ def cmd_finish(config: dict, args) -> str:
                 "result": state,
                 "items": {i["id"]: i["result"] or i["status"] for i in run["items"].values()},
                 "required_cases": dict(
-                    (s, n) for s, n in ((s, list(detail.values()).count(s)) for s in ("ran", "skipped", "missing")) if n
+                    (s, n)
+                    for s, n in (
+                        (s, list(detail.values()).count(s))
+                        for s in ("ran", "skipped", "missing", "unknown", "abandoned")
+                    )
+                    if n
                 ),
             }
             if run["source"]:
@@ -2004,6 +2594,9 @@ def cmd_finish(config: dict, args) -> str:
                 covered = {sha for i in run["items"].values() for sha in i.get("covers", [])}
                 entry["gaps"] = {
                     "missing_cases": sorted(c for c, s in detail.items() if s == "missing"),
+                    "unknown_cases": unknown_causes(verdicts),
+                    "abandoned_cases": abandoned_cases(run, verdicts),
+                    "unreadable_history": broken,
                     "skipped_cases": sorted(c for c, s in detail.items() if s == "skipped"),
                     "blocked": [i["id"] for i in run["items"].values() if i["status"] == "blocked"],
                     "failed": [
@@ -2505,6 +3098,14 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("ids", nargs="+")
     p.add_argument("--reason", required=True)
 
+    p = sub.add_parser("explain-retry", help="写明案例为什么先失败后通过；之后又失败要重新写")
+    p.add_argument("ids", nargs="+")
+    p.add_argument(
+        "--cause", required=True, choices=list(verdict.CAUSES), help="source 必须带 --ref；unknown 不能得到 ✅"
+    )
+    p.add_argument("--note", required=True)
+    p.add_argument("--ref", help="缺陷报告文件，或跑过的回归案例编号")
+
     p = sub.add_parser("skip-commit", help="说明某个提交为什么不需要测")
     p.add_argument("sha")
     p.add_argument("--reason", required=True)
@@ -2574,6 +3175,7 @@ COMMANDS = {
     "add": cmd_add,
     "skip-commit": cmd_skip_commit,
     "skip-case": cmd_skip_case,
+    "explain-retry": cmd_explain_retry,
     "done": cmd_done,
     "running": cmd_running,
     "block": cmd_block,

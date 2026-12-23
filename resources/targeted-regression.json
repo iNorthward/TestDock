@@ -72,6 +72,35 @@
         "tests/test_flow_steps_page.js"
       ]
     },
+    "trust-kit": {
+      "sources": [
+        "test-platform/trust_kit/*.py",
+        "test-platform/run_history.py",
+        "test-platform/execution_provenance.py",
+        "examples/flow_steps/trust_demo.py",
+        "examples/flow_steps/sample_source/*.py",
+        "examples/flow_steps/packs/flow_demo/quotes.py",
+        "examples/flow_steps/packs/flow_demo/cases/quote_cases.py",
+        "examples/flow_steps/packs/flow_demo/trust/*",
+        "examples/flow_steps/packs/flow_demo/pack.json",
+        "docs/guides/结果可信接入.md"
+      ],
+      "python": [
+        "test_trust_kit_neutral",
+        "test_trust_source_version",
+        "test_trust_stability",
+        "test_trust_preflight",
+        "test_trust_verdict",
+        "test_trust_proof",
+        "test_trust_table_cases",
+        "test_trust_coverage",
+        "test_trust_unregistered",
+        "test_trust_example"
+      ],
+      "javascript": [
+        "tests/test_insights_script.js"
+      ]
+    },
     "isolation": {
       "sources": [
         "test-platform/pack_registry.py",
@@ -456,7 +485,9 @@
       "sources": [
         "agent-gate/*.py",
         "agent-gate/*.json",
-        "agent-gate/tests/*.py"
+        "agent-gate/tests/*.py",
+        "test-platform/trust_kit/hooks.py",
+        "test-platform/trust_kit/verdict.py"
       ],
       "python": [
         "test_agent_gate"
@@ -486,6 +517,10 @@
     {
       "id": "test_flow_steps.HttpProtectionTests",
       "reason": "真实回环 HTTP 复核流程步骤接口的请求保护"
+    },
+    {
+      "id": "test_trust_example.GateTests",
+      "reason": "真实启动示例面板跑案例，再用门禁副本核对运行记录"
     },
     {
       "id": "test_audit_fixes.RealPanelHTTPTests",

@@ -1,0 +1,9 @@
+{
+  "id": "quote-total",
+  "effect": "总价算成单价加数量，买得越多亏得越多",
+  "file": "quote.py",
+  "old": "return price * count",
+  "new": "return price + count",
+  "cases": ["FLOW-R02"],
+  "expect": {"FLOW-R02": {"step": "总价等于单价乘数量", "text": "预期 36"}}
+}

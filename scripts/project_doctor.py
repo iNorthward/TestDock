@@ -225,7 +225,7 @@ def _diagnose(pack_id, *, root, env_file, mock_case, probe_port):
             "catalog-adapter",
             "failed",
             detail[:1200],
-            "Fix owned manifest/bootstrap/case errors, then rerun the doctor",
+            "Fix owned manifest/bootstrap/case/trust_kit errors, then rerun the doctor",
         )
     statuses = {item["status"] for item in checks}
     status = "failed" if "failed" in statuses else "incomplete" if "incomplete" in statuses else "ready"

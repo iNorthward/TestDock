@@ -25,8 +25,11 @@ class NightlyRegressionTests(unittest.TestCase):
         history = types.ModuleType("run_history")
         history.record_run = Mock(return_value=42)
         stdout, stderr = io.StringIO(), io.StringIO()
+        provenance = types.ModuleType("execution_provenance")
+        provenance.metadata_before_run = Mock(return_value={"marker": "before-run"})
+        modules = {"catalog": catalog, "run_history": history, "execution_provenance": provenance}
         with (
-            patch.dict(sys.modules, {"catalog": catalog, "run_history": history}),
+            patch.dict(sys.modules, modules),
             patch.object(sys, "argv", ["nightly_regression.py", *argv]),
             redirect_stdout(stdout),
             redirect_stderr(stderr),
@@ -93,6 +96,7 @@ class NightlyRegressionTests(unittest.TestCase):
         self.assertIn("SAFE 通过 1/1，失败 0，跳过 0，未完成 0", out)
         record_run.assert_called_once()
         self.assertEqual(record_run.call_args.kwargs["source"], "nightly")
+        self.assertEqual(record_run.call_args.kwargs["metadata"], {"marker": "before-run"})
 
     def test_elapsed_duration_uses_monotonic_clock(self):
         with patch.object(nightly.time, "monotonic", side_effect=[100.0, 102.5]):

@@ -82,6 +82,15 @@ class RunHistoryQueryBoundsTests(unittest.TestCase):
         self.assertEqual(handler.responses, [(200, {"ok": True, "data": []})])
         query.assert_called_once_with(25)
 
+    def test_flaky_route_reports_excluded_records_when_versions_are_bound(self):
+        handler = FakeHistoryHandler("/api/flaky?window=10")
+        with (
+            patch.object(server, "binds_source_version", return_value=True),
+            patch.object(server.rh, "flaky_report", return_value={"cases": [], "compared": 4, "excluded": 2}),
+        ):
+            handler.do_GET()
+        self.assertEqual(handler.responses, [(200, {"ok": True, "data": [], "compared": 4, "excluded": 2})])
+
 
 if __name__ == "__main__":
     unittest.main()

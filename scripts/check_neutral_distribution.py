@@ -10,6 +10,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 # Split strings prevent this check from flagging its own policy definition.
 FORBIDDEN = ("m" + "lt", "mul" + "let", "blade" + "x", "qmz" + "1217", "/Users/" + "remainder")
+TOKENS = tuple(token.lower() for token in FORBIDDEN)
 EXCLUDED = {".git", ".idea", ".run", "data", "artifacts", "__pycache__", ".venv", "node_modules"}
 
 
@@ -19,7 +20,7 @@ def findings(root=ROOT):
         rel = p.relative_to(root)
         if any(part in EXCLUDED for part in rel.parts) or not p.is_file():
             continue
-        if any(token in rel.as_posix().lower() for token in FORBIDDEN):
+        if any(token in rel.as_posix().lower() for token in TOKENS):
             result.append({"file": rel.as_posix(), "kind": "legacy_filename"})
         if p.name.startswith(".env") and p.name != ".env.example":
             continue
@@ -28,7 +29,7 @@ def findings(root=ROOT):
         except UnicodeError:
             continue
         for line_number, line in enumerate(text.splitlines(), 1):
-            if any(token in line.lower() for token in FORBIDDEN):
+            if any(token in line.lower() for token in TOKENS):
                 result.append({"file": rel.as_posix(), "line": line_number, "kind": "legacy_identity"})
         for match in re.finditer(r"\[[^\]]*\]\(([^)]+)\)", text):
             target = match.group(1).split("#", 1)[0]
@@ -56,7 +57,10 @@ if __name__ == "__main__":
                 "ok": not items,
                 "findings": items,
                 "scope": "source identity keywords and documentation links only; excludes local IDE, runtime, secrets, Git metadata",
-                "limitations": ["Keyword scan does not prove semantic neutrality or provider independence"],
+                "limitations": [
+                    "Keyword scan does not prove semantic neutrality or provider independence",
+                    "Only listed keywords and one maintainer home path are checked; other project names and home paths need review",
+                ],
             },
             ensure_ascii=False,
             indent=2,
