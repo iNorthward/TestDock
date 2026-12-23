@@ -772,7 +772,7 @@ class LostOutcomeTests(FlowCase):
         self.assertIs(job["result"]["historySaved"], False)
         self.assertEqual(self.newest()["caseResultId"], good)
         with (
-            patch.object(server, "_record_job_result", side_effect=OSError("disk")),
+            patch.object(history, "record_run", side_effect=OSError("disk")),
             self.assertLogs("server", "ERROR"),
         ):
             result = self.check(good)
@@ -785,6 +785,101 @@ class LostOutcomeTests(FlowCase):
         self.assertIs(self.store.get(job["id"])["result"]["historySaved"], True)
         self.check(good)
         self.assertEqual(len(history.case_history(WRITE)), 2, "只补写一次")
+
+    def test_late_history_never_hides_a_later_unknown_run(self):
+        good = self.record(WRITE)
+        self.runner.side_effect = self.passed
+        with patch.object(history, "_conn", side_effect=sqlite3.OperationalError("locked")):
+            with self.assertLogs(server.__name__, "ERROR"):
+                early = self.finish(self.start("early"))
+        self.runner.side_effect = jobs.JobCancelled("取消")
+        self.finish(self.start("later"))
+        unknown = self.newest()["caseResultId"]
+        result = self.check(good)
+        self.assertEqual(result["code"], "UNKNOWN_OUTCOME")
+        self.assertIn("记录 %d，" % unknown, result["reason"])
+        self.assertEqual(self.newest()["executionMetadata"]["executionId"], early["id"], "补写的记录排在最后")
+        self.assertEqual(self.newest()["ts"], int(early["updated_at"]), "时间是当时结束的时间")
+
+    def test_result_that_history_cannot_store_only_affects_its_own_case(self):
+        good = self.record(WRITE)
+        self.runner.side_effect = lambda case_id: {**self.passed(case_id), "durationMs": {"bad": 1}}
+        self.catalog["DEMO-W02"] = {"id": "DEMO-W02", "suite": "demo", "mode": "live"}
+        server.cat._ALL.append(self.catalog["DEMO-W02"])
+        server.cat._EXEC["DEMO-W02"] = server.cat._EXEC[WRITE]
+        with self.assertLogs(server.__name__, "ERROR"):
+            job = self.finish(self.start("bad", id="DEMO-W02", confirmLive="DEMO-W02"))
+            self.assertIs(job["result"]["historySaved"], False)
+            self.assertTrue(self.check(good)["allowed"])
+        row = history.case_history("DEMO-W02")[0]
+        self.assertEqual((row["status"], row["executionMetadata"]["executionId"]), ("incomplete", job["id"]))
+        self.assertEqual(self.check(row["caseResultId"])["code"], "UNKNOWN_OUTCOME")
+
+    def test_reruns_that_start_together_do_not_both_give_up(self):
+        good = self.record(WRITE)
+        self.runner.side_effect = self.passed
+        original, together, seen = jobs.JobStore.executing, threading.Barrier(2), threading.local()
+
+        def executing(store, kinds):
+            if jobs.current_job_id() is None:
+                return []  # 两个请求都在排队时被受理
+            if not getattr(seen, "waited", False):
+                seen.waited = True
+                together.wait(5)  # 两个任务都已开始，才做第一次判断
+            return original(store, kinds)
+
+        with patch.object(jobs.JobStore, "executing", executing):
+            responses = [self.post(good, name, confirmLive=WRITE) for name in ("one", "two")]
+            for response in responses:
+                self.finish(response)
+        self.assertGreaterEqual(self.runner.call_count, 1)
+
+    def test_incomplete_result_with_a_reason_stays_incomplete_when_cancelled(self):
+        def unanswered(case_id):
+            self.store.cancel(jobs.current_job_id())
+            step = {"label": "付款", "ok": None, "status": "incomplete"}
+            return {"id": case_id, "ok": None, "status": "incomplete", "error": "付款没有回应", "subs": [step]}
+
+        self.runner.side_effect = unanswered
+        job = self.finish(self.start("unanswered"))
+        self.assertEqual((job["status"], self.newest()["status"]), ("incomplete", "incomplete"))
+        self.assertEqual(self.check(self.newest()["caseResultId"])["code"], "UNKNOWN_OUTCOME")
+
+    def unsaved(self):
+        self.runner.side_effect = jobs.JobCancelled("取消")
+        with patch.object(history, "_conn", side_effect=sqlite3.OperationalError("locked")):
+            with self.assertLogs(server.__name__, "ERROR"):
+                return self.finish(self.start("unsaved"))
+
+    def test_late_history_is_written_only_once_by_concurrent_requests(self):
+        self.unsaved()
+        original = history.run_of_execution
+
+        def slow(execution_id):
+            found = original(execution_id)
+            time.sleep(0.05)
+            return found
+
+        with patch.object(history, "run_of_execution", side_effect=slow):
+            workers = [threading.Thread(target=server._save_missing_history) for _ in range(2)]
+            for worker in workers:
+                worker.start()
+            for worker in workers:
+                worker.join()
+        self.assertEqual([row["status"] for row in history.case_history(WRITE)], ["incomplete"])
+
+    def test_startup_writes_late_history_before_cleaning_old_jobs(self):
+        job = self.unsaved()
+        with self.store.connection() as conn:
+            conn.execute("UPDATE execution_jobs SET updated_at=updated_at-8*86400 WHERE id=?", (job["id"],))
+        with (
+            patch.object(sys, "argv", ["server.py"]),
+            patch.object(server.logging, "basicConfig"),
+            patch.object(server, "_start_catalog_watcher", side_effect=RuntimeError("stop here")),
+            self.assertRaisesRegex(RuntimeError, "stop here"),
+        ):
+            server.main()
+        self.assertEqual([row["status"] for row in history.case_history(WRITE)], ["incomplete"])
 
     def test_partial_result_with_a_reason_but_no_steps_stays_incomplete(self):
         signal = jobs.JobCancelled("取消")

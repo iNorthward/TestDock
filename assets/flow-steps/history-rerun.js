@@ -99,6 +99,7 @@
         });
       } catch (error) { set('lost', error.message); return null; }
       const result = jobResult(job);
+      state.notes = pending.notes || [];
       settle();
       set('done', (result.resultExpired ? result.error : '执行已结束：'+steps.statusText(result))+
         (result.historyError ? '。'+result.historyError : '')+
@@ -110,6 +111,7 @@
       if (state.phase !== 'running' || cancelling) return false;
       const jobId = pending.jobId;
       cancelling = true;
+      state.notes = pending.notes || [];
       set('running', '正在取消');
       let reply;
       try {
@@ -118,7 +120,9 @@
       } catch (error) { reply = {ok: false, error: error.message}; }
       if (!reply.ok && pending?.jobId === jobId) {
         cancelling = false;
-        if (state.phase === 'running') set('running', '取消没有成功'+(reply.error ? '（'+reply.error+'）' : '')+'，案例仍在执行');
+        // 进度每次刷新都会改 message，失败原因放在 notes 里，留到再次点击或执行结束。
+        state.notes = [...state.notes, '取消没有成功'+(reply.error ? '（'+reply.error+'）' : '')+'，案例仍在执行，可以再点一次。'];
+        if (state.phase === 'running') set('running', state.message);
       }
       return reply.ok;
     }

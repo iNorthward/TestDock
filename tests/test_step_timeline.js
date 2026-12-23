@@ -350,11 +350,12 @@ test('重跑中可以取消：只发一次请求，失败可再点，结果以�
   await settle();
   assert.equal(states.at(-1).cancellable, true);
   assert.equal(await active.cancel(), false);
-  assert.match(states.at(-1).message, /取消没有成功（服务忙），案例仍在执行/);
+  assert.match(states.at(-1).notes.join(), /取消没有成功（服务忙），案例仍在执行，可以再点一次/);
   assert.equal(states.at(-1).cancellable, true);
   refuse = false;
   assert.deepEqual(await Promise.all([active.cancel(), active.cancel()]), [true, false]);
   assert.equal(states.at(-1).cancellable, false);
+  assert.deepEqual(states.at(-1).notes, []);
   assert.equal(active.isLocked(), true, '任务真正停下之前仍锁住');
   finish(reply({ok: true, data: {status: 'cancelled', result: {ok: null, status: 'incomplete', executionStatus: 'cancelled', runId: 4}}}));
   await done;

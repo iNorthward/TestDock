@@ -181,7 +181,12 @@ def _outcome_unknown(row):
 
 
 def settles_nothing(row):
-    """这次运行说明不了更早的操作结果：没执行过，或在准备步骤（kind=setup）就明确失败、业务步骤一步没走。"""
+    """这次运行说明不了别的执行结果：没执行过；在准备步骤（kind=setup）就明确失败、业务步骤一步没走；
+
+    或者是事后补写的明确结果，它可能早于历史里排在它前面的记录。
+    """
+    if (row.get("executionMetadata") or {}).get("recordedLate") and not _outcome_unknown(row):
+        return True
     subs = [sub for sub in row.get("subs") or [] if isinstance(sub, dict)]
     return never_executed(row) or (
         bool(subs)

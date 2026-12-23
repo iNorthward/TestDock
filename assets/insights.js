@@ -1077,6 +1077,7 @@ function setPlanStepState(id,state){
 }
 
 function renderInspectTab(){
+  openFlowSteps(); // 有没确认的重跑时，巡检按钮要先停用
   if(showDiagnosticSetup('inspect','contract'))return;
   const box=$('#tab-inspect');
   const stack=insModStackEl(box);

@@ -207,7 +207,7 @@ def _stored_case(case_result):
     return normalize_case_result(case_result)
 
 
-def record_run(result, source="panel", duration_ms=None, metadata=None):
+def record_run(result, source="panel", duration_ms=None, metadata=None, ts=None):
     """落库一次批量执行（result 为 catalog.run_all 返回结构）。返回 run_id。"""
     cases = [_stored_case(case_result) for case_result in (result.get("cases") or [])]
     execution_metadata = metadata if metadata is not None else result.get("executionMetadata")
@@ -220,7 +220,7 @@ def record_run(result, source="panel", duration_ms=None, metadata=None):
     if not isinstance(execution_metadata, dict):
         raise ValueError("执行元数据须为对象")
     encoded_metadata = json.dumps(redact_secrets(execution_metadata), ensure_ascii=False, allow_nan=False)
-    now = int(time.time())
+    now = int(time.time()) if ts is None else ts  # 补写时用当时结束的时间
     counts = summarize_cases(cases)
     if result.get("executionStatus") in ("cancelled", "timed_out", "interrupted") and not counts["failed"]:
         counts["status"] = "incomplete"

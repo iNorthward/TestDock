@@ -19,6 +19,7 @@ import os
 import secrets
 import signal
 import socket
+import sqlite3
 import uuid
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -1442,40 +1443,79 @@ def _record_interrupted_job(job):
 
 
 _CASE_JOBS = ("catalog-case", "catalog-batch")
+# 补写历史、以及重跑取得资源后的最后一次判断，同一时间只由一个线程做。
+_HISTORY_GATE = threading.RLock()
+# 已经开始、但还没有取得案例资源的重跑；它们互相不算“正在执行”，否则同时开始的两个会都不执行。
+_WAITING_RERUNS = set()
 
 
-def _record_job_result(result, *, batch, case, duration_ms):
-    if batch:
-        return rh.record_run(result, source="panel", duration_ms=duration_ms)
-    return rh.record_case(result, source="panel", mode=case.get("mode", "safe"), duration_ms=duration_ms)
+@contextmanager
+def _waiting_rerun(is_rerun):
+    identifier = jobs.current_job_id()
+    if is_rerun:
+        _WAITING_RERUNS.add(identifier)
+    try:
+        yield
+    finally:
+        _WAITING_RERUNS.discard(identifier)
+
+
+def _record_late(job, target, cases):
+    """补写一次执行。环境与参数以任务开始时记下的为准；recordedLate 表示它在历史里的先后不代表执行先后。"""
+    result = job["result"]
+    started = {key: value for key, value in job["meta"].items() if key != "executionTarget"}
+    late = {"executionId": job["id"], "recordedLate": True}
+    run = {"mode": target["mode"], "suite": target["suite"], "executionStatus": result.get("executionStatus")}
+    saved = {
+        "duration_ms": int((job["updated_at"] - job["created_at"]) * 1000),
+        "ts": int(job["updated_at"]),
+    }
+    try:
+        metadata = {**started, **(result.get("executionMetadata") or {}), **late}
+        return rh.record_run({**run, "cases": cases}, metadata=metadata, **saved)
+    except (TypeError, ValueError, OverflowError, sqlite3.InterfaceError, sqlite3.ProgrammingError) as exc:
+        # 结果里有历史库存不了的内容，重试也不会成功：只留一条未完成记录，提醒使用人核对。
+        logging.getLogger(__name__).error("任务 %s 的结果存不进历史：%s", job["id"], redact_secrets(str(exc)))
+        detail = "执行结果的格式存不进历史，无法确认是否成功，请查看任务 %s" % job["id"]
+        step = {"label": "执行结果", "ok": None, "status": "incomplete", "detail": detail}
+        rows = [{"id": name, "ok": None, "status": "incomplete", "subs": [step]} for name in _case_ids(target, cases)]
+        return rh.record_run({**run, "cases": rows}, metadata={**started, **late}, **saved)
+
+
+def _case_ids(target, cases):
+    return [case["id"] for case in cases if isinstance(case.get("id"), str)] or target["caseIds"]
 
 
 def _save_missing_history():
-    """补写已经结束、但当时没有写进历史的执行；仍写不进去就抛出，由调用方处理。"""
+    """补写已经结束、但当时没有写进历史的执行；返回仍然写不进去的案例编号。"""
     store = jobs.get_store()
-    for job in store.missing_history():
-        result, target = job["result"], job["meta"].get("executionTarget")
-        if job["kind"] not in _CASE_JOBS or not isinstance(target, dict):
-            continue
-        run_id = rh.run_of_execution(job["id"]) or _record_job_result(
-            result,
-            batch=job["kind"] == "catalog-batch",
-            case=target,
-            duration_ms=int((job["updated_at"] - job["created_at"]) * 1000),
-        )
-        store.history_saved(job["id"], run_id)
+    unsaved = set()
+    with _HISTORY_GATE:
+        for job in store.missing_history():
+            target = job["meta"].get("executionTarget")
+            if job["kind"] not in _CASE_JOBS or not isinstance(target, dict):
+                continue
+            result = job["result"]
+            cases = result.get("cases") if job["kind"] == "catalog-batch" else [{"id": target["caseIds"][0], **result}]
+            cases = [case for case in cases or [] if isinstance(case, dict)]
+            try:
+                run_id = rh.run_of_execution(job["id"]) or _record_late(job, target, cases)
+                store.history_saved(job["id"], run_id)
+            except Exception as exc:
+                logging.getLogger(__name__).error("任务 %s 补写历史失败：%s", job["id"], redact_secrets(str(exc)))
+                unsaved.update(target["caseIds"], _case_ids(target, cases))
+    return unsaved
 
 
 def _unsettled_execution(case_id):
     """本案例还有没写进历史的执行时返回原因：这时看历史判断不出最近一次的结果。"""
+    current = jobs.current_job_id()
     for job in jobs.get_store().executing(_CASE_JOBS):
-        target = job["meta"].get("executionTarget") or {}
-        if job["id"] != jobs.current_job_id() and case_id in target.get("caseIds", []):
+        if job["id"] == current or (current is not None and job["id"] in _WAITING_RERUNS):
+            continue
+        if case_id in (job["meta"].get("executionTarget") or {}).get("caseIds", []):
             return "这个案例正在执行（任务 %s），请等它结束后再重跑" % job["id"]
-    try:
-        _save_missing_history()
-    except Exception as exc:
-        logging.getLogger(__name__).error("补写历史失败：%s", redact_secrets(str(exc)))
+    if case_id in _save_missing_history():
         return "之前的执行结果没有写进历史，暂时判断不出操作结果，请查看服务日志"
     return None
 
@@ -1489,6 +1529,7 @@ def _run_panel_request(data, *, batch, metadata_extra=None, precheck=None):
     with cat.REGISTRY_LOCK.read():
         metadata = {**execution_metadata(options), **extra, "executionTarget": _execution_target(data, batch=batch)}
 
+    @_waiting_rerun(precheck is not None)
     def execute():
         reloaded = set()
         reason = None
@@ -1524,7 +1565,10 @@ def _run_panel_request(data, *, batch, metadata_extra=None, precheck=None):
         declined = []
 
         def ready():
-            declined.extend(value for value in [precheck()] if value is not None)
+            with _HISTORY_GATE:
+                declined.extend(value for value in [precheck()] if value is not None)
+                if not declined:
+                    _WAITING_RERUNS.discard(jobs.current_job_id())
             return declined[0] if declined else None
 
         if blocked_reason:
@@ -1549,7 +1593,9 @@ def _run_panel_request(data, *, batch, metadata_extra=None, precheck=None):
             return declined[0]
         result = dict(result)
         try:
-            jobs.checkpoint()
+            # 明确未完成并写了原因的结果已经是“结果不明”，保持原样，不能因为同时被停止就变成失败。
+            if not (declared_incomplete(result) and result.get("error")):
+                jobs.checkpoint()
         except (jobs.JobCancelled, jobs.JobTimedOut) as exc:
             # 已失败的仍是失败，但要写明期间被停止：案例可能把停止信号当成普通错误处理了。
             result = jobs.stopped_result(result, exc)
@@ -1571,8 +1617,11 @@ def _run_panel_request(data, *, batch, metadata_extra=None, precheck=None):
                 if result.get("error") and not declared_incomplete(result):
                     result["ok"] = False
                 result.setdefault("suite", case_meta.get("suite"))
-            result["runId"] = _record_job_result(
-                result, batch=batch, case=case_meta, duration_ms=int((time.monotonic() - t0) * 1000)
+            duration_ms = int((time.monotonic() - t0) * 1000)
+            result["runId"] = (
+                rh.record_run(result, source="panel", duration_ms=duration_ms)
+                if batch
+                else rh.record_case(result, source="panel", mode=case_meta.get("mode", "safe"), duration_ms=duration_ms)
             )
             result["historySaved"] = True
         except Exception as exc:
@@ -1669,11 +1718,12 @@ def main():
     for handler in logging.getLogger().handlers:
         handler.setFormatter(RedactingFormatter("%(asctime)s %(levelname)s %(name)s %(message)s"))
     store = jobs.get_store()
-    recovered, pruned = store.recover(_record_interrupted_job), store.prune()
+    recovered = store.recover(_record_interrupted_job)
     try:
         _save_missing_history()
     except Exception as exc:
         logging.getLogger(__name__).error("补写历史失败，重跑写数据案例前会再试：%s", redact_secrets(str(exc)))
+    pruned = store.prune()  # 补写之后再清理，否则停用较久的面板会先丢掉还没写进历史的结果
     logging.getLogger(__name__).info("任务存储就绪：中断 %d，清理 %d", recovered, pruned)
     _start_catalog_watcher()
     for _pack_id, extension in PANEL_EXTENSIONS:
