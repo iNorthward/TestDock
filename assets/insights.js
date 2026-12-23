@@ -1825,19 +1825,26 @@ async function loadHistory(){
 
 async function loadFlaky(){
   const box=$('#tab-flaky');box.innerHTML='<div class="empty">加载中…</div>';
-  let rows;
-  try{rows=await api('/api/flaky?window=10');}catch(e){box.innerHTML=`<div class="empty">${esc(e.message)}</div>`;return;}
+  let report;
+  try{const r=await fetch('/api/flaky?window=10');report=await r.json();if(!report.ok)throw new Error(report.error||'error');}catch(e){box.innerHTML=`<div class="empty">${esc(e.message)}</div>`;return;}
+  const rows=report.data,bound='compared' in report; // 项目登记了被测版本时才有 compared，按同一版本比较
   const stack=insModStackEl(box);
   const mod=appendInsMod(stack,{
     title:'Flaky 用例',
-    desc:'近 10 次执行内时通时不通的用例',
+    desc:bound?'每个用例看近 10 次执行，只有同一源项目提交、同一份平台代码下既通过又失败的才列出':'近 10 次执行内时通时不通的用例',
     badge:'分析',
     variant:'readonly',
   });
+  if(bound){
+    const scope=el('p','ins-mod-desc');
+    scope.textContent=`参与统计 ${report.compared} 条；另有 ${report.excluded} 条记录缺源项目提交号或代码指纹（以前的旧记录，或当时证明不了服务版本），无法判断是否同一版本，没有参与统计。`;
+    mod.bd.append(scope);
+    if(!rows.length){const empty=el('div','empty');empty.textContent=report.excluded?'能确认版本的记录里没有不稳定用例；被排除的记录没有检查，不代表它们都稳定。':'没有发现不稳定用例。';mod.bd.append(empty);return;}
+  }
   if(!rows.length){mod.bd.innerHTML='<div class="empty">未检测到 flaky 用例（需累积多次回归后才有数据）。</div>';return;}
   const t=el('table','data-table');
-  t.innerHTML=`<thead><tr><th>用例 ID</th><th>样本数</th><th>通过</th><th>通过率</th><th>稳定度</th></tr></thead><tbody>${
-    rows.map(r=>`<tr><td>${caseLinkHtml(r.case_id,'flaky')}</td><td class="num">${r.samples}</td><td class="num">${r.passed}</td><td class="num">${Math.round(r.pass_rate*100)}%</td><td><div class="bar"><i style="width:${r.pass_rate*100}%;background:var(--warn)"></i></div></td></tr>`).join('')
+  t.innerHTML=`<thead><tr><th>用例 ID</th>${bound?'<th>源项目提交</th>':''}<th>样本数</th><th>通过</th><th>通过率</th><th>稳定度</th></tr></thead><tbody>${
+    rows.map(r=>`<tr><td>${caseLinkHtml(r.case_id,'flaky')}</td>${bound?`<td>${esc(r.sourceCommit.slice(0,10))}</td>`:''}<td class="num">${r.samples}</td><td class="num">${r.passed}</td><td class="num">${Math.round(r.pass_rate*100)}%</td><td><div class="bar"><i style="width:${r.pass_rate*100}%;background:var(--warn)"></i></div></td></tr>`).join('')
   }</tbody>`;
   mod.bd.append(t);
 }

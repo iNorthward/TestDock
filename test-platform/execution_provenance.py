@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import logging
 import os
 import re
 import subprocess
@@ -11,6 +12,7 @@ from pathlib import Path
 from identity_pool import pool_path, redact_secrets
 from pack_registry import REPO_ROOT, case_source_files, load_packs, logical_path, resolve_path
 from platform_config import project_path
+from trust_kit import hooks, source_version
 
 
 _RUNTIME_LOCK = threading.RLock()
@@ -248,7 +250,37 @@ def _options_metadata(options):
     return {"executionOptions": stored, **({} if stored == plain else {"executionOptionsRedacted": True})}
 
 
+def _source_version_hook():
+    """Pack 登记的版本钩子；没有登记返回 None。登记写错按版本不明处理，不让案例执行失败。"""
+    try:
+        return hooks.load(load_packs()[0], "source_version")
+    except Exception as exc:
+        logging.getLogger(__name__).warning("被测版本钩子加载失败，按版本不明记录：%s", exc)
+        return lambda case_ids: None
+
+
+def binds_source_version():
+    """当前 Pack 有没有登记版本钩子。"""
+    return _source_version_hook() is not None
+
+
+def settle_source_version(metadata, case_ids, *, live):
+    """写历史前定下被测源项目版本。没有登记钩子时原样返回。
+
+    metadata 里是开始执行时查到的版本，这里再查一次，两次一致才保留。
+    live 为 False 是事后补写：现在的服务不代表当时的服务，一律写 null。
+    """
+    hook = _source_version_hook()
+    if hook is None:
+        return metadata
+    started = source_version.read(metadata)
+    check = live and started is not None and started["sourceCommit"]
+    return source_version.settle(metadata, source_version.query(hook, case_ids) if check else source_version.unknown())
+
+
 def execution_metadata(options=None):
+    """执行开始前调用；其中的被测源项目版本要到写历史时才最后确认。"""
+    hook = _source_version_hook()
     pack = load_packs()[0]
     disk = capture_code_snapshot()
     with _RUNTIME_LOCK:
@@ -294,4 +326,13 @@ def execution_metadata(options=None):
         },
         **_options_metadata(options),
         **environment_fields(),
+        **({} if hook is None else source_version.query(hook)),
     }
+
+
+def metadata_before_run(options):
+    """登记了版本钩子的项目在执行前取元数据，因为版本要开始和结束一致才算数。
+
+    没有登记返回 None，由写历史时再取，和原来一样。
+    """
+    return execution_metadata(options) if binds_source_version() else None

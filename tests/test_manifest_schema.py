@@ -18,6 +18,7 @@ import manifest_schema
 import pack_registry
 import platform_capabilities
 import project_doctor
+from trust_kit import hooks
 
 ROOT = Path(__file__).resolve().parents[1]
 # Keys the registry adds to a loaded Pack; they are not manifest fields.
@@ -27,6 +28,7 @@ MANIFEST_READERS = (
     "test-platform/resource_pool_config.py",
     "platform_capabilities.py",
     "platform_protocol.py",
+    "test-platform/trust_kit/hooks.py",
 )
 
 
@@ -89,7 +91,7 @@ class SchemaShapeTests(unittest.TestCase):
     def test_schema_documents_no_field_the_platform_never_reads(self):
         sources = "\n".join(
             path.read_text(encoding="utf-8")
-            for folder in ("test-platform", "scripts", "")
+            for folder in ("test-platform", "test-platform/trust_kit", "scripts", "")
             for path in (ROOT / folder).glob("*.py")
         )
         literals = {
@@ -186,6 +188,7 @@ class AgreementTests(unittest.TestCase):
             "demo": json.loads((ROOT / "examples/demo_pack/pack.json").read_text(encoding="utf-8")),
             "offline": self.manifest("plain_app"),
             "http": self.manifest("http_app"),
+            "flow": json.loads((ROOT / "examples/flow_steps/packs/flow_demo/pack.json").read_text(encoding="utf-8")),
         }
         for label, manifest in samples.items():
             with self.subTest(label):
@@ -194,6 +197,16 @@ class AgreementTests(unittest.TestCase):
         self.assertEqual(self.manifest()["$schema"], "../../resources/pack.schema.json")
         self.assertIsNone(self.registry_error(self.manifest()))
         self.assertIsNone(self.registry_error(self.manifest("http_app"), "http_app"))
+
+    def test_trust_hooks_follow_the_loader(self):
+        fields = manifest_schema.load_schema()["properties"]["trust_kit"]["properties"]
+        self.assertEqual(tuple(fields), hooks.NAMES)
+        for declared in ({"proof": "packs.plain_app.trust"}, {"proof": 1}, {"other": "packs.plain_app.trust:host"}, []):
+            with self.subTest(declared=declared):
+                manifest = {**self.manifest(), "trust_kit": declared}
+                self.assertTrue(manifest_schema.validate(manifest), "schema accepted it")
+                with self.assertRaises(ValueError):
+                    hooks.load(manifest, "proof")
 
     def test_registry_rejections_are_also_schema_findings(self):
         def changed(**fields):

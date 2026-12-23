@@ -35,6 +35,7 @@
 | `catalog_extension` | 字符串 或 字符串数组 | 目录扩展工厂 module:factory，可为数组。 |
 | `cli_tools` | 对象 | 通用命令别名到本 Pack 实现模块的映射；缺少时对应工具报告 incomplete。 |
 | `flow_steps` | 对象 | 可选的流程步骤模块：看步骤与报文、从历史重跑，面板扩展提供 flow_registry() 时还有通用流程页；缺省关闭。 |
+| `trust_kit` | 对象 | 可选的结果可信钩子，值为本 Pack 内的 module:name；不登记就没有对应能力，其他行为不变。 |
 | `diagnostic_capabilities` | 枚举数组 | 启用的可选诊断入口。 |
 | `adapter_files` | 字符串数组 | 位于 Pack 目录之外、归本项目所有的源码文件（逻辑路径）；不能声明 Core 文件。 |
 | `compatibility_files` | 字符串数组 | 旧裸名导入的兼容入口文件；不得是 Core 文件或凭据。 |
@@ -81,6 +82,16 @@
 | 字段 | 说明 |
 | --- | --- |
 | `enabled` | 是否启用。 |
+
+## `trust_kit` 的字段
+
+| 字段 | 说明 |
+| --- | --- |
+| `legacy_environment` | 返回一个环境名（文字）：门禁只认这个环境的运行记录，没写环境的旧记录也归它。不登记就不按环境名筛选。 |
+| `source_version` | current(case_ids) 返回 (40 位提交号, 来源名)，证明不了返回 None；写进每条运行记录，门禁据此核对被测版本。 |
+| `preflight` | 返回 trust_kit.preflight.Plan：跑前要检查什么、冒烟跑哪些案例。 |
+| `proof` | 返回改错验证的宿主：导出源码副本、启动、跑案例、停止，需要的方法见 trust_kit/proof.py。 |
+| `coverage` | 返回 trust_kit.coverage.Measurement 和报告目录，用来列出改了但没执行到的代码行。 |
 
 ## `resource_pool` 的字段
 

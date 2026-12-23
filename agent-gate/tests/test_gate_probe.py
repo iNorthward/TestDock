@@ -110,8 +110,9 @@ class HighRiskTest(ProbeCase):
         other = self.record("passed", {"CASE-B": "passed"})
         self.ok("done", "C2", "--result", "fail", "--evidence", "run:%d" % other, "--note", "失败了，见运行记录")
         detail = gate.required_case_status(gate.load_config(), json.loads(self.state().read_text()))
-        self.assertEqual(detail["CASE-B"], "ran")  # 平台记录里确有通过，按历史计入
-        self.assertEqual(self.ok("status").count("还差 0"), 1)
+        self.assertEqual(detail["CASE-B"], "missing")  # 先失败后通过，没写原因不算
+        self.ok("explain-retry", "CASE-B", "--cause", "data", "--note", "测试数据没有准备好")
+        self.assertEqual(self.ok("status").count("还差 0"), 1)  # 平台记录里确有通过，按历史计入
 
     def test_v2_case_status_from_fail_item_alone_not_counted(self):
         self.affected([{"id": "CASE-Q", "commits": [self.c1]}])
@@ -508,6 +509,7 @@ class PayDockFeedbackTest(ProbeCase):
         conn.execute("UPDATE runs SET status='failed' WHERE id=?", (bad,))
         conn.commit()
         conn.close()
+        self.ok("explain-retry", "CASE-T", "--cause", "case", "--note", "用例超时阈值写错，已改")
         summary = self.ok("finish")
         self.assertIn("✅ 完成", summary)
         self.assertIn("历次结果（按时间，以最后一次为准）", summary)

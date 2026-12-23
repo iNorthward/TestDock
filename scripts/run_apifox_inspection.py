@@ -240,11 +240,13 @@ def step_c_safe(skip: bool, reason: str = "cli") -> dict:
         return {"skipped": True, "skippedReason": reason}
     import catalog as cat
     import run_history as rh
+    from execution_provenance import metadata_before_run
 
+    metadata = metadata_before_run({"mode": "safe", "suite": None, "source": "inspection"})
     t0 = time.monotonic()
     result = cat.run_all(mode="safe")
     dur_ms = int((time.monotonic() - t0) * 1000)
-    run_id = rh.record_run(result, source="inspection", duration_ms=dur_ms)
+    run_id = rh.record_run(result, source="inspection", duration_ms=dur_ms, metadata=metadata)
 
     by_suite: dict[str, dict] = defaultdict(
         lambda: {

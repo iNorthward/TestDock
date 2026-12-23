@@ -120,5 +120,14 @@
   "test-platform/flow_kit/records.py",
   "test-platform/flow_kit/registry.py",
   "test-platform/flow_kit/routes.py",
-  "test-platform/flow_kit/stepping.py"
+  "test-platform/flow_kit/stepping.py",
+  "test-platform/trust_kit/__init__.py",
+  "test-platform/trust_kit/hooks.py",
+  "test-platform/trust_kit/verdict.py",
+  "test-platform/trust_kit/source_version.py",
+  "test-platform/trust_kit/stability.py",
+  "test-platform/trust_kit/preflight.py",
+  "test-platform/trust_kit/proof.py",
+  "test-platform/trust_kit/coverage.py",
+  "test-platform/trust_kit/table_cases.py"
 ]

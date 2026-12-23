@@ -9,7 +9,7 @@
     record_run(result, source, duration_ms)  # result 为 catalog.run_all 的返回
     record_case(case_result, source)         # 单条用例（面板"运行"按钮）
     recent_runs(limit) / run_detail(run_id)
-    flaky_cases(window) / case_history(case_id, limit)
+    flaky_cases(window) / flaky_report(window) / case_history(case_id, limit)
 """
 
 import json
@@ -25,6 +25,7 @@ from case_result_status import declared_incomplete, normalize_case_result, summa
 from pack_registry import flow_steps_enabled
 from project_paths import runtime_data_path
 from identity_pool import redact_secrets
+from trust_kit import stability
 
 DB_PATH = runtime_data_path("run_history.db")
 _LOCK = threading.Lock()
@@ -207,8 +208,8 @@ def _stored_case(case_result):
     return normalize_case_result(case_result)
 
 
-def record_run(result, source="panel", duration_ms=None, metadata=None, ts=None):
-    """落库一次批量执行（result 为 catalog.run_all 返回结构）。返回 run_id。"""
+def record_run(result, source="panel", duration_ms=None, metadata=None, ts=None, live=True):
+    """落库一次批量执行（result 为 catalog.run_all 返回结构）。返回 run_id。live 为 False 表示事后补写。"""
     cases = [_stored_case(case_result) for case_result in (result.get("cases") or [])]
     execution_metadata = metadata if metadata is not None else result.get("executionMetadata")
     if execution_metadata is None:
@@ -219,6 +220,9 @@ def record_run(result, source="panel", duration_ms=None, metadata=None, ts=None)
         )
     if not isinstance(execution_metadata, dict):
         raise ValueError("执行元数据须为对象")
+    from execution_provenance import settle_source_version
+
+    execution_metadata = settle_source_version(execution_metadata, [case.get("id") for case in cases], live=live)
     encoded_metadata = json.dumps(redact_secrets(execution_metadata), ensure_ascii=False, allow_nan=False)
     now = int(time.time()) if ts is None else ts  # 补写时用当时结束的时间
     counts = summarize_cases(cases)
@@ -302,7 +306,7 @@ def record_interrupted(result, metadata):
     """
     if run_of_execution(metadata["executionId"]) is not None:
         return None
-    return record_run({**result, "executionStatus": "interrupted"}, metadata=metadata)
+    return record_run({**result, "executionStatus": "interrupted"}, metadata=metadata, live=False)
 
 
 def recent_runs(limit=50):
@@ -479,6 +483,35 @@ def flaky_cases(window=10, min_samples=3):
             )
     out.sort(key=lambda x: x["pass_rate"])
     return out
+
+
+def flaky_report(window=10, min_samples=2):
+    """近 window 次执行里的不稳定案例，以及参与统计、因缺版本没有参与的记录数。口径见 trust_kit/stability.py。
+
+    只用于登记了 trust_kit.source_version 的项目；min_samples 是同一版本下至少要有的样本数。
+    """
+    window = validate_history_parameter(window, name="window", maximum=MAX_HISTORY_WINDOW)
+    min_samples = validate_history_parameter(
+        min_samples,
+        name="min_samples",
+        maximum=MAX_HISTORY_WINDOW,
+    )
+    with _conn() as conn:
+        rows = conn.execute(
+            """SELECT recent.case_id, recent.status,
+                      CASE WHEN json_valid(r.metadata_json)
+                           THEN json_extract(r.metadata_json, '$.sourceCommit') END AS sourceCommit,
+                      CASE WHEN json_valid(r.metadata_json)
+                           THEN json_extract(r.metadata_json, '$.codeFingerprint') END AS codeFingerprint
+               FROM (
+                   SELECT id, run_id, case_id, status, ts,
+                          ROW_NUMBER() OVER (PARTITION BY case_id ORDER BY ts DESC, id DESC) AS rn
+                   FROM case_results
+               ) recent JOIN runs r ON r.id = recent.run_id
+               WHERE rn <= ? ORDER BY recent.ts DESC, recent.id DESC""",
+            (window,),
+        ).fetchall()
+    return stability.analyse([dict(row) for row in rows], min_samples)
 
 
 def _summary_timezone_offset():

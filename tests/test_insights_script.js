@@ -61,3 +61,38 @@ test('insights script parses as a classic script', () => {
   assert.doesNotThrow(() => new vm.Script(script, { filename: 'assets/insights.js' }));
   assert.doesNotMatch(script, /<\/?script/i);
 });
+
+async function flakyPage(answer) {
+  const start = script.indexOf('async function loadFlaky(){');
+  const node = tag => ({ tag, text: '', innerHTML: '', children: [], append(...items) { this.children.push(...items); },
+    set textContent(value) { this.text = value; } });
+  const box = node('section'), body = node('div'), seen = {};
+  const context = vm.createContext({
+    $: () => box, el: node, esc: String, insModStackEl: () => null, caseLinkHtml: id => id,
+    appendInsMod: (stack, options) => { seen.desc = options.desc; return { bd: body }; },
+    fetch: async () => ({ json: async () => answer }),
+  });
+  await vm.runInContext(script.slice(start, script.indexOf('\n}\n', start) + 2) + '\nloadFlaky();', context);
+  return { desc: seen.desc, html: body.innerHTML + body.children.map(item => item.innerHTML + item.text).join('|'), box: box.innerHTML };
+}
+
+test('unstable cases without a version hook are shown as before', async () => {
+  const row = { case_id: 'S-1', samples: 4, passed: 3, pass_rate: 0.75 };
+  const page = await flakyPage({ ok: true, data: [row] });
+  assert.equal(page.desc, '近 10 次执行内时通时不通的用例');
+  assert.equal(page.html, '<thead><tr><th>用例 ID</th><th>样本数</th><th>通过</th><th>通过率</th><th>稳定度</th></tr></thead><tbody>'
+    + '<tr><td>S-1</td><td class="num">4</td><td class="num">3</td><td class="num">75%</td>'
+    + '<td><div class="bar"><i style="width:75%;background:var(--warn)"></i></div></td></tr></tbody>');
+  assert.equal((await flakyPage({ ok: true, data: [] })).html,
+    '<div class="empty">未检测到 flaky 用例（需累积多次回归后才有数据）。</div>');
+  assert.equal((await flakyPage({ ok: false, error: '坏了' })).box, '<div class="empty">坏了</div>');
+});
+
+test('unstable cases with a version hook name the commit and what was left out', async () => {
+  const row = { case_id: 'S-1', samples: 2, passed: 1, pass_rate: 0.5, sourceCommit: 'a'.repeat(40) };
+  const page = await flakyPage({ ok: true, data: [row], compared: 2, excluded: 3 });
+  assert.match(page.html, /参与统计 2 条；另有 3 条记录缺/);
+  assert.match(page.html, /<th>源项目提交<\/th>/);
+  assert.match(page.html, /<td>S-1<\/td><td>a{10}<\/td>/);
+  assert.match((await flakyPage({ ok: true, data: [], compared: 1, excluded: 3 })).html, /不代表它们都稳定/);
+});

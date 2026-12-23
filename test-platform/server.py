@@ -52,7 +52,12 @@ PANEL_HTML = panel_html_path(cat.PACKS)
 
 import run_history as rh  # noqa: E402
 import execution_jobs as jobs  # noqa: E402
-from execution_provenance import case_reload_pending, execution_metadata, stale_code_reason  # noqa: E402
+from execution_provenance import (  # noqa: E402
+    binds_source_version,
+    case_reload_pending,
+    execution_metadata,
+    stale_code_reason,
+)
 from case_result_status import declared_incomplete, incomplete_sub, normalize_case_result, summarize_cases  # noqa: E402
 from identity_pool import redact_secrets  # noqa: E402
 
@@ -952,7 +957,12 @@ def _get_flaky(handler, p, qs):
             name="window",
             maximum=rh.MAX_HISTORY_WINDOW,
         )
-        handler._json(200, {"ok": True, "data": rh.flaky_cases(window)})
+        if not binds_source_version():
+            handler._json(200, {"ok": True, "data": rh.flaky_cases(window)})
+            return
+        report = rh.flaky_report(window)
+        payload = {"data": report["cases"], "compared": report["compared"], "excluded": report["excluded"]}
+        handler._json(200, {"ok": True, **payload})
     except ValueError as e:
         handler._json(400, {"ok": False, "error": str(e)})
     except Exception as e:
@@ -1492,6 +1502,7 @@ def _record_late(job, target, cases):
     saved = {
         "duration_ms": int((job["updated_at"] - job["created_at"]) * 1000),
         "ts": int(job["updated_at"]),
+        "live": False,
     }
     try:
         metadata = {**started, **(result.get("executionMetadata") or {}), **late}

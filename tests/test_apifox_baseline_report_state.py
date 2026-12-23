@@ -40,14 +40,18 @@ class ApifoxBaselineReportStateTests(unittest.TestCase):
         history = types.ModuleType("run_history")
         history.record_run = Mock(return_value=17)
 
+        provenance = types.ModuleType("execution_provenance")
+        provenance.metadata_before_run = Mock(return_value={"marker": "before-run"})
+        modules = {"catalog": catalog, "run_history": history, "execution_provenance": provenance}
         with (
-            patch.dict(sys.modules, {"catalog": catalog, "run_history": history}),
+            patch.dict(sys.modules, modules),
             patch.object(inspection.time, "monotonic", side_effect=[40.0, 42.5]),
         ):
             result = inspection.step_c_safe(False)
 
         self.assertEqual(result["durationMs"], 2500)
         self.assertEqual(history.record_run.call_args.kwargs["duration_ms"], 2500)
+        self.assertEqual(history.record_run.call_args.kwargs["metadata"], {"marker": "before-run"})
 
     @staticmethod
     def _audit_result():
