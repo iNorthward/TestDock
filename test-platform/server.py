@@ -1753,7 +1753,7 @@ def _flow_writing(keys):
         yield
 
 
-def _install_flow_kit(read_evidence):
+def _install_flow_kit(read_evidence, flow_history):
     """挂上通用流程的接口；Pack 没有登记流程时，这些路径照旧不存在。"""
     from flow_kit import routes
 
@@ -1761,8 +1761,14 @@ def _install_flow_kit(read_evidence):
         return (path == "/api/flows" or path.startswith("/api/flows/")) and _flow_registry()[1] is not None
 
     def answer(handler, method, path, query, body=None):
+        pack_id, registry = _flow_registry()
+
+        def history(case_ids, number):
+            rows = flow_history(case_ids, number, pack_id)
+            return [{**row, "caseName": (_find_case(row["caseId"]) or {}).get("desc")} for row in rows]
+
         host = routes.Host(
-            registry=_flow_registry()[1],
+            registry=registry,
             find_case=_find_case,
             writes_data=cat.case_writes_data,
             write_refusal=_write_refusal,
@@ -1772,6 +1778,7 @@ def _install_flow_kit(read_evidence):
             checkpoint=jobs.checkpoint,
             read_evidence=read_evidence,
             redact=redact_secrets,
+            history=history,
         )
         if not routes.dispatch(host, handler, method, path, query, body):
             handler._json(404, {"ok": False, "error": "not found"})
@@ -1825,7 +1832,7 @@ def _install_flow_steps():
         except rerun.RerunRejected as exc:
             raise Refused(exc.status, exc.reason) from exc
 
-    _install_flow_kit(live_evidence)
+    _install_flow_kit(live_evidence, store.flow_history)
 
 
 if flow_steps_enabled(cat.PACKS[0]):

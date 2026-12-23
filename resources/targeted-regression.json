@@ -68,6 +68,7 @@
       ],
       "javascript": [
         "tests/test_flow_kit_page.js",
+        "tests/test_flow_pace.js",
         "tests/test_flow_steps_page.js"
       ]
     },

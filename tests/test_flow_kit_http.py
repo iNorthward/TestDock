@@ -4,14 +4,16 @@ import http.client
 import json
 import os
 import socket
+import sqlite3
 import subprocess
 import sys
 import tempfile
 import threading
 import time
 import unittest
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from contextvars import ContextVar
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
@@ -19,7 +21,21 @@ from unittest.mock import Mock, patch
 import _platform_paths
 import execution_jobs as jobs
 import server
-from flow_kit import Adopted, Amount, DataItem, Flow, Missing, Ready, Registry, Step, Subjects, host, stepping
+from flow_kit import (
+    Adopted,
+    Amount,
+    Card,
+    DataItem,
+    Flow,
+    Missing,
+    Ready,
+    Registry,
+    Review,
+    Step,
+    Subjects,
+    host,
+    stepping,
+)
 from panel_fixture import READ, Extension, Handler, PanelCase
 from test_flow_steps import FlowCase
 
@@ -271,8 +287,8 @@ class CatalogRouteTests(FlowBase):
 
     def test_packs_without_registry_are_unchanged(self):
         self.extension.registry = None
-        for path in ("/api/flows", "/api/flows/data?subject=A", "/api/flows/live?job=x", "/api/flows/environment"):
-            self.assertEqual(self.get(path)[0], 404, path)
+        for path in ("", "/data?subject=A", "/live?job=x", "/environment", "/records"):
+            self.assertEqual(self.get("/api/flows" + path)[0], 404, path)
         for path in ("/api/flows/prepare", "/api/flows/step", "/api/flows/environment"):
             self.assertEqual(self.send(path, {})[0], 404, path)
         response = self.send(
@@ -310,6 +326,30 @@ class RunRouteTests(FlowBase):
         again = self.finish(self.post(1, "again-1", confirmLive=FLOW))
         self.assertEqual((again["status"], self.walked[2:]), ("done", self.walked[:2]))
         self.assertEqual(self.evidence_store.case_result(2)["executionMetadata"]["rerunOf"], 1)
+
+    def test_records_list_every_run_and_open_one(self):
+        self.assertEqual(self.get("/api/flows/records")[1]["data"], {"items": []})
+        card = Card("记录", [("备注", "token=abcdef123456")], number="N1", checks=[("有编号", True)])
+        self.registry.flows[FLOW] = replace(
+            self.registry.flows[FLOW], review=lambda ctx: Review("看编号", "1 条", "1 条", [card])
+        )
+        first = self.finish(self.run_flow(params={"price": "12.50"}))
+        self.hooks["还"] = Mock(side_effect=AssertionError("没还上"))
+        second = self.finish(self.run_flow("run-2"))
+        items = self.get("/api/flows/records")[1]["data"]["items"]
+        self.assertEqual([item["id"] for item in items], [second["id"], first["id"]])
+        self.assertEqual([item["headline"] for item in items], ["失败", "通过，和预期一致"])
+        view = self.get("/api/flows/records?id=" + first["id"])[1]["data"]
+        self.assertEqual((view["name"], view["subject"], view["cards"][0]["number"]), ("借书", "甲", "N1"))
+        self.assertEqual(view["params"], [{"label": "押金", "value": "12.50"}])
+        self.assertEqual((view["case"]["caseResultId"], view["case"]["hasEvidence"]), (1, True))
+        self.assertNotIn("abcdef123456", json.dumps(view))
+        with closing(sqlite3.connect(server.rh.DB_PATH)) as db:
+            self.assertNotIn(
+                "abcdef123456", db.execute("SELECT group_concat(review_json) FROM flow_reviews").fetchone()[0]
+            )
+        for query, status in (("?id=none", 404), ("?id=", 404), ("?id=a&id=b", 400), ("?other=1", 400)):
+            self.assertEqual(self.get("/api/flows/records" + query)[0], status, query)
 
     def test_rerun_check_uses_the_current_rules_of_this_flow(self):
         self.finish(self.run_flow())
@@ -748,6 +788,11 @@ class ExampleTests(unittest.TestCase):
         paid = "/api/history/step-evidence?caseResultId=%d&step=%s" % (row["caseResultId"], row["subs"][3]["stepId"])
         item = self.data("GET", paid)["items"][0]
         self.assertEqual((item["request"], item["response"]["amount"]), ({"channel": "card"}, "20.10"))
+        view = self.data("GET", "/api/flows/records?id=" + job)
+        self.assertEqual((view["headline"], view["actual"]), ("通过，和预期一致", "订单 已付款 1 笔"))
+        self.assertEqual(
+            view["cards"][0]["rows"][1:], [{"label": "金额", "value": "20.10"}, {"label": "付款方式", "value": "刷卡"}]
+        )
 
         again = {"caseResultId": row["caseResultId"], "requestId": "again", "confirmLive": "FLOW-F01"}
         rerun = self.finish(self.data("POST", "/api/history/rerun", again)["executionId"])

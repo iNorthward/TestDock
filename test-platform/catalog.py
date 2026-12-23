@@ -436,6 +436,21 @@ def _interrupts_execution(exc):
     return isinstance(exc, (JobCancelled, JobTimedOut)) or not isinstance(exc, Exception)
 
 
+def _nested_too_deep(value, limit=100):
+    """Python 3.15 起 JSON 编解码不再因为嵌套太深报错，这里自己限制层数，免得后面逐层处理时出错。"""
+    level = [value]
+    for _ in range(limit):
+        level = [
+            child
+            for item in level
+            if isinstance(item, (dict, list))
+            for child in (item.values() if isinstance(item, dict) else item)
+        ]
+        if not level:
+            return False
+    return True
+
+
 def _stopped_case(case_id, exc, started):
     """已经开始的案例中途停止：优先用 Pack 挂在信号上的部分结果，没有就只留案例编号。"""
     partial = getattr(exc, "partial_result", None)
@@ -443,7 +458,7 @@ def _stopped_case(case_id, exc, started):
         partial = json.loads(json.dumps(partial, ensure_ascii=False, allow_nan=False, default=str))
     except (TypeError, ValueError, RecursionError):
         partial = None
-    partial = partial if isinstance(partial, dict) else {}
+    partial = partial if isinstance(partial, dict) and not _nested_too_deep(partial) else {}
     subs = partial.get("subs")
     subs = list(subs) if isinstance(subs, list) else []
     detail = str(exc) or "执行被中断：" + type(exc).__name__

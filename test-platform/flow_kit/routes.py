@@ -3,7 +3,7 @@ import threading
 from dataclasses import dataclass
 from typing import Any, Callable, Optional
 
-from . import stepping
+from . import records, stepping
 
 PREPARE_JOB = "flow-prepare"
 _MOVING = {"start": ("starting", "running"), "stop": ("stopping", "stopped")}
@@ -28,6 +28,8 @@ class Host:
     checkpoint: Callable[[], None]
     read_evidence: Callable[[str, str], dict]  # (报文目录, 步骤编号)
     redact: Callable[[Any], Any]
+    # (流程编号名单, 执行编号或 None) 返回历史行，写法见 records；没有提供时页面不显示运行记录。
+    history: Optional[Callable[[list, Optional[str]], list]] = None
 
 
 def dispatch(host, handler, method, path, query, body=None):
@@ -36,7 +38,7 @@ def dispatch(host, handler, method, path, query, body=None):
     if action is None or host is None:
         return False
     try:
-        data = action(host, body) if method == "POST" else action(host, *_values(query, names))
+        data = action(host, body) if method == "POST" else action(host, query) if names is None else action(host, *_values(query, names))
     except Refused as error:
         handler._json(error.status, {"ok": False, "error": host.redact(error.reason)})
     except ValueError as error:
@@ -155,6 +157,20 @@ def _step(host, body):
     return session.view()
 
 
+# ---- 运行记录 ----
+def _records(host, query):
+    if host.history is None:
+        raise Refused(404, "没有提供运行记录")
+    flows = list(host.registry.flows)
+    if not query:
+        return records.listing(host.registry, host.history(flows, None))
+    number, = _values(query, ("id",))
+    row = next(iter(host.history(flows, number)), None)
+    if row is None:
+        raise Refused(404, "没有这次执行的记录")
+    return records.detail(host.registry, row)
+
+
 # ---- 环境 ----
 def _environment_view(host, view):
     """不允许写数据时，启停按钮也不可用。"""
@@ -196,13 +212,14 @@ def _switch(host, body):
         return registry.environment_status()
 
 
-_ROUTES = {  # (方法, 路径): (处理函数, GET 的参数名)
+_ROUTES = {  # (方法, 路径): (处理函数, GET 的参数名；None 表示自己检查)
     ("GET", "/api/flows"): (_overview, ()),
     ("GET", "/api/flows/data"): (_data, ("subject",)),
     ("POST", "/api/flows/prepare"): (_prepare, ()),
     ("GET", "/api/flows/live"): (_live, ("job",)),
     ("GET", "/api/flows/live-evidence"): (_live_evidence, ("job", "step")),
     ("POST", "/api/flows/step"): (_step, ()),
+    ("GET", "/api/flows/records"): (_records, None),
     ("GET", "/api/flows/environment"): (_environment, ()),
     ("POST", "/api/flows/environment"): (_switch, ()),
 }

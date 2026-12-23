@@ -94,6 +94,7 @@
       const reply = await steps.request(fetcher, '/api/flows').catch(() => ({status: 0}));
       if (reply.status === 404) return null;
       addStyle('/assets/flow-kit/flow-kit.css');
+      await Promise.all([import('../flow-kit/flow-pace.js'), import('../flow-kit/flow-records.js')]);
       await import('../flow-kit/flow-kit.js');
       let page = null;
       // 流程页从运行详情里判断有没有留存报文，这里由步骤接口提供。

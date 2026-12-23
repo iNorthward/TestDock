@@ -4,8 +4,9 @@
 ``host.configure`` 和 ``routes.Host`` 传入。写法见 docs/guides/通用流程接入.md。
 """
 from . import stepping
-from .model import (Adopted, Amount, Choice, DataItem, Flow, Integer, Missing, Ready, Step, Subjects, Text)
+from .model import (Adopted, Amount, Card, Choice, DataItem, Flow, Integer, Missing, Ready, Review, Step, Subjects,
+                    Text)
 from .registry import Registry, discover
 
-__all__ = ["Adopted", "Amount", "Choice", "DataItem", "Flow", "Integer", "Missing", "Ready", "Registry", "Step",
-           "Subjects", "Text", "discover", "stepping"]
+__all__ = ["Adopted", "Amount", "Card", "Choice", "DataItem", "Flow", "Integer", "Missing", "Ready", "Registry", "Review",
+           "Step", "Subjects", "Text", "discover", "stepping"]

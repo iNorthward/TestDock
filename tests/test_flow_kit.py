@@ -15,6 +15,7 @@ import _platform_paths
 from flow_kit import (
     Adopted,
     Amount,
+    Card,
     Choice,
     DataItem,
     Flow,
@@ -22,11 +23,13 @@ from flow_kit import (
     Missing,
     Ready,
     Registry,
+    Review,
     Step,
     Subjects,
     Text,
     discover,
     host,
+    records,
     stepping,
 )
 from flow_kit.recorder import StepRecorder
@@ -541,6 +544,89 @@ class RunTests(HostCase):
         with patch.object(host, "lock", lock):
             self.run_flow(("一", lambda ctx: events.append("走")), extra={"prepare_locks": lambda subject: [subject]})
         self.assertEqual(events, [["A"], "走", "放开"])
+
+
+class ReviewTests(HostCase):
+    """跑完后的复核信息：提取、结论和显示。"""
+
+    @staticmethod
+    def extract(ctx):
+        checks = [("数量正确", ctx.state.get("count") == 1)]
+        card = Card("记录", [("数量", ctx.state.get("count")), ("说明", None)], number="N1", tone="good", checks=checks)
+        return Review("看数量", "记录 1 条", "记录 %s 条" % ctx.state.get("count", 0), [card])
+
+    def run_flow(self, *steps, review=None, **extra):
+        self.registry = registry([flow(*steps, review=review or self.extract, **extra)])
+        return self.registry.run("F1", {"subject": "A", "params": {}})
+
+    def view(self, result, execution=None, **changes):
+        row = {"id": "x", "at": 1, "caseId": "F1", "caseName": "旧名", "executionStatus": execution, "durationMs": 5}
+        row.update(status=result["status"], subs=result["subs"], caseResultId=3, hasEvidence=False)
+        row.update(flow={"subject": "A", "params": {}}, review=result.get("review"))
+        return records.detail(self.registry, {**row, **changes})
+
+    def test_matching_run_is_reported_as_expected(self):
+        result = self.run_flow(("一", lambda ctx: ctx.state.update(count=1)))
+        self.assertEqual(result["status"], "passed")
+        view = self.view(result)
+        self.assertEqual((view["tone"], view["headline"], view["problems"]), ("good", "通过，和预期一致", []))
+        self.assertEqual((view["name"], view["subject"], view["subjectLabel"]), ("借书", "甲", "读者"))
+        self.assertEqual(view["cards"][0]["rows"], [{"label": "数量", "value": "1"}])
+
+    def test_passed_run_that_left_something_else_is_flagged(self):
+        view = self.view(self.run_flow(("一", lambda ctx: ctx.state.update(count=2))))
+        self.assertEqual((view["tone"], view["headline"]), ("warn", "通过，但有 2 处请你复核"))
+        self.assertIn("应为记录 1 条，实际记录 2 条", view["problems"][0])
+        self.assertIn("记录 N1：数量正确", view["problems"][1])
+
+    def test_failed_and_cancelled_runs_still_keep_the_information(self):
+        failed = self.run_flow(("一", lambda ctx: ctx.state.update(count=1)), ("二", fail(AssertionError("不对"))))
+        self.assertEqual((failed["status"], failed["review"]["actual"]), ("failed", "记录 1 条"))
+        view = self.view(failed)
+        self.assertEqual((view["tone"], view["headline"]), ("bad", "失败"))
+        self.assertIn("停在“二”：AssertionError: 不对", view["problems"][0])
+        with self.assertRaises(Stop) as caught:
+            self.run_flow(("一", lambda ctx: ctx.state.update(count=1)), ("二", fail(Stop("取消"))))
+        partial = caught.exception.partial_result
+        self.assertEqual(partial["review"]["actual"], "记录 1 条")
+        self.assertEqual(self.view(partial, "cancelled")["headline"], "已取消")
+
+    def test_broken_extraction_never_changes_the_result(self):
+        for broken in (fail(OSError("断开")), lambda ctx: "不是 Review", lambda ctx: Review(cards=[1])):
+            with self.assertLogs("flow_kit.registry", "WARNING"):
+                result = self.run_flow(("一", idle), review=broken)
+            self.assertEqual(result["status"], "passed")
+            view = self.view(result)
+            self.assertEqual(view["tone"], "warn")
+            self.assertIn("没有提取成功", view["problems"][0])
+
+    def test_stop_signal_during_extraction_is_not_swallowed(self):
+        with self.assertRaises(Stop):
+            self.run_flow(("一", idle), review=fail(Stop("取消")))
+
+    def test_flows_without_review_and_old_parameters(self):
+        self.registry = registry([flow(("一", idle), params=[Choice("way", "方式", [("x", "甲种")], "x")])])
+        result = self.registry.run("F1", {"subject": "A", "params": {}})
+        self.assertNotIn("review", result)
+        view = self.view(result, flow={"subject": "GONE", "params": {"way": "x", "old": 1}})
+        self.assertEqual((view["headline"], view["subject"], view["cards"]), ("全部步骤通过", "GONE", []))
+        self.assertEqual(view["params"], [{"label": "方式", "value": "甲种"}, {"label": "old", "value": "1"}])
+        self.assertEqual(self.view(result, flow=None)["params"], [])
+        waiting = [{"label": "一", "status": "incomplete", "executed": False, "detail": "资源被占用"}]
+        view = self.view({"status": "incomplete", "subs": waiting})
+        self.assertEqual((view["headline"], view["problems"]), ("未完成", ["没有执行：资源被占用"]))
+
+    def test_wrong_registration_is_refused(self):
+        for build in (
+            lambda: Card(""),
+            lambda: Card("x", tone="red"),
+            lambda: Card("x", rows=[("只有一项",)]),
+            lambda: Card("x", checks=[("文字", 1)]),
+            lambda: Review(expected=1),
+            lambda: flow(("一", idle), review="x"),
+        ):
+            with self.assertRaises(ValueError):
+                build()
 
 
 class RecorderWatchTests(unittest.TestCase):

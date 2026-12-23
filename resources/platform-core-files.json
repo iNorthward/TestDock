@@ -117,6 +117,7 @@
   "test-platform/flow_kit/host.py",
   "test-platform/flow_kit/model.py",
   "test-platform/flow_kit/recorder.py",
+  "test-platform/flow_kit/records.py",
   "test-platform/flow_kit/registry.py",
   "test-platform/flow_kit/routes.py",
   "test-platform/flow_kit/stepping.py"

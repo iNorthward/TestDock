@@ -169,6 +169,59 @@ class Choice(_Param):
         return value
 
 
+# ---- 跑完后给人复核的信息 ----
+def _rows(owner, name, rows, size):
+    _need(isinstance(rows, (list, tuple)) and all(isinstance(row, (list, tuple)) and len(row) == size for row in rows),
+          "%s 的 %s 每行要有 %d 项" % (owner, name, size))
+    return rows
+
+
+@dataclass(frozen=True)
+class Card:
+    """留下的一样东西。rows 是 (名称, 值)，值为空的不显示；checks 是 (说明, 是否满足)；timeline 是 (时间, 说明, 操作人)。"""
+    title: str
+    rows: Sequence = ()
+    number: str = ""
+    state: str = ""
+    tone: str = ""  # good、bad、warn 或留空
+    checks: Sequence = ()
+    notes: Sequence[str] = ()
+    timeline: Sequence = ()
+    link: Optional[Sequence[str]] = None  # (文字, 网址)，显示在编号旁边
+
+    def __post_init__(self):
+        owner = "卡片 %s" % self.title
+        _texts("卡片", title=self.title)
+        _need(self.tone in ("", "good", "bad", "warn"), owner + " 的 tone 不对")
+        _rows(owner, "rows", self.rows, 2)
+        _rows(owner, "timeline", self.timeline, 3)
+        _need(all(type(ok) is bool for _text, ok in _rows(owner, "checks", self.checks, 2)), owner + " 的 checks 结果必须是布尔值")
+        _need(self.link is None or len(_rows(owner, "link", [self.link], 2)) == 1, owner + " 的 link 不对")
+
+    def view(self):
+        return {"title": self.title, "number": str(self.number), "state": self.state, "tone": self.tone,
+                "rows": [{"label": label, "value": str(value)} for label, value in self.rows if value not in (None, "")],
+                "checks": [{"text": text, "ok": ok} for text, ok in self.checks], "notes": [str(note) for note in self.notes],
+                "timeline": [{"at": str(at), "text": str(text), "actor": str(actor or "")} for at, text, actor in self.timeline],
+                "link": {"text": self.link[0], "url": self.link[1]} if self.link else None}
+
+
+@dataclass(frozen=True)
+class Review:
+    """look 写复核时重点看什么；expected 和 actual 是同一种写法的概括，不一样就提醒复核。"""
+    look: str = ""
+    expected: str = ""
+    actual: str = ""
+    cards: Sequence[Card] = ()
+
+    def __post_init__(self):
+        _need(all(isinstance(value, str) for value in (self.look, self.expected, self.actual)), "Review 的说明必须是文字")
+        _need(isinstance(self.cards, (list, tuple)) and all(isinstance(card, Card) for card in self.cards), "Review 的 cards 必须是 Card 列表")
+
+    def view(self):
+        return {"look": self.look, "expected": self.expected, "actual": self.actual, "cards": [card.view() for card in self.cards]}
+
+
 # ---- 流程 ----
 @dataclass(frozen=True)
 class Step:
@@ -193,6 +246,7 @@ class Flow:
     requires: Sequence[str] = ()
     timeout: Optional[float] = None
     writes: bool = True
+    review: Optional[Callable[[Any], Review]] = None  # review(ctx) 在步骤走完、失败或取消后调用，只读不写
 
     def __post_init__(self):
         owner = "流程 %s" % self.id
@@ -205,6 +259,7 @@ class Flow:
               and all(isinstance(param, _Param) for param in self.params), owner + " 的 params 类型不对")
         _names(owner, "params", [param.key for param in self.params])
         _need(type(self.writes) is bool, owner + " 的 writes 必须是布尔值")
+        _need(self.review is None or callable(self.review), owner + " 的 review 必须可以调用")
 
     @property
     def titles(self):

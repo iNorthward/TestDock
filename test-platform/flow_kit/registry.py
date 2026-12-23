@@ -1,12 +1,15 @@
 """把一个项目的登记收在一起：校验、目录、参数、数据准备和执行。"""
 import importlib
+import logging
 import pkgutil
 from contextlib import ExitStack
 
 from . import data as preparation
 from . import host, stepping
-from .model import Adopted, DataItem, Flow, Subjects
+from .model import Adopted, DataItem, Flow, Review, Subjects
 from .recorder import StepRecorder, not_reached, subs
+
+log = logging.getLogger(__name__)
 
 
 def discover(package):
@@ -213,7 +216,7 @@ class _Run:
         self.registry, self.flow, self.options = registry, flow, options
         self.needs = preparation.in_order(registry.data, flow.needs)
         self.setup_titles = ["准备" + item.name for item in self.needs]
-        self.session, self.ctx, self.setup, self.steps = stepping.current(), None, [], []
+        self.session, self.ctx, self.setup, self.steps, self.review = stepping.current(), None, [], [], None
         self.recorder = StepRecorder(self.unfinished, watch=self)
 
     # 记录器在每一步登记之前和变化之后调用；没有会话时只检查是否已取消。
@@ -266,11 +269,29 @@ class _Run:
         subject, params = self.options["subject"], dict(self.options["params"])
         with self.recorder.section(self.steps, self.flow.name, self.flow.titles):
             with self.registry.open_context(subject, params, self.recorder) as self.ctx:
-                for step in self.flow.steps:
-                    with self.recorder.step(step.title) as row:
-                        said = step.call(self.ctx)
-                        if isinstance(said, str) and said:
-                            row.note(said)
+                try:
+                    for step in self.flow.steps:
+                        with self.recorder.step(step.title) as row:
+                            said = step.call(self.ctx)
+                            if isinstance(said, str) and said:
+                                row.note(said)
+                finally:
+                    self._review()
+
+    def _review(self):
+        """失败或取消时也可能已经留下东西，一样提取；提取不出来只写明原因，不改变执行结果。"""
+        if self.flow.review is None:
+            return
+        try:
+            review = self.flow.review(self.ctx)
+            if not isinstance(review, Review):
+                raise ValueError("review 必须返回 Review")
+            self.review = review.view()
+        except Exception as error:
+            if host.is_signal(error):
+                raise
+            log.warning("流程 %s 的复核信息没有提取成功", self.flow.id, exc_info=True)
+            self.review = {**Review().view(), "error": "%s: %s" % (type(error).__name__, error)}
 
     def result(self):
         rows = self.setup + (self.steps or self.planned()[1])
@@ -278,5 +299,7 @@ class _Run:
         status = next((name for name in ("failed", "incomplete") if name in statuses), "passed")
         result = {"id": self.flow.id, "ok": {"passed": True, "failed": False}.get(status), "status": status,
                   "subs": subs(rows)}
+        if self.review is not None:
+            result["review"] = self.review
         reference = getattr(self.ctx, "evidence_ref", None) or (self.session.evidence_ref if self.session else None)
         return {**result, "evidenceRef": reference} if reference else result

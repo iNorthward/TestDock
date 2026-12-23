@@ -1,4 +1,5 @@
-/* 通用流程页面：选测试对象、准备数据、启停环境、执行流程、看每一步的报文。依赖 step-timeline.js，须在它之后加载。
+/* 通用流程页面：选测试对象、准备数据、启停环境、执行流程、看每一步的报文、跑完复核和翻看记录。
+ * 依赖 step-timeline.js、flow-pace.js 和 flow-records.js，须在它们之后加载。
  * 不认识任何具体业务，页面上的业务文字全部来自接口；请求函数、当前对象和确认弹窗由页面传入。样式见 flow-kit.css。
  *
  * FlowKit.mount(root, {fetch, subject, onSubject, confirm}) 返回 {refresh, stop}
@@ -6,12 +7,16 @@
  *   onSubject  使用人换了对象时调用；抛出异常表示现在不能换 */
 (function (root) {
   'use strict';
-  const steps = typeof module !== 'undefined' && module.exports ? require('../step-timeline.js') : root.StepTimeline;
+  const inNode = typeof module !== 'undefined' && module.exports;
+  const steps = inNode ? require('../step-timeline.js') : root.StepTimeline;
+  const {create: createPace} = inNode ? require('./flow-pace.js') : root.FlowPace;
+  const {mount: mountRecords} = inNode ? require('./flow-records.js') : root.FlowRecords;
   const STORAGE_KEY = 'platform.flowKit.task.v1';
   const URLS = {run: '/api/run-case', prepare: '/api/flows/prepare'};
   const POLL_MS = 1000, SLOW_MS = 5000, ENVIRONMENT_MS = 2000;
   const ACTIVE = {queued: '等待执行', running: '正在执行', cancel_requested: '正在取消'};
   const STOPPED = {cancelled: '已取消', timed_out: '已超时', interrupted: '执行中断', result_expired: '结果已过期'};
+  const COMPLETED = ['done', 'passed', 'failed', 'incomplete']; // 正常跑到头的；取消和中断的不逐个显示
   const DATA = {ready: ['已具备', 'good'], missing: ['缺少', 'bad'], unknown: ['查不到', 'warn']};
   const PREPARE = {
     pending: ['等待', ''], queued: ['等待', ''], running: ['正在准备', 'busy'], preparing: ['正在准备', 'busy'],
@@ -124,7 +129,7 @@
     let environment = null, environmentError = '', environmentBusy = false;
     let flowId = '', query = '';
     let task = null, outcome = null, drawn = null;
-    let taskTimer = null, environmentTimer = null;
+    let taskTimer = null, environmentTimer = null, following = false;
     let overviewTurn = 0, dataTurn = 0, taskTurn = 0, environmentTurn = 0;
     let fields = new Map();
     const typed = new Map(); // 每条流程填过的参数，切换流程后仍保留
@@ -158,10 +163,11 @@
     const noticeBox = area('fk-notice', 'div'), environmentBox = area('fk-panel fk-environment');
     const subjectBox = area('fk-subject', 'div'), dataBox = area('fk-data', 'div'), preparePanel = area('fk-panel');
     const runPanel = area('fk-panel fk-run'), runHead = area('fk-run-head', 'div'), runBody = area('fk-run-body', 'div');
-    const main = area('fk-main', 'div'), listBox = area('fk-panel fk-list', 'nav'), groupsBox = area('fk-groups', 'div');
+    const main = area('fk-main', 'div'), column = area('fk-column', 'div'), listBox = area('fk-panel fk-list', 'nav'), groupsBox = area('fk-groups', 'div');
     const detail = area('fk-panel fk-detail'), infoBox = area('fk-info', 'div'), formBox = area('fk-form', 'div'), actionBox = area('fk-actions', 'div');
     noticeBox.setAttribute('role', 'alert');
     runHead.setAttribute('role', 'status');
+    const records = mountRecords({call, fetcher});
     listBox.setAttribute('aria-label', '流程列表');
     const search = make('input', 'fk-search');
     search.type = 'search';
@@ -172,8 +178,9 @@
     runPanel.append(runHead, runBody);
     listBox.append(search, groupsBox);
     detail.append(infoBox, formBox, actionBox);
-    main.append(listBox, detail);
-    shell.append(noticeBox, environmentBox, preparePanel, runPanel, main);
+    column.append(detail, runPanel, records.card, records.panel); // 从上到下：所选流程、执行过程、复核信息、运行记录
+    main.append(listBox, column);
+    shell.append(noticeBox, environmentBox, preparePanel, main);
     host.replaceChildren(shell);
 
     const painted = new Map();
@@ -185,6 +192,29 @@
       const label = held && node.contains(held) && held.tagName === 'BUTTON' ? held.textContent : null;
       node.replaceChildren(...build().filter(Boolean));
       if (label) [...node.querySelectorAll('button')].find(item => item.textContent === label)?.focus();
+    }
+
+    /* ---------- 画面位置 ---------- */
+    const calm = () => root.matchMedia?.('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth';
+    const scrollTo = (node, block) => node.scrollIntoView?.({block, behavior: calm()});
+    /* 跟着当前步骤滚动，只在它看不见时才动；使用人自己滚动过就不再跟，直到下一次执行。 */
+    const letGo = () => { following = false; };
+    for (const type of ['wheel', 'touchmove']) root.addEventListener?.(type, letGo, {passive: true});
+    function follow(id) {
+      const row = following && id && rowsOf(runBody).get(id);
+      if (!row) return;
+      // 执行区停到顶部后就看得见的步骤不用再滚：开头那次平滑滚动可能还没走完，再滚一次会把它打断在半路。
+      const depth = row.getBoundingClientRect?.().bottom - runPanel.getBoundingClientRect?.().top;
+      const gap = parseInt(root.getComputedStyle?.(runPanel).scrollMarginTop, 10) || 0;
+      if (!(depth+gap <= root.innerHeight)) scrollTo(row, 'nearest');
+    }
+    /* 上面的内容变高或变矮时，让正在看的执行区停在原来的位置。 */
+    function steady(change) {
+      const top = () => runPanel.hidden ? null : runPanel.getBoundingClientRect?.().top ?? null;
+      const before = top();
+      change();
+      const after = top();
+      if (before !== null && after !== null && after !== before && before < root.innerHeight/2) root.scrollBy(0, after-before);
     }
 
     /* ---------- 查询用的小函数 ---------- */
@@ -318,11 +348,13 @@
       if (accepted && !stopped) {
         const requestId = newId();
         task = {...record, requestId, body: {...record.body, requestId}};
-        outcome = null;
+        if (record.kind === 'run') task.pace = createPace();
+        closeOutcome();
         drawn = null;
         notice = '';
         render();
-        runPanel.scrollIntoView?.({block: 'center'}); // 顶部可能有固定的导航栏，不能贴顶
+        following = true;
+        scrollTo(runPanel, 'start'); // 顶部固定栏的高度由样式变量 --fk-top 让开
         await send();
       } else render();
     }
@@ -384,32 +416,61 @@
       } else {
         const job = reply.data;
         Object.assign(mine, {failures: 0, trouble: '', status: job.status, progress: list(job.progress?.items)});
-        if (!Object.hasOwn(ACTIVE, job.status)) { await finish(mine, job, stale); return; }
+        if (!Object.hasOwn(ACTIVE, job.status)) {
+          if (mine.pace && COMPLETED.includes(job.status) && Array.isArray(job.result?.subs)) await replay(mine, job, stale);
+          else await finish(mine, job, stale);
+          return;
+        }
         if (mine.kind === 'run') {
           const live = await call('/api/flows/live?job='+id);
           if (stale()) return;
-          if (live.ok && live.data) mine.live = live.data;
+          if (live.ok && live.data) {
+            const shown = mine.pace?.(list(live.data.steps));
+            mine.live = shown ? {...live.data, steps: shown.steps, waiting: shown.pending ? null : live.data.waiting} : live.data;
+            mine.current = shown?.current;
+          }
           // 404：还没有开始，或已经结束。以任务状态为准，不算出错。
           else if (mine.live) mine.live = {...mine.live, waiting: null};
           if (!live.ok && live.status !== 404) mine.trouble = '暂时读不到步骤，正在重试（'+reason(live)+'）';
         }
       }
       render();
+      follow(mine.current);
       taskTimer = root.setTimeout(poll, mine.failures >= 3 ? SLOW_MS : POLL_MS);
+    }
+    /* 后端已经结束：把还没显示过的步骤逐个显示完，再给出结果。 */
+    async function replay(mine, job, stale) {
+      const shown = mine.pace?.(job.result.subs, true);
+      if (!shown?.pending) { mine.skip = null; await finish(mine, job, stale); return; }
+      const next = () => { if (!stale()) replay(mine, job, stale); };
+      mine.extras ||= extrasOf(mine, job);
+      mine.live = {steps: shown.steps, waiting: null, hasEvidence: false};
+      mine.skip = () => { root.clearTimeout(taskTimer); mine.pace = null; next(); };
+      render();
+      follow(shown.current);
+      taskTimer = root.setTimeout(next, POLL_MS);
     }
     async function finish(mine, job, stale) {
       mine.live = mine.live && {...mine.live, waiting: null};
       mine.finishing = true;
-      render();
+      if (!mine.extras) render(); // 逐步显示时已经提前取好，不闪一下“正在整理”
       let result = resultOf(job);
-      if (mine.kind === 'run') result = await linkHistory({...result, id: result.id || mine.flowId});
+      let record = null;
+      if (mine.kind === 'run') [result, record] = await (mine.extras || extrasOf(mine, job));
       if (stale()) return;
       const stop = lookup(STOPPED, result.executionStatus, lookup(STOPPED, job.status, ''));
       const status = steps.statusOf(result);
       settle(mine, {title: (stop && status !== 'failed' ? stop : steps.statusText(result)),
         tone: {passed: 'good', failed: 'bad'}[status] || 'warn',
-        message: [mine.kind === 'prepare' || !list(result.subs).length ? text(result.error) : '', text(result.historyError)].filter(Boolean).join('。'), result});
+        message: [mine.kind === 'prepare' || !list(result.subs).length ? text(result.error) : '', text(result.historyError)].filter(Boolean).join('。'), result, record});
+      if (record) records.show(record);
+      if (mine.kind === 'run') records.refresh();
       await refresh();
+    }
+    /* 执行编号以任务返回的为准：项目可能先补条件再换一个编号执行。 */
+    function extrasOf(mine, job) {
+      const result = resultOf(job);
+      return Promise.all([linkHistory({...result, id: result.id || mine.flowId}), records.load(text(job.id) || mine.jobId)]);
     }
     /* 执行结果只有 runId；从历史取回这条记录的编号，才能查步骤报文。 */
     async function linkHistory(result) {
@@ -428,6 +489,11 @@
       root.clearTimeout(taskTimer);
       forget(mine);
       render();
+    }
+
+    function closeOutcome() {
+      outcome = null;
+      records.clear();
     }
 
     /* 继续、跑完剩余、取消。提交前作废正在路上的查询，避免旧的“等待中”又把按钮点亮。 */
@@ -469,13 +535,14 @@
     }
 
     /* ---------- 界面 ---------- */
-    function render() {
-      if (stopped) return;
+    function render() { if (!stopped) steady(renderAll); }
+    function renderAll() {
       const ready = Boolean(overview), loading = !ready && !overviewError;
       paint(noticeBox, [notice, overviewError, loading], () => [notice && note(notice, 'bad'), loading && note('正在读取流程目录…'),
         overviewError && note(overviewError, 'bad'), overviewError && button('重试', refresh)]);
       noticeBox.hidden = !notice && !overviewError && !loading;
-      preparePanel.hidden = main.hidden = !ready;
+      preparePanel.hidden = listBox.hidden = !ready;
+      if (!ready) detail.hidden = true;
       renderEnvironment();
       renderRun();
       if (!ready) return;
@@ -531,14 +598,14 @@
     function renderData() {
       const todo = lacking();
       paint(dataBox, [chosen, data, dataError, checking, locked(), Boolean(task)], () => {
-        if (task) return [note('任务执行中，数据会变，结束后自动重新检查。')];
+        if (task && !data) return [note('任务执行中，数据会变，结束后自动重新检查。')];
         if (!chosen) return [note('选好'+subjectLabel()+'后，这里会列出它具备和缺少的数据。')];
         if (dataError) return [note(dataError, 'bad'), button('重新读取', loadData)];
         if (!data) return [note('正在检查数据…')];
         const count = status => data.filter(item => (Object.hasOwn(DATA, item.status ?? '') ? item.status : 'unknown') === status).length;
         const head = make('div', 'fk-row');
         head.append(make('strong', '', '数据清单'),
-          make('span', 'fk-muted', ['ready', 'missing', 'unknown'].filter(count).map(status => DATA[status][0]+' '+count(status)).join('，')),
+          make('span', 'fk-muted', task ? '任务执行中，结束后自动重新检查' : ['ready', 'missing', 'unknown'].filter(count).map(status => DATA[status][0]+' '+count(status)).join('，')),
           button('一键准备', () => startPrepare(todo, true), {primary: true, disabled: locked() || !todo.length}),
           button(checking ? '正在检查' : '重新检查', loadData, {disabled: checking || locked()}));
         const rows = make('ul', 'fk-items');
@@ -573,6 +640,7 @@
             item.append(make('span', '', flow.name));
             if (flow.blocked) item.append(tag(['暂不可用', 'warn']));
             item.addEventListener('click', () => {
+              if (flow.id !== flowId && outcome) closeOutcome(); // 换流程就收起上一次的结果，免得两条混在一起看；记录里都能找回
               flowId = flow.id;
               render();
               if (root.matchMedia?.('(max-width:820px)').matches) detail.scrollIntoView?.({block: 'start'});
@@ -658,37 +726,51 @@
       if (task) renderTask(waiting); else renderOutcome();
       renderRunBody();
     }
+    /* 执行区顶部始终是三行：名称和状态、现在到哪了、按钮。每个状态高度一样，按钮留在原位，过程中不闪不跳。 */
     const runTitle = item => make('strong', '', item.name+(item.subjectName ? ' · '+item.subjectName : ''));
+    const headline = (content, tone) => make('p', 'fk-next'+(tone ? ' is-'+tone : ''), content);
     function renderTask(waiting) {
-      const {jobId, status, submitting, unconfirmed, trouble, problem, finishing} = task;
+      const {jobId, status, submitting, unconfirmed, trouble, problem, finishing, skip, kind} = task;
       const running = list(task.live?.steps).find(isRunning)?.label;
-      const lost = task.failures >= 3;
-      paint(runHead, ['task', task.requestId, jobId, status, submitting, unconfirmed, trouble, problem, finishing, waiting, running, lost, acting], () => {
-        const head = make('div', 'fk-row'), actions = make('div', 'fk-row');
+      const lost = task.failures >= 3, replaying = Boolean(skip), cancelling = status === 'cancel_requested';
+      paint(runHead, ['task', task.requestId, jobId, status, submitting, unconfirmed, trouble, problem, finishing, waiting, running, lost, acting, replaying], () => {
+        const head = make('div', 'fk-row'), actions = make('div', 'fk-row fk-run-actions');
         const state = submitting ? '正在提交' : unconfirmed ? '提交结果未确认' : finishing ? '正在整理结果'
-          : waiting ? '等你继续' : lookup(ACTIVE, status, '正在读取进度');
+          : waiting ? '等你继续' : replaying ? '正在执行' : lookup(ACTIVE, status, '正在读取进度');
         head.append(runTitle(task), tag([state, unconfirmed || waiting ? 'warn' : 'busy']));
-        const nodes = [head];
-        if (waiting) nodes.push(make('p', 'fk-next', '下一步：'+text(waiting.title)));
-        else if (running) nodes.push(note('正在执行：'+running));
+        const nodes = [head, headline(waiting ? '下一步：'+text(waiting.title) : unconfirmed ? '需要你确认' : cancelling ? '正在取消' : running ? '正在执行：'+running
+          : finishing ? '正在整理结果' : kind === 'prepare' ? '正在准备数据' : '正在准备执行')];
         for (const problemText of [unconfirmed, trouble, problem]) if (problemText) nodes.push(note(problemText, 'warn'));
         if (waiting) {
           actions.append(button('继续下一步', () => advance('next'), {primary: true, disabled: acting}),
             button('剩下的一口气跑完', () => advance('rest'), {disabled: acting}));
-        }
-        if (unconfirmed) actions.append(button('确认提交结果', send, {primary: true}));
-        if (jobId && !finishing) actions.append(button('取消', cancel, {disabled: acting || status === 'cancel_requested'}));
-        if (unconfirmed || lost) actions.append(button('不再跟踪', abandon));
+        } else if (unconfirmed) actions.append(button('确认提交结果', send, {primary: true}));
+        else actions.append(make('span', 'fk-busy', replaying ? '正在显示…' : cancelling ? '正在取消…' : '正在执行…'));
+        const last = make('div', 'fk-row fk-run-last');
+        if (replaying) last.append(make('span', 'fk-muted', '已经跑完，正在逐步显示'), button('直接看结果', skip));
+        else if (jobId && !finishing) last.append(button('取消', cancel, {disabled: acting || cancelling}));
+        if (unconfirmed || lost) last.append(button('不再跟踪', abandon));
+        actions.append(last);
         nodes.push(actions);
         return nodes;
       });
     }
+    /* 没有复核信息时，用步骤本身给结论。 */
+    function conclusion({result, title}) {
+      const subs = list(result?.subs), status = result && steps.statusOf(result);
+      const stop = subs.find(step => step.status === 'failed') || subs.find(step => step.status === 'incomplete' && step.executed !== false);
+      if (stop) return '停在“'+text(stop.label)+'”';
+      return status === 'passed' && subs.length ? '全部步骤通过' : title;
+    }
     function renderOutcome() {
-      const {title, tone, message, jobId} = outcome, spent = steps.duration(outcome.result?.durationMs);
-      paint(runHead, ['outcome', outcome.name, title, message, jobId], () => {
-        const head = make('div', 'fk-row');
-        head.append(runTitle(outcome), tag([title, tone]), make('span', 'fk-muted', spent && '用时 '+spent), button('关闭', () => { outcome = null; render(); }));
-        return [head, message && note(message, tone)];
+      const {title, tone, message, jobId, record} = outcome, spent = steps.duration(outcome.result?.durationMs);
+      paint(runHead, ['outcome', outcome.name, title, message, jobId, record?.id], () => {
+        const head = make('div', 'fk-row'), actions = make('div', 'fk-row fk-run-actions'), last = make('div', 'fk-row fk-run-last');
+        head.append(runTitle(outcome), tag([title, tone]), make('span', 'fk-muted', spent && '用时 '+spent));
+        if (record) actions.append(button('看复核信息 ↓', () => scrollTo(records.card, 'start'), {primary: true}), make('span', 'fk-muted', record.actual));
+        last.append(button('关闭', () => { closeOutcome(); render(); }));
+        actions.append(last);
+        return [head, headline(record?.headline || conclusion(outcome), record?.tone || tone), message && note(message, tone), actions];
       });
     }
     function renderRunBody() {
@@ -711,7 +793,7 @@
       }
       const source = task ? task.live : outcome.lastSeen;
       const live = !outcome?.result;
-      if (live && !list(source?.steps).length) { drawn = null; paint(runBody, 'empty', () => []); return; }
+      if (live && !list(source?.steps).length) { drawn = null; paint(runBody, ['empty', Boolean(task)], () => [task && note('步骤马上显示在这里。')]); return; }
       const item = live ? {id: shown.flowId, hasEvidence: source.hasEvidence, subs: source.steps.map(liveStep)} : outcome.result;
       const key = steps.formatExact([shown.jobId, live, item], 0);
       if (drawn?.key === key) return;
@@ -741,6 +823,7 @@
 
     restore();
     render();
+    records.refresh();
     refresh();
     return {
       refresh,
@@ -748,6 +831,7 @@
         stopped = true;
         root.clearTimeout(taskTimer);
         root.clearTimeout(environmentTimer);
+        for (const type of ['wheel', 'touchmove']) root.removeEventListener?.(type, letGo);
       },
     };
   }
