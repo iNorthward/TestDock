@@ -111,5 +111,13 @@
   "test-platform/flow_steps/recorder.py",
   "test-platform/flow_steps/rerun.py",
   "test-platform/flow_steps/routes.py",
-  "test-platform/flow_steps/store.py"
+  "test-platform/flow_steps/store.py",
+  "test-platform/flow_kit/__init__.py",
+  "test-platform/flow_kit/data.py",
+  "test-platform/flow_kit/host.py",
+  "test-platform/flow_kit/model.py",
+  "test-platform/flow_kit/recorder.py",
+  "test-platform/flow_kit/registry.py",
+  "test-platform/flow_kit/routes.py",
+  "test-platform/flow_kit/stepping.py"
 ]

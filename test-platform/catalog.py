@@ -3,6 +3,7 @@
 
 import importlib
 import json
+import logging
 import os
 from contextlib import ExitStack, contextmanager
 import importlib.util
@@ -13,7 +14,13 @@ from functools import wraps
 from collections import Counter
 from pathlib import Path
 import _platform_paths
-from pack_registry import case_module_name, case_source_files, load_catalog_extensions, load_packs
+from pack_registry import (
+    case_module_name,
+    case_source_files,
+    flow_steps_enabled,
+    load_catalog_extensions,
+    load_packs,
+)
 from execution_guard import ExecutionBusy, resource_guard
 from execution_jobs import JobCancelled, JobTimedOut, checkpoint, stopped_result
 
@@ -125,6 +132,21 @@ PACKS = load_packs()
 MODULE_ORDER_HINT = [name for pack in PACKS for name in pack["module_order_hint"]]
 NAV_TREE = [node for pack in PACKS for node in pack["navigation"]]
 COMMON_ROOT = ROOT / "common"
+
+
+def _configure_flow_kit():
+    """通用流程用平台的停止信号、检查点和资源锁；案例模块可能直接导入它，所以要先配好。"""
+    from flow_kit import host
+
+    host.configure(
+        signals=(JobCancelled, JobTimedOut),
+        checkpoint=checkpoint,
+        lock=lambda keys: resource_guard(exclusive=keys),
+    )
+
+
+if flow_steps_enabled(PACKS[0]):
+    _configure_flow_kit()
 
 from case_result_status import declared_incomplete, normalize_case_result, summarize_cases  # noqa: E402
 from security_helpers import guard_unscoped_write, guard_write_case  # noqa: E402
@@ -359,10 +381,26 @@ def case_writes_data(case):
     )
 
 
+def _isolated_environment():
+    """Pack 明确返回 True 才算一次性隔离环境；出错或返回其他值都不算。"""
+    for pack_id, extension in CATALOG_EXTENSIONS:
+        probe = getattr(extension, "isolated_environment", None)
+        try:
+            if callable(probe) and probe() is True:
+                return True
+        except (JobCancelled, JobTimedOut):
+            raise
+        except Exception as exc:
+            logging.getLogger(__name__).warning(
+                "Pack %s 确认不了是否为隔离环境，写开关保持关闭：%s", pack_id, type(exc).__name__
+            )
+    return False
+
+
 def _case_write_guard(case):
     if case.get("requires_unscoped_write_opt_in"):
         return guard_unscoped_write(case["id"])
-    if case.get("requires_write_opt_in"):
+    if case.get("requires_write_opt_in") and not _isolated_environment():
         return guard_write_case(
             case["id"],
             case.get("write_risk_reason") or "该用例可能产生持久化副作用",

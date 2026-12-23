@@ -3,6 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const Module = require('node:module');
 const vm = require('node:vm');
 
 const read = name => fs.readFileSync(path.join(__dirname, '..', name), 'utf8');
@@ -220,4 +221,46 @@ test('重跑锁定时只改巡检页自己的按钮，并写明原因', () => {
   run(false);
   assert.deepEqual([inspect.disabled, inspect.title], [false, '']);
   assert.deepEqual(database, {textContent: '开始巡检', disabled: false});
+});
+
+test('流程页：没有登记（404）时沿用案例表格；登记了就返回条数，结果改从步骤接口取', async () => {
+  const registry = {groups: [{name: '甲', flows: [{id: 'F1'}, {id: 'F2'}]}, {name: '乙', flows: [{id: 'F3'}]}]};
+  const mounted = [];
+  let reply = [404, {ok: false, error: 'not found'}];
+  const {calls} = browser(() => reply);
+  const flow = await globalThis.FlowSteps.open();
+  assert.equal(await flow.openFlows(), null);
+  reply = [200, {ok: true, data: registry}];
+  const resolve = Module._resolveFilename;
+  Module._resolveFilename = function (request, ...rest) {
+    return resolve.call(this, request === '../step-timeline.js' ? path.join(__dirname, '../assets/flow-steps/step-timeline.js') : request, ...rest);
+  };
+  const kit = await flow.openFlows().finally(() => { Module._resolveFilename = resolve; });
+  assert.equal(kit.total, 3);
+  let refreshed = 0;
+  globalThis.FlowKit = {mount: (target, options) => { mounted.push(options); return {refresh: () => { refreshed++; }}; }};
+  kit.show('盒子');
+  kit.show('盒子');
+  assert.deepEqual([mounted.length, refreshed], [1, 1]);
+  await mounted[0].fetch('/api/history/run?id=7');
+  assert.equal(calls.at(-1)[1], '/api/history/steps?id=7');
+  reply = [500, {ok: false, error: '出错'}];
+  assert.equal((await flow.openFlows()).total, null, '暂时读不到时仍用流程页，由它说明原因并可重试');
+});
+
+test('工作台：有登记时“流程测试”换成流程页，其他入口仍是案例表格', () => {
+  const source = panelSlice('function view(', 'function readRoute(');
+  const shown = (name, flowOnly, flowKit) => {
+    const nodes = {}, drawn = [];
+    const context = vm.createContext({flowOnly, flowKit: flowKit && {show: () => drawn.push('流程页')}, selectedSuite: '', suites: [], resourceDefinition: {enabled: true}, setText() {},
+      loadResources() {}, renderCases: () => drawn.push('案例表格'), location: {href: ''}, window: {}, $: id => nodes[id] ||= {classList: {toggle() {}}},
+      document: {querySelector: () => ({}), querySelectorAll: () => []}});
+    vm.runInContext('let currentView;'+source, context);
+    context.view(name);
+    return [drawn[0], nodes['case-view'].hidden, nodes['flow-view'].hidden];
+  };
+  assert.deepEqual(shown('cases', true, true), ['流程页', true, false]);
+  assert.deepEqual(shown('cases', true, false), ['案例表格', false, true]);
+  assert.deepEqual(shown('cases', false, true), ['案例表格', false, true]);
+  assert.deepEqual(shown('home', true, true), [undefined, true, true]);
 });

@@ -119,6 +119,7 @@ def _source_inputs(source):
                 *_tree_files(source, "examples/adapter_recipes"),
                 *_tree_files(source, "examples/workbench_components"),
                 *_tree_files(source, "examples/task_evidence"),
+                *_tree_files(source, "examples/flow_steps"),
             ]
         )
     )

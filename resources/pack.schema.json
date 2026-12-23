@@ -303,7 +303,7 @@
       }
     },
     "flow_steps": {
-      "description": "可选的流程步骤模块：看步骤与报文、从历史重跑；缺省关闭。",
+      "description": "可选的流程步骤模块：看步骤与报文、从历史重跑，面板扩展提供 flow_registry() 时还有通用流程页；缺省关闭。",
       "type": "object",
       "properties": {
         "enabled": {

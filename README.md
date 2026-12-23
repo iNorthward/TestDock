@@ -111,7 +111,7 @@ flowchart LR
 | 理解项目结构 | [架构白皮书](docs/architecture/TEST_PLATFORM_ARCHITECTURE.md) · [项目隔离](docs/architecture/平台与项目隔离规范.md) · [Pack 字段](docs/guides/Pack清单字段参考.md) |
 | 编写用例 | [候选生成](docs/guides/候选案例生成规则.md) · [请求签名](docs/guides/请求准备与签名.md) · [序列化与类型校验](docs/architecture/平台序列化与反序列化规范.md) |
 | 管理资源 | [资源池](docs/architecture/平台资源能力接入.md) · [身份池](docs/architecture/平台身份池模型规范.md) · [数据库连接池](docs/guides/数据库连接池.md) |
-| 扩展工作台 | [能力声明](docs/guides/能力采用清单.md) · [交互组件](docs/guides/工作台交互组件.md) · [流程步骤与重跑](docs/guides/流程步骤与重跑.md) · [UI 场景](docs/guides/统一UI场景规范.md) |
+| 扩展工作台 | [能力声明](docs/guides/能力采用清单.md) · [交互组件](docs/guides/工作台交互组件.md) · [流程步骤与重跑](docs/guides/流程步骤与重跑.md) · [通用流程](docs/guides/通用流程接入.md) · [UI 场景](docs/guides/统一UI场景规范.md) |
 | 执行和维护 | [执行与去重](docs/architecture/平台执行隔离与任务规范.md) · [Agent 操作](docs/onboarding/AGENT_OPERATIONS.md) · [发行与升级](docs/guides/中性发行与升级.md) |
 
 ## 当前限制

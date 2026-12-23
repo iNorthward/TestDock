@@ -2,15 +2,19 @@
 (function (root) {
   'use strict';
 
-  /* 返回 {node, showRun, sync, isLocked}。node 是重跑进度条，由页面放置。
+  function addStyle(href) {
+    const style = root.document.createElement('link');
+    style.rel = 'stylesheet';
+    style.href = href;
+    root.document.head.append(style);
+  }
+
+  /* 返回 {node, showRun, openFlows, sync, isLocked}。node 是重跑进度条，由页面放置。
    * isBusy：页面正在执行别的案例时返回 true；onLock：重跑开始或结束占用时通知页面；
    * onFinished(result)：每次重跑结束调用一次。 */
   async function open({isBusy = () => false, onLock = () => {}, onFinished = () => {}} = {}) {
     const document = root.document;
-    const style = document.createElement('link');
-    style.rel = 'stylesheet';
-    style.href = '/assets/flow-steps/step-timeline.css';
-    document.head.append(style);
+    addStyle('/assets/flow-steps/step-timeline.css');
     await import('./step-timeline.js');
     if (!root.PLATFORMExecution) {
       // 这个客户端加载时会替换全局 fetch；没有主动引入它的页面保持原来的请求方式。
@@ -85,9 +89,27 @@
       return loaded;
     }
 
+    /* 项目登记了通用流程时返回 {total, show(target)}，没有登记时返回 null。 */
+    async function openFlows() {
+      const reply = await steps.request(fetcher, '/api/flows').catch(() => ({status: 0}));
+      if (reply.status === 404) return null;
+      addStyle('/assets/flow-kit/flow-kit.css');
+      await import('../flow-kit/flow-kit.js');
+      let page = null;
+      // 流程页从运行详情里判断有没有留存报文，这里由步骤接口提供。
+      const request = (url, init) => fetcher(url.replace(/^\/api\/history\/run\?/, '/api/history/steps?'), init);
+      return {
+        total: reply.ok ? reply.data.groups.reduce((sum, group) => sum+group.flows.length, 0) : null,
+        show(target) {
+          if (page) page.refresh();
+          else page = root.FlowKit.mount(target, {fetch: request, subject: '', confirm: message => root.confirm(message)});
+        },
+      };
+    }
+
     // 刷新页面或从另一页回来时，接着跟踪没有确认的重跑。
     rerun.restore();
-    return {node: view.node, showRun, sync, isLocked: rerun.isLocked};
+    return {node: view.node, showRun, openFlows, sync, isLocked: rerun.isLocked};
   }
 
   root.FlowSteps = {open};

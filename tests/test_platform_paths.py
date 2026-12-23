@@ -23,6 +23,7 @@ OTHER_ROOT_EDITS = {
     "scripts/offline_runtime.py": "installs the code root named by the offline sandbox context",
     "scripts/offline_test_worker.py": "adds the tests directory of the root under test",
     "tests/test_agent_gate.py": "adds agent-gate's own tests directory, which is copied together with agent-gate",
+    "tests/test_flow_kit.py": "adds a temporary sample package, then removes it",
 }
 
 

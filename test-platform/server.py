@@ -21,7 +21,7 @@ import signal
 import socket
 import sqlite3
 import uuid
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse, unquote
@@ -59,6 +59,8 @@ from identity_pool import redact_secrets  # noqa: E402
 from http_security import authorize, RequestRejected  # noqa: E402
 
 PORT = panel_port()
+DEFAULT_EXECUTION_TIMEOUT = 1200
+STEPWISE_EXECUTION_TIMEOUT = 7200  # 逐步执行要等人点，默认时限更长
 CATALOG_REVISION = 0
 _CATALOG_WATCH_INTERVAL = 1.0
 _CATALOG_LOCK = cat.REGISTRY_LOCK
@@ -450,7 +452,22 @@ def _panel_execution_options(data):
         if not isinstance(pack_options, dict):
             raise TypeError(f"pack {pack_id} execution_options() 必须返回对象")
         options[pack_id] = pack_options
+    pack_id, registry = _flow_registry()
+    flow = registry.options(data) if registry is not None else None
+    if flow is not None:
+        options[pack_id] = {**options.get(pack_id, {}), "flow": flow}
     return options
+
+
+def _flow_registry():
+    """Pack 面板扩展登记的通用流程；模块没有启用或没有登记时是 (None, None)。"""
+    if flow_steps_enabled(cat.PACKS[0]):
+        for pack_id, extension in PANEL_EXTENSIONS:
+            provider = getattr(extension, "flow_registry", None)
+            registry = provider() if callable(provider) else None
+            if registry is not None:
+                return pack_id, registry
+    return None, None
 
 
 class PanelHTTPServer(ThreadingHTTPServer):
@@ -657,6 +674,10 @@ def _get_execution_receipt(handler, p, qs):
 def _get_execution_job(handler, p, qs):
     try:
         job = jobs.get_store().get((qs.get("id") or [None])[0])
+        if flow_steps_enabled(cat.PACKS[0]):
+            from flow_kit.routes import job_view
+
+            job = job_view(job)
         handler._json(200 if job else 404, {"ok": bool(job), "data": job, "error": None if job else "任务不存在"})
     except ValueError as exc:
         handler._json(400, {"ok": False, "error": str(exc)})
@@ -1522,17 +1543,68 @@ def _unsettled_execution(case_id):
     return None
 
 
+def _flow_execution(data, *, batch):
+    """返回 (是否要建立步骤会话, 是否逐步执行)。Pack 没有登记流程时不看这些字段，行为不变。"""
+    _pack_id, registry = _flow_registry()
+    if registry is None:
+        return False, False
+    stepwise, known = data.get("stepwise", False), not batch and data["id"] in registry.flows
+    if type(stepwise) is not bool:
+        raise ValueError("stepwise 必须是布尔值")
+    if (batch and "flow" in data) or (stepwise and not known):
+        raise ValueError("只有登记过的单条流程可以带 flow 或逐步执行")
+    if stepwise and data.get("background") is not True:
+        raise ValueError("逐步执行必须在后台运行")
+    if known and "flow" in data:
+        reason = registry.blocked(data["id"])
+        if reason:
+            raise ValueError("现在不能执行：" + reason)
+    return known, stepwise
+
+
+@cat.registry_read
+def _execution_timeout(data, *, is_flow, stepwise):
+    """请求写明的时限优先；流程可以自己声明，逐步执行时不低于逐步执行的默认值。"""
+    if "timeoutSeconds" in data:
+        return data["timeoutSeconds"]
+    declared = cat._CAT[data["id"]].get("timeoutSeconds") if is_flow else None
+    timeout = DEFAULT_EXECUTION_TIMEOUT if declared is None else declared
+    return max(timeout, STEPWISE_EXECUTION_TIMEOUT) if stepwise else timeout
+
+
+def _flow_session(is_flow, stepwise):
+    if not is_flow:
+        return nullcontext()
+    from flow_kit import stepping
+
+    # 收尾动作在 cleanup_context 里执行，那时没有当前任务，不再停下来等人。
+    return stepping.session(
+        jobs.current_job_id(),
+        stepwise=stepwise,
+        checkpoint=jobs.checkpoint,
+        controlled=lambda: jobs.current_job_id() is not None,
+    )
+
+
 def _run_panel_request(data, *, batch, metadata_extra=None, precheck=None):
     """唯一执行入口。metadata_extra 写入历史；precheck 返回非空结果时不执行，取得案例资源后还会再判断一次。"""
     _validate_panel_execution(data, batch=batch)
+    is_flow, stepwise = _flow_execution(data, batch=batch)
+    timeout_seconds = _execution_timeout(data, is_flow=is_flow, stepwise=stepwise)
     options = _panel_execution_options(data)
     extra = dict(metadata_extra or {})
     payload = {**{key: value for key, value in data.items() if key != "requestId"}, **extra}
     with cat.REGISTRY_LOCK.read():
         metadata = {**execution_metadata(options), **extra, "executionTarget": _execution_target(data, batch=batch)}
+    if stepwise:
+        metadata["executionTarget"]["stepwise"] = True  # 只存进任务库，不进历史
 
     @_waiting_rerun(precheck is not None)
     def execute():
+        with _flow_session(is_flow, stepwise):
+            return execute_current()
+
+    def execute_current():
         reloaded = set()
         reason = None
         for _attempt in range(_CASE_SYNC_ATTEMPTS):
@@ -1641,7 +1713,7 @@ def _run_panel_request(data, *, batch, metadata_extra=None, precheck=None):
             payload=payload,
             operation=lambda _id, _store: execute(),
             metadata=metadata,
-            timeout_seconds=data.get("timeoutSeconds", 1200),
+            timeout_seconds=timeout_seconds,
         )
         job = jobs.get_store().get(identifier)
         return {
@@ -1658,13 +1730,59 @@ def _run_panel_request(data, *, batch, metadata_extra=None, precheck=None):
         payload=payload,
         operation=execute,
         metadata=metadata,
-        timeout_seconds=data.get("timeoutSeconds", 1200),
+        timeout_seconds=timeout_seconds,
     )
 
 
 @cat.registry_view
 def _find_case(case_id):
     return cat._CAT.get(case_id)
+
+
+def _write_refusal():
+    if os.environ.get("PLATFORM_ALLOW_LIVE") != "1":
+        return "写数据没有开启：需要设置 PLATFORM_ALLOW_LIVE=1"
+    return None
+
+
+@contextmanager
+def _flow_writing(keys):
+    """准备数据时占用的资源；Pack 没有指定时与写数据的案例共用整个 Pack 的写锁。"""
+    exclusive = keys if keys is not None else ["pack:" + pack["id"] + ":write" for pack in cat.PACKS]
+    with cat.REGISTRY_LOCK.read(), cat.resource_guard(exclusive=exclusive):
+        yield
+
+
+def _install_flow_kit(read_evidence):
+    """挂上通用流程的接口；Pack 没有登记流程时，这些路径照旧不存在。"""
+    from flow_kit import routes
+
+    def serves(path):
+        return (path == "/api/flows" or path.startswith("/api/flows/")) and _flow_registry()[1] is not None
+
+    def answer(handler, method, path, query, body=None):
+        host = routes.Host(
+            registry=_flow_registry()[1],
+            find_case=_find_case,
+            writes_data=cat.case_writes_data,
+            write_refusal=_write_refusal,
+            get_job=lambda job_id: jobs.get_store().get(job_id),
+            start_job=jobs.start_background_job,
+            writing=_flow_writing,
+            checkpoint=jobs.checkpoint,
+            read_evidence=read_evidence,
+            redact=redact_secrets,
+        )
+        if not routes.dispatch(host, handler, method, path, query, body):
+            handler._json(404, {"ok": False, "error": "not found"})
+
+    @_route(_GET_CORE_ROUTES, when=serves)
+    def _get_flows(handler, p, qs):
+        answer(handler, "GET", p.path, parse_qs(p.query, keep_blank_values=True))
+
+    @_route(_POST_ROUTES, when=serves)
+    def _post_flows(handler, path, data):
+        answer(handler, "POST", path, {}, data)
 
 
 def _install_flow_steps():
@@ -1698,6 +1816,16 @@ def _install_flow_steps():
         rh.run_detail,
         store.with_evidence,
     )
+
+    def live_evidence(reference, step):
+        from flow_kit.routes import Refused
+
+        try:
+            return rerun.read_step_evidence(host, reference, step)
+        except rerun.RerunRejected as exc:
+            raise Refused(exc.status, exc.reason) from exc
+
+    _install_flow_kit(live_evidence)
 
 
 if flow_steps_enabled(cat.PACKS[0]):

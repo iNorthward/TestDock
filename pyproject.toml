@@ -9,7 +9,8 @@ extend-exclude = ["packs", "data", "artifacts", ".run", ".execution-locks"]
 quote-style = "double"
 line-ending = "lf"
 # Code samples inside the manuals are reviewed as prose and stay as written.
-exclude = ["*.md"]
+# 通用流程的代码与接入它的项目逐字节共用，不在这一边单独排版；lint 照常检查。
+exclude = ["*.md", "test-platform/flow_kit/*.py"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "B"]

@@ -47,6 +47,30 @@
       ],
       "javascript": []
     },
+    "flow-kit": {
+      "sources": [
+        "test-platform/flow_kit/*.py",
+        "test-platform/flow_steps/*.py",
+        "test-platform/catalog.py",
+        "test-platform/server.py",
+        "test-platform/panel.html",
+        "assets/flow-kit/*",
+        "assets/flow-steps/*",
+        "examples/flow_steps/packs/flow_demo/*.py",
+        "examples/flow_steps/packs/flow_demo/*/*.py",
+        "examples/flow_steps/packs/flow_demo/pack.json",
+        "docs/guides/通用流程接入.md"
+      ],
+      "python": [
+        "test_flow_kit",
+        "test_flow_kit_http",
+        "test_flow_kit_neutral"
+      ],
+      "javascript": [
+        "tests/test_flow_kit_page.js",
+        "tests/test_flow_steps_page.js"
+      ]
+    },
     "isolation": {
       "sources": [
         "test-platform/pack_registry.py",
@@ -450,6 +474,14 @@
     "packs/*/**/*.json"
   ],
   "loopback_tests": [
+    {
+      "id": "test_flow_kit_http.ExampleTests",
+      "reason": "真实启动示例面板，用 HTTP 走完准备、逐步执行、报文、重跑和取消"
+    },
+    {
+      "id": "test_flow_kit_http.SessionProtectionTests",
+      "reason": "真实回环 HTTP 复核通用流程接口的请求保护"
+    },
     {
       "id": "test_flow_steps.HttpProtectionTests",
       "reason": "真实回环 HTTP 复核流程步骤接口的请求保护"

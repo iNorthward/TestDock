@@ -34,7 +34,7 @@
 | `panel_extension` | 字符串 或 字符串数组 | 面板扩展工厂 module:factory，可为数组。 |
 | `catalog_extension` | 字符串 或 字符串数组 | 目录扩展工厂 module:factory，可为数组。 |
 | `cli_tools` | 对象 | 通用命令别名到本 Pack 实现模块的映射；缺少时对应工具报告 incomplete。 |
-| `flow_steps` | 对象 | 可选的流程步骤模块：看步骤与报文、从历史重跑；缺省关闭。 |
+| `flow_steps` | 对象 | 可选的流程步骤模块：看步骤与报文、从历史重跑，面板扩展提供 flow_registry() 时还有通用流程页；缺省关闭。 |
 | `diagnostic_capabilities` | 枚举数组 | 启用的可选诊断入口。 |
 | `adapter_files` | 字符串数组 | 位于 Pack 目录之外、归本项目所有的源码文件（逻辑路径）；不能声明 Core 文件。 |
 | `compatibility_files` | 字符串数组 | 旧裸名导入的兼容入口文件；不得是 Core 文件或凭据。 |

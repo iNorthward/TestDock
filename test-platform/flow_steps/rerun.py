@@ -136,8 +136,8 @@ def environment_text(fields):
     return _environment_text(_environment(fields))
 
 
-def _restore_options(host, metadata):
-    """把历史参数还原成执行请求字段，并经当前 Pack 重新校验。"""
+def _restore_options(host, case_id, metadata):
+    """把历史参数还原成执行请求字段，并经当前 Pack 重新校验；有些参数的规则取决于是哪个案例。"""
     stored = metadata.get("executionOptions")
     if not isinstance(stored, dict):
         raise RerunRejected(409, "这次运行没有记录执行参数，无法用同样的参数重跑")
@@ -149,7 +149,7 @@ def _restore_options(host, metadata):
             raise RerunRejected(409, "这次运行记录的不是面板执行参数，无法用同样的参数重跑")
         data.update(options)
     try:
-        rebuilt = host.build_options(data)
+        rebuilt = host.build_options({**data, "id": case_id})
     except Exception as exc:
         raise RerunRejected(409, "历史参数没有通过当前校验：" + str(host.redact(str(exc)))) from exc
     if _plain(rebuilt) != stored:
@@ -266,7 +266,7 @@ def _evaluate(host, record, *, accepted=(), received=False):
         rejection = RerunRejected(409, unsettled)
     else:
         try:
-            result["options"] = _restore_options(host, metadata)
+            result["options"] = _restore_options(host, record["caseId"], metadata)
         except RerunRejected as exc:
             rejection = exc
     if rejection is None and blocking:
@@ -372,12 +372,21 @@ def _limit(items, encode):
     return kept, truncated
 
 
+def _step_id(step):
+    if not isinstance(step, str) or not _STEP.fullmatch(step):
+        raise ValueError("step 必须是 S01 这样的步骤编号")
+    return step
+
+
 def step_evidence(host, query):
     identifier, step = _query(query, ("caseResultId", "step"))
-    identifier = _identifier(identifier)
-    if not _STEP.fullmatch(step):
-        raise ValueError("step 必须是 S01 这样的步骤编号")
-    directory_ref = _record(host, identifier).get("evidenceRef")
+    identifier, step = _identifier(identifier), _step_id(step)
+    return read_step_evidence(host, _record(host, identifier).get("evidenceRef"), step)
+
+
+def read_step_evidence(host, directory_ref, step):
+    """按报文目录引用读一步的报文；历史记录和执行中的任务共用，路径校验、脱敏和截断都在这里。"""
+    _step_id(step)
     if not directory_ref:
         raise RerunRejected(404, "这次运行没有留存步骤报文")
     directory = resolve_evidence(host.artifact_root(), directory_ref)

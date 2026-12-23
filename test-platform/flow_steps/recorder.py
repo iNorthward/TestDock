@@ -5,8 +5,13 @@
 - recorder.step(title)：一步。嵌套只记最外层；异常记下后原样抛出。
 - recorder.section(rows, title, plan)：一次完整执行。有 plan 时，rows 先按名单排好“未执行”，
   走到哪步就更新哪步；没有 plan 时整段算一步。
+- 步骤可以留说明：with recorder.step(title) as row: row.note("…")，成功后显示在这一步上。
 - recorder.attribution()：当前应归属的步骤编号，任何线程都可调用。
 - subs(rows, ...) / not_reached(...)：组装成展示用的结果列表。
+
+watch 供逐步执行和实时显示：before_step(title, kind) 在最外层步骤登记之前调用，可以在里面等，抛出异常时
+该步仍是“未执行”；changed(rows) 在每次状态变化后收到 subs() 格式的结果。本段已有步骤失败时，
+后面走到的都是收尾，不再调用 before_step，免得恢复动作被拦下。
 
 有名单时，编号就是名单里的位置，所以中途失败后收尾步骤的编号仍与成功时一致。
 """
@@ -63,9 +68,9 @@ def subs(rows, passed_detail="", label=None):
 
 
 class StepRecorder:
-    def __init__(self, unfinished, on_change=None):
+    def __init__(self, unfinished, on_change=None, watch=None):
         """unfinished(error) 为真表示结果未知或被中止，记 incomplete；否则记 failed。"""
-        self.unfinished, self.on_change = unfinished, on_change
+        self.unfinished, self.on_change, self.watch = unfinished, on_change, watch
         self.lock = threading.RLock()
         self.count = 0  # 已分配的最大编号
         self.current = None  # 正在执行的最外层步骤；放在对象上，工作线程才看得到
@@ -115,9 +120,12 @@ class StepRecorder:
         rows.insert(at, row)
 
     def _settle(self, row, error):
+        note = row.pop("note", None)
         if error is None:
             row.update(status="passed", ok=True)
             row.pop("detail", None)
+            if note:
+                row["detail"] = note
             return
         self._errors.append(error)
         if not isinstance(error, Exception) or self.unfinished(error):
@@ -126,8 +134,29 @@ class StepRecorder:
             row.update(status="failed", ok=False, detail=type(error).__name__ + ": " + str(error))
 
     def _changed(self):
+        self._show()
         if self.on_change is not None and self.rows is not None:
             self.on_change()
+
+    def _show(self):
+        if self.watch is not None:
+            with self.lock:
+                rows = subs(self.loose if self.rows is None else self.rows)
+            self.watch.changed(rows)
+
+    def _before(self, title, kind):
+        """等在这里的步骤还没有登记，所以请求不会算到它头上，取消后它仍是未执行。"""
+        if self.watch is None or self._errors:
+            return
+        try:
+            self.watch.before_step(title, kind)
+        except BaseException as error:
+            with self.lock:
+                self._errors.append(error)  # 已经说明停在哪一步，不再另记“步骤之外的操作”
+                if not any(row["title"] == title for row in self._plan or ()):
+                    self._insert({**_row(self._next(), title, kind, NOT_REACHED), "executed": False})
+            self._show()
+            raise
 
 
 class _Step:
@@ -136,6 +165,8 @@ class _Step:
 
     def __enter__(self):
         recorder = self.recorder
+        if recorder.current is None:
+            recorder._before(self.title, self.kind)
         with recorder.lock:
             if recorder.current is not None:
                 return self  # 嵌套：归最外层
@@ -151,6 +182,11 @@ class _Step:
             raise
         return self
 
+    def note(self, text):
+        """这一步成功后显示的说明；嵌套在别的步骤里时不记。"""
+        if self.row is not None:
+            self.row["note"] = str(text)
+
     def __exit__(self, kind, error, trace):
         recorder, row = self.recorder, self.row
         if row is None:
@@ -161,6 +197,8 @@ class _Step:
             recorder.current = None
         if error is None:
             recorder._changed()
+        else:
+            recorder._show()
         return False
 
 
@@ -179,6 +217,8 @@ class _Section:
                     self.rows.extend(not_reached(self.plan, self.kind, recorder.count + 1))
                     recorder.count += len(self.plan)
                     recorder._plan = list(self.rows)
+        if self.owner and self.plan is not None:
+            recorder._show()
         if not self.owner or self.plan is None:
             self.inner = recorder.step(self.title, self.kind)
             try:
@@ -202,6 +242,8 @@ class _Section:
                     row = _row(recorder._outside, OUTSIDE, self.kind, "")
                     recorder._settle(row, error)
                     recorder._insert(row)
+            if self.owner:
+                recorder._show()
         finally:
             self._close()
         return False
