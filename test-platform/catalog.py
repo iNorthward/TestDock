@@ -2,6 +2,7 @@
 """Pack-discovered case registry: suite aggregation, execution, and navigation."""
 
 import importlib
+import json
 import os
 from contextlib import ExitStack, contextmanager
 import importlib.util
@@ -14,7 +15,7 @@ from pathlib import Path
 import _platform_paths
 from pack_registry import case_module_name, case_source_files, load_catalog_extensions, load_packs
 from execution_guard import ExecutionBusy, resource_guard
-from execution_jobs import JobCancelled, JobTimedOut, checkpoint
+from execution_jobs import JobCancelled, JobTimedOut, checkpoint, stopped_result
 
 ROOT = Path(__file__).resolve().parent
 REPO_ROOT = ROOT.parent
@@ -125,9 +126,14 @@ MODULE_ORDER_HINT = [name for pack in PACKS for name in pack["module_order_hint"
 NAV_TREE = [node for pack in PACKS for node in pack["navigation"]]
 COMMON_ROOT = ROOT / "common"
 
-from case_result_status import normalize_case_result, summarize_cases  # noqa: E402
+from case_result_status import declared_incomplete, normalize_case_result, summarize_cases  # noqa: E402
 from security_helpers import guard_unscoped_write, guard_write_case  # noqa: E402
-from execution_provenance import capture_code_snapshot, initialize_runtime_snapshot, refresh_case_runtime_snapshot  # noqa: E402
+from execution_provenance import (  # noqa: E402
+    capture_code_snapshot,
+    initialize_runtime_snapshot,
+    refresh_case_runtime_snapshot,
+    register_environment_provider,
+)
 
 
 def discover_case_module_names():
@@ -284,6 +290,14 @@ def _call_catalog_extensions(method, *args, **kwargs):
     return results
 
 
+def _run_environment():
+    """当前 Pack 声明的运行环境（名称与地址）；没有声明时为 None。"""
+    return next((value for _pack_id, value in _call_catalog_extensions("run_environment") if value is not None), None)
+
+
+register_environment_provider(_run_environment)
+
+
 def catalog_section(section_id, force_refresh=False):
     """Return a pack-owned lazy catalog section, if any selected pack provides it."""
     for _pack_id, payload in _call_catalog_extensions(
@@ -337,6 +351,13 @@ def _case_row(c):
     return row
 
 
+def case_writes_data(case):
+    """案例是否需要 LIVE 开关与确认；执行入口、资源互斥与中断补写共用同一条规则。"""
+    return case.get("mode") == "live" or bool(
+        case.get("requires_write_opt_in") or case.get("requires_unscoped_write_opt_in")
+    )
+
+
 def _case_write_guard(case):
     if case.get("requires_unscoped_write_opt_in"):
         return guard_unscoped_write(case["id"])
@@ -371,6 +392,36 @@ def _ensure_case_identities(case, mod):
             get_identity(str(required.get("category") or ""), str(required.get("role") or "unknown"), required=True)
 
 
+def _interrupts_execution(exc):
+    """取消、超时，以及 SystemExit / KeyboardInterrupt 这类不经过普通错误处理的中断。"""
+    return isinstance(exc, (JobCancelled, JobTimedOut)) or not isinstance(exc, Exception)
+
+
+def _stopped_case(case_id, exc, started):
+    """已经开始的案例中途停止：优先用 Pack 挂在信号上的部分结果，没有就只留案例编号。"""
+    partial = getattr(exc, "partial_result", None)
+    try:
+        partial = json.loads(json.dumps(partial, ensure_ascii=False, allow_nan=False, default=str))
+    except (TypeError, ValueError, RecursionError):
+        partial = None
+    partial = partial if isinstance(partial, dict) else {}
+    subs = partial.get("subs")
+    subs = list(subs) if isinstance(subs, list) else []
+    detail = str(exc) or "执行被中断：" + type(exc).__name__
+    if not subs or (declared_incomplete(partial) and partial.pop("error", None)):
+        subs.append(
+            {
+                "label": "执行停止",
+                "ok": None,
+                "status": "incomplete",
+                "detail": detail + "；未取得完成结果，不推断业务操作已回滚",
+            }
+        )
+    result = stopped_result({**partial, "id": case_id, "subs": subs}, exc)
+    result.setdefault("durationMs", int((time.monotonic() - started) * 1000))
+    return normalize_case_result(result)
+
+
 @registry_read
 def exec_case(case_id, execution_options=None):
     checkpoint()
@@ -392,15 +443,10 @@ def exec_case(case_id, execution_options=None):
     if case:
         guarded = _case_write_guard(case)
         if guarded:
-            return normalize_case_result({"id": case_id, "ok": True, "subs": [guarded]})
+            return normalize_case_result({"id": case_id, "ok": True, "subs": [{**guarded, "executed": False}]})
     policy = PACKS[0].get("execution_policy", {})
     if case_id in policy.get("isolated_case_ids", []) and os.environ.get("PLATFORM_ISOLATED_WORKER") != "1":
-        if (
-            not case
-            or case.get("mode") != "safe"
-            or case.get("requires_write_opt_in")
-            or case.get("requires_unscoped_write_opt_in")
-        ):
+        if not case or case.get("mode") != "safe" or case_writes_data(case):
             raise ValueError("hard process isolation is only allowed for explicitly readonly SAFE cases")
         from isolated_runner import run_isolated
 
@@ -408,6 +454,7 @@ def exec_case(case_id, execution_options=None):
             run_isolated(case_id, execution_options, policy.get("case_timeout_seconds", 30), pack_id=PACKS[0]["id"])
         )
     t0 = time.monotonic()
+    entered = False  # 取得资源之前，案例和 Pack 的前置动作都还没有运行
     try:
         with ExitStack() as contexts:
             policies = [
@@ -415,15 +462,7 @@ def exec_case(case_id, execution_options=None):
                 for _pack_id, value in _call_catalog_extensions("execution_resources", case, execution_options or {})
                 if value is not None
             ]
-            if (
-                not policies
-                and case
-                and (
-                    case.get("mode") == "live"
-                    or case.get("requires_write_opt_in")
-                    or case.get("requires_unscoped_write_opt_in")
-                )
-            ):
+            if not policies and case and case_writes_data(case):
                 policies = [{"exclusive": ["pack:" + pack["id"] + ":write" for pack in PACKS]}]
             contexts.enter_context(
                 resource_guard(
@@ -431,6 +470,7 @@ def exec_case(case_id, execution_options=None):
                     shared=sorted({key for value in policies for key in value.get("shared", [])}),
                 )
             )
+            entered = True
             for _pack_id, extension in CATALOG_EXTENSIONS:
                 context = getattr(extension, "case_context", None)
                 if callable(context):
@@ -445,10 +485,12 @@ def exec_case(case_id, execution_options=None):
 
                 ensure_scenario_ready(case["fixture_scenario"])
             result = mod.exec_case(case_id)
-    except Exception as exc:
+    except BaseException as exc:
         from identity_pool import IdentityUnavailable
 
-        if isinstance(exc, (JobCancelled, JobTimedOut)):
+        if _interrupts_execution(exc):
+            # 只有真正开始的案例才带部分结果；调用方据此决定是否写入历史。
+            exc.partial_result = _stopped_case(case_id, exc, t0) if entered else None
             raise
         infra_incomplete = getattr(exc, "case_status", None) == "incomplete"
         if isinstance(exc, (IdentityUnavailable, ExecutionBusy)) or infra_incomplete:
@@ -469,6 +511,7 @@ def exec_case(case_id, execution_options=None):
                             "ok": None,
                             "status": "incomplete",
                             "detail": str(exc),
+                            **({} if entered else {"executed": False}),
                         }
                     ],
                     "durationMs": int((time.monotonic() - t0) * 1000),
@@ -545,7 +588,7 @@ def run_all(mode="safe", suite=None, execution_options=None):
             if not isinstance(exc, IdentityUnavailable):
                 raise
     out = []
-    stopped = None
+    stopped = interruption = None
     try:
         for c in selected:
             checkpoint()
@@ -555,7 +598,7 @@ def run_all(mode="safe", suite=None, execution_options=None):
                         {
                             "id": c["id"],
                             "ok": True,
-                            "subs": [blocked[c["id"]]],
+                            "subs": [{**blocked[c["id"]], "executed": False}],
                         }
                     )
                 )
@@ -563,8 +606,14 @@ def run_all(mode="safe", suite=None, execution_options=None):
             out.append(exec_case(c["id"], execution_options=execution_options or {}))
         # Retain every completed result when cancellation arrives at the end.
         checkpoint()
-    except (JobCancelled, JobTimedOut) as exc:
-        stopped = "cancelled" if isinstance(exc, JobCancelled) else "timed_out"
+    except BaseException as exc:
+        if not _interrupts_execution(exc):
+            raise
+        interruption = None if isinstance(exc, Exception) else exc
+        running = getattr(exc, "partial_result", None)
+        if running:
+            out.append(running)
+        stopped = stopped_result(None, exc)["executionStatus"]
         completed = {row["id"] for row in out}
         for case in selected:
             if case["id"] not in completed:
@@ -579,7 +628,8 @@ def run_all(mode="safe", suite=None, execution_options=None):
                                     "label": "执行停止",
                                     "ok": None,
                                     "status": "incomplete",
-                                    "detail": str(exc) + "；未取得完成结果，不推断业务操作已回滚",
+                                    "executed": False,
+                                    "detail": (str(exc) or type(exc).__name__) + "；本批已停止，本案例未执行",
                                 }
                             ],
                         }
@@ -597,4 +647,7 @@ def run_all(mode="safe", suite=None, execution_options=None):
         result["ok"] = False if summary["failed"] else None
         if not summary["failed"]:
             result["status"] = "incomplete"
+    if interruption is not None:
+        interruption.partial_run = result
+        raise interruption
     return result

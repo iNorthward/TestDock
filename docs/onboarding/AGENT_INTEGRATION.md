@@ -161,6 +161,8 @@ panel_extension 工厂接收 {pack_id,pack_root,services,core}，返回 dispatch
 
 catalog_extension 可提供 before_suite、before_case、after_reload、enrich_catalog、catalog_section，以及 case_context(case,module,execution_options)。项目上下文用 context manager/ContextVar，在成功和异常都恢复。示例默认不启用扩展，接入初期不必实现它们。
 
+项目有多套环境时实现 `run_environment()`，返回 `{"name": "dev", "target": "http://..."}`，历史会记下每次运行连的是哪套环境。名称和地址从项目配置读取，不写死；每次调用都返回当前值。
+
 ## 11. 验收命令与输出
 
 ```sh

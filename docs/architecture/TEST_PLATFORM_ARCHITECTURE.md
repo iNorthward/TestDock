@@ -50,7 +50,7 @@ PLATFORM_ENV_FILE 选择环境文件，PLATFORM_PACKS 选择单个 Pack，可选
 | config_defaults / config_aliases | 项目默认值及显式兼容；Core 不猜业务变量 |
 | resource_pool | enabled、标题、说明、分类、显示字段及维护策略；未启用时隐藏资源入口 |
 | panel_services / panel_extension | 当前 Pack 服务与可选 dispatch 路由，startup、execution_options 等 hook |
-| catalog_extension | 目录增强、分区、执行前 hook、case_context 和 reload 清理 |
+| catalog_extension | 目录增强、分区、执行前 hook、case_context、运行环境 run_environment 和 reload 清理 |
 | cli_tools | 兼容命令对应的所属实现；缺能力报告 incomplete |
 | execution_contract_sources | 契约名称到项目路径配置键，用于执行版本指纹 |
 | execution_policy | 明确允许隔离的只读案例 ID 与执行时限，不是写操作回滚策略 |

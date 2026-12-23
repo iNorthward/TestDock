@@ -3,6 +3,7 @@
 import hashlib
 import json
 import os
+import re
 import subprocess
 import threading
 from pathlib import Path
@@ -14,6 +15,33 @@ from platform_config import project_path
 
 _RUNTIME_LOCK = threading.RLock()
 _RUNTIME_SNAPSHOTS = {}
+_ENVIRONMENT_PROVIDER = None
+
+
+def register_environment_provider(provider):
+    """The catalog registers how to read the selected Pack's ``run_environment()`` hook."""
+    global _ENVIRONMENT_PROVIDER
+    _ENVIRONMENT_PROVIDER = provider
+
+
+def environment_fields():
+    """History fields naming the environment this process runs against; empty when the Pack declares none.
+
+    A Pack returns ``{"name": "...", "target": "..."}``. Credentials inside the target are removed,
+    so the stored value and the later comparison use the same text.
+    """
+    value = _ENVIRONMENT_PROVIDER() if _ENVIRONMENT_PROVIDER is not None else None
+    if value is None:
+        return {}
+    name = value.get("name") if isinstance(value, dict) else None
+    target = value.get("target", "") if isinstance(value, dict) else None
+    for text, maximum in ((name, 64), (target, 512)):
+        if not isinstance(text, str) or len(text) > maximum or any(ord(char) < 32 for char in text):
+            raise ValueError("run_environment() 须返回 name（非空，最多 64 字符）和 target（最多 512 字符）")
+    if not name.strip():
+        raise ValueError("run_environment() 的 name 不能为空")
+    target = redact_secrets(re.sub(r"(?<=://)[^/?#\s]*@", "", target))
+    return {"environment": redact_secrets(name), "environmentTarget": target}
 
 
 def file_fingerprint(path):
@@ -258,4 +286,5 @@ def execution_metadata(options=None):
             "note": "Disk fingerprints do not prove which contract snapshot the runner consumed.",
         },
         "executionOptions": redact_secrets(options or {}),
+        **environment_fields(),
     }

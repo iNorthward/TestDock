@@ -20,7 +20,7 @@ import time
 from contextlib import closing, contextmanager
 
 import _platform_paths
-from case_result_status import normalize_case_result, summarize_cases
+from case_result_status import declared_incomplete, normalize_case_result, summarize_cases
 from project_paths import runtime_data_path
 from identity_pool import redact_secrets
 
@@ -158,19 +158,32 @@ def validate_history_parameter(value, *, name, maximum):
 
 
 def _stored_case(case_result):
-    """规范化持久化结果，确保执行异常不会变成通过或丢失详情。"""
+    """规范化持久化结果，确保执行异常不会变成通过或丢失详情。
+
+    明确声明未完成的结果保持未完成：写成失败会让人以为业务断言没过，而不是操作结果不明。
+    """
     case_result = dict(case_result) if isinstance(case_result, dict) else case_result
     if not isinstance(case_result, dict):
         return normalize_case_result(case_result)
     error = case_result.get("error")
     if error:
-        case_result["ok"] = False
+        incomplete = declared_incomplete(case_result)
+        if not incomplete:
+            case_result["ok"] = False
         raw_subs = case_result.get("subs")
         subs = list(raw_subs) if isinstance(raw_subs, list) else []
         if not any(
-            isinstance(sub, dict) and sub.get("label") == "执行异常" and sub.get("detail") == str(error) for sub in subs
+            isinstance(sub, dict) and sub.get("detail") == str(error) and (incomplete or sub.get("label") == "执行异常")
+            for sub in subs
         ):
-            subs.append({"label": "执行异常", "ok": False, "detail": str(error)})
+            entry = (
+                {"label": "未完成原因", "ok": None, "status": "incomplete"}
+                if incomplete
+                else {"label": "执行异常", "ok": False}
+            )
+            if subs and all(isinstance(sub, dict) and sub.get("executed") is False for sub in subs):
+                entry["executed"] = False
+            subs.append({**entry, "detail": str(error)})
         case_result["subs"] = subs
     return normalize_case_result(case_result)
 
@@ -253,6 +266,19 @@ def record_case(case_result, source="panel", mode="safe", duration_ms=None, meta
     )
 
 
+def record_interrupted(result, metadata):
+    """补写进程退出时正在执行的任务；同一 executionId 已有历史时不重复写。
+
+    环境等元数据以任务开始时记下的为准：重启后的面板可能已经连到别的环境。
+    """
+    with _conn() as conn:
+        if conn.execute(
+            "SELECT 1 FROM runs WHERE json_extract(metadata_json, '$.executionId')=?", (metadata["executionId"],)
+        ).fetchone():
+            return None
+    return record_run({**result, "executionStatus": "interrupted"}, metadata=metadata)
+
+
 def recent_runs(limit=50):
     limit = validate_history_parameter(limit, name="limit", maximum=MAX_HISTORY_LIMIT)
     with _conn() as conn:
@@ -273,13 +299,14 @@ def run_detail(run_id):
         if not run:
             return None
         cases = conn.execute(
-            "SELECT case_id, ok, status, subs_json, duration_ms FROM case_results WHERE run_id=? ORDER BY id",
+            "SELECT id, case_id, ok, status, subs_json, duration_ms FROM case_results WHERE run_id=? ORDER BY id",
             (int(run_id),),
         ).fetchall()
     out = _run_row(run)
     out["cases"] = [
         {
             "id": c["case_id"],
+            "caseResultId": c["id"],
             "ok": True if c["status"] == "passed" else False if c["status"] == "failed" else None,
             "status": c["status"],
             "subs": redact_secrets(json.loads(c["subs_json"] or "[]")),
@@ -330,13 +357,14 @@ def case_history(case_id, limit=20):
     limit = validate_history_parameter(limit, name="limit", maximum=MAX_HISTORY_LIMIT)
     with _conn() as conn:
         rows = conn.execute(
-            """SELECT cr.ts, cr.ok, cr.status, cr.subs_json, cr.duration_ms, r.source, r.mode, r.metadata_json
+            """SELECT cr.id, cr.ts, cr.ok, cr.status, cr.subs_json, cr.duration_ms, r.source, r.mode, r.metadata_json
                FROM case_results cr JOIN runs r ON r.id = cr.run_id
                WHERE cr.case_id=? ORDER BY cr.id DESC LIMIT ?""",
             (case_id, limit),
         ).fetchall()
     return [
         {
+            "caseResultId": r["id"],
             "ts": r["ts"],
             "ok": True if r["status"] == "passed" else False if r["status"] == "failed" else None,
             "status": r["status"],

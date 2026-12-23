@@ -51,7 +51,7 @@ PANEL_HTML = panel_html_path(cat.PACKS)
 import run_history as rh  # noqa: E402
 import execution_jobs as jobs  # noqa: E402
 from execution_provenance import case_reload_pending, execution_metadata, stale_code_reason  # noqa: E402
-from case_result_status import incomplete_sub, normalize_case_result, summarize_cases  # noqa: E402
+from case_result_status import declared_incomplete, incomplete_sub, normalize_case_result, summarize_cases  # noqa: E402
 from identity_pool import redact_secrets  # noqa: E402
 
 from http_security import authorize, RequestRejected  # noqa: E402
@@ -1311,19 +1311,13 @@ def _validate_panel_execution(data, *, batch):
         suite = data.get("suite")
         if suite is not None and (not isinstance(suite, str) or suite not in {s["id"] for s in cat.SUITES}):
             raise ValueError("suite 不存在")
-        live = mode == "live" or any(
-            case.get("requires_write_opt_in") or case.get("requires_unscoped_write_opt_in")
-            for case in cat.selected_cases(mode, suite)
-        )
+        live = mode == "live" or any(cat.case_writes_data(case) for case in cat.selected_cases(mode, suite))
         confirmation = suite or "all"
     else:
         case_id = data.get("id")
         if not isinstance(case_id, str) or case_id not in cat._CAT:
             raise ValueError("case id 不存在")
-        case = cat._CAT[case_id]
-        live = case.get("mode") == "live" or bool(
-            case.get("requires_write_opt_in") or case.get("requires_unscoped_write_opt_in")
-        )
+        live = cat.case_writes_data(cat._CAT[case_id])
         confirmation = case_id
     if live and (os.environ.get("PLATFORM_ALLOW_LIVE") != "1" or data.get("confirmLive") != confirmation):
         raise ValueError("LIVE 须设置 PLATFORM_ALLOW_LIVE=1 并以 confirmLive 确认 case ID / suite（全量为 all）")
@@ -1377,7 +1371,12 @@ def _blocked_panel_result(data, reason, *, batch):
 
     def blocked(case_id):
         return normalize_case_result(
-            {"id": case_id, "ok": None, "status": "incomplete", "subs": [incomplete_sub("案例重载", reason)]}
+            {
+                "id": case_id,
+                "ok": None,
+                "status": "incomplete",
+                "subs": [{**incomplete_sub("案例重载", reason), "executed": False}],
+            }
         )
 
     if batch:
@@ -1393,11 +1392,58 @@ def _blocked_panel_result(data, reason, *, batch):
     return blocked(data.get("id"))
 
 
+@cat.registry_read
+def _execution_target(data, *, batch):
+    """任务涉及的案例。只存进任务库，供进程意外退出后补写历史。"""
+    if not batch:
+        case = cat._CAT[data["id"]]
+        return {"mode": case.get("mode", "safe"), "suite": case.get("suite"), "caseIds": [data["id"]]}
+    mode, suite = data.get("mode", "safe"), data.get("suite")
+    return {
+        "mode": mode,
+        "suite": suite,
+        "caseIds": [case["id"] for case in cat.selected_cases(mode, suite) if cat.case_writes_data(case)],
+    }
+
+
+def _record_interrupted_job(job):
+    """面板启动时为上次进程退出时正在执行的案例补一条未完成历史。
+
+    批量任务不知道停在哪一条，已完成的结果也没有落库，所以本批所有写数据的案例都记为结果不明；
+    只读案例没有待查的写入，不补，避免把没跑过的显示成跑过。
+    """
+    if job["kind"] not in ("catalog-case", "catalog-batch"):
+        return
+    metadata = dict(job["meta"])
+    target = metadata.pop("executionTarget", None)
+    if not isinstance(target, dict):
+        logging.getLogger(__name__).warning("中断任务 %s 没有记录案例编号，无法补写历史", job["id"])
+        return
+    identifiers = list(target["caseIds"])
+    detail = "面板进程在执行中退出，未取得完成结果，不推断业务操作已回滚"
+    if job["kind"] == "catalog-batch":
+        # 排队期间目录可能重载过，合并当前目录里符合条件的案例。
+        identifiers += [
+            case["id"]
+            for case in cat.selected_cases(target["mode"], target["suite"])
+            if cat.case_writes_data(case) and case["id"] not in identifiers
+        ]
+        detail = "面板进程在批量执行中退出，无法确认本案例是否已执行，不推断业务操作已回滚"
+    if identifiers:
+        cases = [
+            {"id": identifier, "ok": None, "status": "incomplete", "subs": [incomplete_sub("执行中断", detail)]}
+            for identifier in identifiers
+        ]
+        rh.record_interrupted(
+            {"mode": target["mode"], "suite": target["suite"], "cases": cases}, {**metadata, "executionId": job["id"]}
+        )
+
+
 def _run_panel_request(data, *, batch):
     _validate_panel_execution(data, batch=batch)
     options = _panel_execution_options(data)
     with cat.REGISTRY_LOCK.read():
-        metadata = execution_metadata(options)
+        metadata = {**execution_metadata(options), "executionTarget": _execution_target(data, batch=batch)}
 
     def execute():
         reloaded = set()
@@ -1425,21 +1471,35 @@ def _run_panel_request(data, *, batch):
             "reason": blocked_reason or stale_reason,
             "reloadedCaseSources": reloaded,
         }
+        if jobs.current_job_id() is not None:
+            captured_metadata["executionId"] = jobs.current_job_id()
         t0 = time.monotonic()
         if blocked_reason:
             result = _blocked_panel_result(data, blocked_reason, batch=batch)
         else:
-            result = (
-                cat.run_all(data.get("mode", "safe"), data.get("suite"), execution_options=options)
-                if batch
-                else cat.exec_case(data.get("id"), execution_options=options)
-            )
+            try:
+                result = (
+                    cat.run_all(data.get("mode", "safe"), data.get("suite"), execution_options=options)
+                    if batch
+                    else cat.exec_case(data.get("id"), execution_options=options)
+                )
+            except BaseException as exc:
+                # 已开始的案例被取消、超时或中断：先留下未完成记录，再原样抛出信号。
+                name = "partial_run" if batch else "partial_result"
+                partial = getattr(exc, name, None)
+                if isinstance(partial, dict):
+                    setattr(exc, name, finish(partial, captured_metadata, t0, stale_reason=stale_reason))
+                raise
         result = dict(result)
         if not (result.get("ok") is False or result.get("status") == "failed" or result.get("error")):
             try:
                 jobs.checkpoint()
             except (jobs.JobCancelled, jobs.JobTimedOut) as exc:
                 result = jobs.stopped_result(result, exc)
+        return finish(result, captured_metadata, t0, stale_reason=stale_reason, blocked_reason=blocked_reason)
+
+    def finish(result, captured_metadata, t0, *, stale_reason=None, blocked_reason=None):
+        """按代码版本门禁定级并写入历史；写入失败如实标出，不影响执行结果。"""
         if stale_reason and not result.get("error"):
             result = _apply_code_gate(result, stale_reason, batch=batch)
         elif blocked_reason:
@@ -1452,7 +1512,7 @@ def _run_panel_request(data, *, batch):
                 case_meta = cat._CAT.get(data.get("id"))
                 if not case_meta:
                     return result
-                if result.get("error"):
+                if result.get("error") and not declared_incomplete(result):
                     result["ok"] = False
                 result.setdefault("suite", case_meta.get("suite"))
                 result["runId"] = rh.record_case(
@@ -1514,7 +1574,7 @@ def main():
     for handler in logging.getLogger().handlers:
         handler.setFormatter(RedactingFormatter("%(asctime)s %(levelname)s %(name)s %(message)s"))
     store = jobs.get_store()
-    recovered, pruned = store.recover(), store.prune()
+    recovered, pruned = store.recover(_record_interrupted_job), store.prune()
     logging.getLogger(__name__).info("任务存储就绪：中断 %d，清理 %d", recovered, pruned)
     _start_catalog_watcher()
     for _pack_id, extension in PANEL_EXTENSIONS:

@@ -54,6 +54,16 @@ def _sub_status(sub):
     return "passed"
 
 
+def declared_incomplete(case_result):
+    """执行方明确声明结果未完成或未知；它附带的 error 是原因说明，不是断言失败。"""
+    return (
+        isinstance(case_result, dict)
+        and case_result.get("status") == "incomplete"
+        and "ok" in case_result
+        and case_result["ok"] is None
+    )
+
+
 def normalize_case_result(case_result):
     """Return a defensive, status-aware copy of one runner result.
 
@@ -71,10 +81,13 @@ def normalize_case_result(case_result):
         }
 
     result = dict(case_result)
+    incomplete = declared_incomplete(result)
     raw_subs = result.get("subs")
     if not isinstance(raw_subs, list) or not raw_subs:
         explicit = result.get("status")
-        if not result.get("error") and explicit in ("skipped", "incomplete") and result.get("ok") is not False:
+        if incomplete or (
+            not result.get("error") and explicit in ("skipped", "incomplete") and result.get("ok") is not False
+        ):
             result["status"] = explicit
             result["ok"] = None
             result["subs"] = [] if not isinstance(raw_subs, list) else raw_subs
@@ -109,7 +122,12 @@ def normalize_case_result(case_result):
     # 平台口径：ok=None 表示没有执行完（缺样本、缺配置、未授权）。没写 status 时按未完成处理，
     # 由子断言决定是 incomplete 还是 skipped；有失败子断言仍是 failed，任何情况下都不会算通过。
     not_finished = "ok" in result and result["ok"] is None and explicit_case_status is None
-    if result.get("error") or explicit_case_status == "failed" or result.get("ok") is False or "failed" in statuses:
+    if (
+        (result.get("error") and not incomplete)
+        or explicit_case_status == "failed"
+        or result.get("ok") is False
+        or "failed" in statuses
+    ):
         status = "failed"
     elif result.get("ok") is not True and not not_finished and explicit_case_status not in ("skipped", "incomplete"):
         status = "failed"

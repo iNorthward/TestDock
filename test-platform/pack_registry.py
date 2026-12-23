@@ -736,7 +736,8 @@ def load_catalog_extensions(packs=None):
     The returned object may implement any of: ``enrich_catalog(data, lite=...)``,
     ``catalog_section(section_id, force_refresh=...)``, ``before_suite(suite, options)``,
     ``before_case(case, module, options)``, ``case_context(case, module, options)``
-    (a context manager restored on success/error), and ``after_reload()``. Missing hooks are
+    (a context manager restored on success/error), ``run_environment()`` (the name and target
+    stored with each run), and ``after_reload()``. Missing hooks are
     ignored so a pack can implement only the behavior it needs.
     """
     packs = tuple(packs if packs is not None else load_packs())

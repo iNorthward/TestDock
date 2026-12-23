@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import logging
 import math
 import os
 import sqlite3
@@ -381,14 +382,27 @@ class JobStore:
             row = conn.execute("SELECT status,deadline_at FROM execution_jobs WHERE id=?", (job_id,)).fetchone()
             return dict(row) if row is not None else None
 
-    def recover(self):
+    def recover(self, on_interrupted=None):
+        """标记所属进程已退出的任务。已开始的任务先交给 on_interrupted 留痕，留痕失败则下次启动再试。
+
+        回调期间持有任务库写锁，两个进程同时启动也不会重复处理；回调不得访问任务库。
+        """
         count = 0
         with self.connection() as conn:
+            conn.execute("BEGIN IMMEDIATE")
             rows = conn.execute(
-                "SELECT id,owner_pid,owner_tag FROM execution_jobs WHERE status IN ('queued','running','cancel_requested')"
+                "SELECT * FROM execution_jobs WHERE status IN ('queued','running','cancel_requested')"
             ).fetchall()
             for row in rows:
                 if not _owner_alive(row["owner_pid"], row["owner_tag"]):
+                    if on_interrupted is not None and row["status"] != "queued":
+                        try:
+                            on_interrupted(self._row(row))
+                        except Exception as exc:
+                            logging.getLogger(__name__).error(
+                                "中断任务 %s 写入历史失败，下次启动重试：%s", row["id"], redact_secrets(str(exc))
+                            )
+                            continue
                     count += conn.execute(
                         "UPDATE execution_jobs SET status='interrupted',error=?,updated_at=? WHERE id=? AND status IN ('queued','running','cancel_requested')",
                         ("执行进程已结束；任务未自动重放，请核验业务状态", time.time(), row["id"]),
@@ -502,15 +516,37 @@ def wait_for_shutdown():
 
 def stopped_result(result, exception):
     """Keep completed assertions/history when a final control check stops a job."""
+    if not isinstance(result, dict):
+        result = getattr(exception, "partial_result", None)
     result = dict(result) if isinstance(result, dict) else {}
     failed = result.get("ok") is False or result.get("status") == "failed" or bool(result.get("error"))
-    result["executionStatus"] = "cancelled" if isinstance(exception, JobCancelled) else "timed_out"
+    result["executionStatus"] = (
+        "cancelled"
+        if isinstance(exception, JobCancelled)
+        else "timed_out"
+        if isinstance(exception, JobTimedOut)
+        else "interrupted"
+    )
     result["stopReason"] = str(exception)
     if not failed:
         result.update(ok=None, status="incomplete")
     else:
         result.update(ok=False, status="failed")
     return result
+
+
+def _finish_exited(store, identifier, exc, message):
+    """已开始的案例保留部分结果并标记中断；其余意外退出仍按失败处理。"""
+    partial = getattr(exc, "partial_run", None) or getattr(exc, "partial_result", None)
+    if isinstance(partial, dict):
+        store.finish(identifier, result={**partial, "executionId": identifier}, error=message, status="interrupted")
+    else:
+        store.finish(identifier, result={"ok": False, "status": "failed", "error": message}, error=message)
+
+
+def current_job_id():
+    control = _CONTROL.get()
+    return control.job_id if control is not None else None
 
 
 def start_background_job(
@@ -574,7 +610,7 @@ def start_background_job(
 
         except BaseException as exc:
             message = "Worker exited unexpectedly: " + type(exc).__name__
-            store.finish(identifier, result={"ok": False, "status": "failed", "error": message}, error=message)
+            _finish_exited(store, identifier, exc, message)
 
     try:
         get_executor().submit(identifier, lambda: Context().run(run))
@@ -646,6 +682,10 @@ def run_idempotent(*, kind, request_id, payload, operation, metadata=None, timeo
         return redact_secrets(result)
     except Exception as exc:
         store.finish(job["id"], result={"ok": False, "error": str(exc)}, error=str(exc))
+        raise
+    except BaseException as exc:
+        # SystemExit / KeyboardInterrupt can end this request while the server lives on.
+        _finish_exited(store, job["id"], exc, "执行意外退出：" + type(exc).__name__)
         raise
 
 
